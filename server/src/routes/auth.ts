@@ -4,6 +4,8 @@ import { userStore, ADMIN_EMAIL } from '../services/userStore.js';
 import { bookingStore } from '../services/bookingStore.js';
 import { sheetsService } from '../services/sheetsService.js';
 import { googleDbService } from '../services/googleDbService.js';
+import { passwordResetService, PASSWORD_RESET_TTL_MS } from '../services/passwordResetService.js';
+import { sendPasswordResetEmail } from '../services/emailService.js';
 import {
   requireAuth,
   requireAdmin,
@@ -250,6 +252,123 @@ router.post('/recover-password', (req: Request, res: Response) => {
 });
 
 /**
+ * POST /api/auth/forgot-password
+ * Generates a single-use, 1-hour reset token, stores its SHA-256 hash,
+ * and dispatches a recovery email without leaking whether the email exists.
+ */
+router.post('/forgot-password', async (req: Request, res: Response) => {
+  try {
+    const { email, origin } = req.body || {};
+
+    if (!email || typeof email !== 'string' || !email.includes('@') || !email.includes('.')) {
+      return res.status(400).json({
+        error: 'A valid email address is required.',
+        errorEs: 'Por favor ingresa un correo electrónico válido.',
+        errorEn: 'Please enter a valid email address.',
+      });
+    }
+
+    const normalizedEmail = userStore.normalizeEmail(email);
+    const user = userStore.findByEmail(normalizedEmail);
+
+    const genericEs =
+      'Si existe una cuenta registrada con ese correo electrónico, enviamos un enlace seguro para restablecer tu contraseña (válido por 60 minutos).';
+    const genericEn =
+      'If an account exists with that email address, we have sent a secure password reset link (valid for 60 minutes).';
+
+    let devResetToken: string | undefined;
+
+    if (user) {
+      const { rawToken } = passwordResetService.createResetToken(user.id, user.email);
+      const baseOrigin =
+        typeof origin === 'string' && /^https?:\/\//i.test(origin)
+          ? origin.replace(/\/+$/, '')
+          : (process.env.CLIENT_URL || 'https://teacherivan.com').replace(/\/+$/, '');
+      const resetUrl = `${baseOrigin}/?resetToken=${encodeURIComponent(rawToken)}`;
+
+      const delivery = await sendPasswordResetEmail({
+        to: user.email,
+        fullName: user.fullName,
+        resetUrl,
+        expiresMinutes: Math.round(PASSWORD_RESET_TTL_MS / 60000),
+      });
+
+      // Never return reset tokens in production responses
+      if (process.env.NODE_ENV !== 'production' && delivery.mode === 'dev-log') {
+        devResetToken = rawToken;
+      }
+    }
+
+    return res.status(200).json({
+      status: 'ok',
+      message: `${genericEn} / ${genericEs}`,
+      messageEs: genericEs,
+      messageEn: genericEn,
+      ...(devResetToken ? { devResetToken } : {}),
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[POST /api/auth/forgot-password Error]:', msg);
+    return res.status(500).json({ error: 'Internal server error requesting password reset.' });
+  }
+});
+
+/**
+ * POST /api/auth/reset-password
+ * Consumes a single-use token and updates the user's scrypt-hashed password.
+ */
+router.post('/reset-password', (req: Request, res: Response) => {
+  try {
+    const { token, newPassword } = req.body || {};
+
+    if (!token || typeof token !== 'string' || !token.trim()) {
+      return res.status(400).json({
+        error: 'Reset token is required.',
+        errorEs: 'El código de recuperación es obligatorio.',
+        errorEn: 'Reset token is required.',
+      });
+    }
+
+    if (!newPassword || typeof newPassword !== 'string' || newPassword.trim().length < 6) {
+      return res.status(400).json({
+        error: 'New password must be at least 6 characters.',
+        errorEs: 'La nueva contraseña debe tener al menos 6 caracteres.',
+        errorEn: 'New password must be at least 6 characters.',
+      });
+    }
+
+    const result = passwordResetService.consumeResetToken(token.trim());
+    if (!result.valid || !result.userId) {
+      return res.status(400).json({
+        error: result.error || 'Invalid or expired reset token.',
+        errorEs: 'El enlace o código de recuperación es inválido, ya fue usado o expiró.',
+        errorEn: result.error || 'Invalid or expired reset token.',
+      });
+    }
+
+    const updated = userStore.setUserPasswordById(result.userId, newPassword.trim());
+    if (!updated) {
+      return res.status(404).json({
+        error: 'Account associated with this reset token was not found.',
+        errorEs: 'No se encontró la cuenta asociada a este enlace.',
+        errorEn: 'Account associated with this reset token was not found.',
+      });
+    }
+
+    return res.status(200).json({
+      status: 'ok',
+      message: 'Password updated successfully.',
+      messageEs: 'Tu contraseña se actualizó con éxito. Ya puedes iniciar sesión.',
+      messageEn: 'Your password has been updated. You can now sign in.',
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[POST /api/auth/reset-password Error]:', msg);
+    return res.status(500).json({ error: 'Internal server error resetting password.' });
+  }
+});
+
+/**
  * PUT /api/auth/profile
  */
 router.put('/profile', requireAuth, (req: AuthenticatedRequest, res: Response) => {
@@ -307,12 +426,21 @@ router.put('/profile', requireAuth, (req: AuthenticatedRequest, res: Response) =
  * POST /api/auth/google
  * Sets HttpOnly `ti_session` cookie and returns `{ status: 'ok', user, needsProfileCompletion }`.
  */
-router.post('/google', async (req: Request, res: Response) => {
+router.post('/google', optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     let { email, fullName, phoneNumber, dateOfBirth, country, learningGoals, profileCompleted, credential, idToken } = req.body || {};
 
     const tokenToVerify = credential || idToken;
-    const clientId = process.env.GOOGLE_CLIENT_ID || '454494230896-b0s8djtejacphfblmiik31nj6roajhch.apps.googleusercontent.com';
+    const defaultGoogleClientId = '116786083172-q1m93t06euvdsa4tdd6gs9klddhc86i9.apps.googleusercontent.com';
+    const clientId = process.env.GOOGLE_CLIENT_ID || defaultGoogleClientId;
+
+    if (process.env.NODE_ENV === 'production' && !tokenToVerify && !req.user) {
+      return res.status(401).json({
+        error: 'Google ID token verification is required.',
+        errorEs: 'Se requiere verificación válida de Google Sign-In.',
+        errorEn: 'Valid Google Sign-In verification is required.',
+      });
+    }
 
     if (tokenToVerify) {
       try {
@@ -321,8 +449,8 @@ router.post('/google', async (req: Request, res: Response) => {
           idToken: tokenToVerify,
           audience: [
             clientId,
-            '454494230896-b0s8djtejacphfblmiik31nj6roajhch.apps.googleusercontent.com',
             '116786083172-q1m93t06euvdsa4tdd6gs9klddhc86i9.apps.googleusercontent.com',
+            '454494230896-b0s8djtejacphfblmiik31nj6roajhch.apps.googleusercontent.com',
           ],
         });
         const gPayload = ticket.getPayload();
@@ -338,6 +466,10 @@ router.post('/google', async (req: Request, res: Response) => {
         console.warn('[Google Auth] Token verification rejected:', tokenErr);
         return res.status(401).json({ error: 'Invalid Google authentication token' });
       }
+    } else if (req.user) {
+      // Completing Google profile Step 2 using verified HttpOnly session cookie
+      email = req.user.email;
+      fullName = fullName || req.user.fullName || 'Google Student';
     }
 
     if (!email || typeof email !== 'string' || !email.includes('@')) {

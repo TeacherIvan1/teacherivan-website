@@ -498,6 +498,18 @@ export class UserStore {
     return { success: true, user };
   }
 
+  public setUserPasswordById(userId: string, newPassword: string): User | null {
+    if (!userId || !newPassword || newPassword.trim().length < 6) {
+      return null;
+    }
+    const user = this.findById(userId);
+    if (!user) return null;
+
+    user.password = hashPassword(newPassword.trim());
+    this.saveToDisk();
+    return user;
+  }
+
   public upsertUser(data: {
     fullName: string;
     email: string;

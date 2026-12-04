@@ -1,6 +1,15 @@
 import { GoogleGenAI } from '@google/genai';
-import type { LearningGoals } from './userStore.js';
+import type { LearningGoals, StudentPlan } from './userStore.js';
 import { sanitizeInput, wrapStudentInput, SYSTEM_GUARDRAILS } from '../utils/promptGuard.js';
+import {
+  type CefrBand,
+  type WeeklyRoadmapMilestone,
+  CEFR_STANDARDS_MATRIX,
+  normalizeCefrBand,
+  translateGoalSummaryEs,
+  getDayCefrStandard,
+  buildMultiWeekLearningMap,
+} from './cefrStandards.js';
 export type { LearningGoals };
 
 export interface SprintDay {
@@ -17,28 +26,78 @@ export interface SprintDay {
   functionalWritingPromptEs?: string;
   highlight: string;
   highlightEs?: string;
+  cefrBand?: CefrBand;
+  cefrCode?: string;
+  canDo?: string;
+  canDoEs?: string;
+  targetGrammar?: string;
+  assessmentCheck?: string;
+  assessmentCheckEs?: string;
+  goalAlignment?: string;
+  goalAlignmentEs?: string;
 }
 
 export interface GeneratedSprint {
   targetLevel: string;
+  cefrBand?: CefrBand;
   primaryGoal: string;
   focusSkill: string;
   personalObjective: string;
+  planTier?: StudentPlan;
   days: SprintDay[];
+  learningMap?: WeeklyRoadmapMilestone[];
   generatedBy: 'gemini' | 'deterministic-fallback';
   modelUsed?: string;
+}
+
+function enrichSprintWithCefrStandards(
+  sprint: GeneratedSprint,
+  goals: LearningGoals,
+  planTier: StudentPlan = 'free'
+): GeneratedSprint {
+  const cefrBand = normalizeCefrBand(goals.targetLevel);
+  const enrichedDays = sprint.days.map((day, index) => {
+    const std = getDayCefrStandard(goals, index, planTier);
+    return {
+      ...day,
+      cefrBand: day.cefrBand || std.cefrBand,
+      cefrCode: day.cefrCode || std.cefrCode,
+      canDo: day.canDo || std.canDo,
+      canDoEs: day.canDoEs || std.canDoEs,
+      targetGrammar: day.targetGrammar || std.targetGrammar,
+      assessmentCheck: day.assessmentCheck || std.assessmentCheck,
+      assessmentCheckEs: day.assessmentCheckEs || std.assessmentCheckEs,
+      goalAlignment: day.goalAlignment || std.goalAlignment,
+      goalAlignmentEs: day.goalAlignmentEs || std.goalAlignmentEs,
+    };
+  });
+
+  return {
+    ...sprint,
+    cefrBand,
+    planTier,
+    days: enrichedDays,
+    learningMap: sprint.learningMap || buildMultiWeekLearningMap(goals, planTier),
+  };
 }
 
 /**
  * Deterministic goal-based sprint generator ensuring instant, 100% reliable 
  * fallback with zero downtime or rate limit failure, with 100% bilingual EN | ES parity.
  */
-export function getDeterministicSprint(goals: LearningGoals): GeneratedSprint {
+export function getDeterministicSprint(
+  goals: LearningGoals,
+  planTier: StudentPlan = 'free'
+): GeneratedSprint {
   const { targetLevel, primaryGoal, focusSkill, personalObjective } = goals;
+  const { skillEs } = translateGoalSummaryEs(primaryGoal, focusSkill);
+
+  const finalize = (rawSprint: GeneratedSprint) =>
+    enrichSprintWithCefrStandards(rawSprint, goals, planTier);
 
   switch (primaryGoal) {
     case 'Tech & Job Interviews':
-      return {
+      return finalize({
         targetLevel,
         primaryGoal,
         focusSkill,
@@ -52,7 +111,7 @@ export function getDeterministicSprint(goals: LearningGoals): GeneratedSprint {
             titleEs: 'Narrativa Técnica y Análisis Conductual',
             time: '10–12 min',
             description: `Listen to a Silicon Valley interview breakdown on articulating engineering trade-offs and leadership principles. Focus: ${focusSkill}.`,
-            descriptionEs: `Escucha el desglose de una entrevista en Silicon Valley sobre cómo articular trade-offs de ingeniería y principios de liderazgo. Enfoque: ${focusSkill}.`,
+            descriptionEs: `Escucha el desglose de una entrevista en Silicon Valley sobre cómo articular trade-offs de ingeniería y principios de liderazgo. Enfoque: ${skillEs}.`,
             targetCollocations: ['architectural trade-offs', 'drive consensus', 'scalability bottleneck', 'cross-functional alignment'],
             simulatorScenarioPreset: 'Tech Lead Behavioral Interview',
             highlight: 'Identify 4 high-impact verbs used to describe incident resolution.',
@@ -113,10 +172,10 @@ export function getDeterministicSprint(goals: LearningGoals): GeneratedSprint {
             highlightEs: 'Completa tu sesión para generar tu reporte integral de progreso para Teacher Ivan.',
           },
         ],
-      };
+      });
 
     case 'University Scholarship':
-      return {
+      return finalize({
         targetLevel,
         primaryGoal,
         focusSkill,
@@ -130,7 +189,7 @@ export function getDeterministicSprint(goals: LearningGoals): GeneratedSprint {
             titleEs: 'Ensayo Académico y Declaración de Propósito',
             time: '10–12 min',
             description: `Listen to Chevening & Fulbright alumni interviews breaking down community impact narratives. Focus on ${focusSkill}.`,
-            descriptionEs: `Escucha entrevistas de becarios Chevening y Fulbright estructurando su impacto comunitario. Enfoque: ${focusSkill}.`,
+            descriptionEs: `Escucha entrevistas de becarios Chevening y Fulbright estructurando su impacto comunitario. Enfoque: ${skillEs}.`,
             targetCollocations: ['socioeconomic catalyst', 'scholarly rigor', 'sustainable development initiative', 'transformative potential'],
             simulatorScenarioPreset: 'Scholarship Committee Screening',
             highlight: 'Extract 3 rhetorical markers used to bridge academic theory and local impact.',
@@ -191,10 +250,10 @@ export function getDeterministicSprint(goals: LearningGoals): GeneratedSprint {
             highlightEs: 'Genera tu certificación de avance semanal y reporte para Teacher Ivan.',
           },
         ],
-      };
+      });
 
     case 'IELTS Exam Prep':
-      return {
+      return finalize({
         targetLevel,
         primaryGoal,
         focusSkill,
@@ -208,7 +267,7 @@ export function getDeterministicSprint(goals: LearningGoals): GeneratedSprint {
             titleEs: 'Análisis de Discurso Académico para Banda 8+',
             time: '10–12 min',
             description: `Analyze authentic Part 2 & Part 3 candidate samples showcasing discourse markers and lexical flexibility. Focus: ${focusSkill}.`,
-            descriptionEs: `Analiza respuestas reales de Part 2 y 3 identificando marcadores discursivos y flexibilidad léxica. Enfoque: ${focusSkill}.`,
+            descriptionEs: `Analiza respuestas reales de Part 2 y 3 identificando marcadores discursivos y flexibilidad léxica. Enfoque: ${skillEs}.`,
             targetCollocations: ['far-reaching ramifications', 'predominant contributing factor', 'a contentious debate', 'markedly distinct'],
             simulatorScenarioPreset: 'IELTS Examiner Part 3 Simulation',
             highlight: 'Note how Band 8.5 speakers buy thinking time with academic discourse hedges.',
@@ -269,10 +328,10 @@ export function getDeterministicSprint(goals: LearningGoals): GeneratedSprint {
             highlightEs: 'Recibe tu estimación de banda IELTS con reporte pedagógico para Teacher Ivan.',
           },
         ],
-      };
+      });
 
     case 'Business & Executive English':
-      return {
+      return finalize({
         targetLevel,
         primaryGoal,
         focusSkill,
@@ -286,7 +345,7 @@ export function getDeterministicSprint(goals: LearningGoals): GeneratedSprint {
             titleEs: 'Negociaciones Ejecutivas y Objeción Diplomática',
             time: '10–12 min',
             description: `Deconstruct C-suite negotiations analyzing tactful disagreements and stakeholder alignment. Focus: ${focusSkill}.`,
-            descriptionEs: `Analiza negociaciones a nivel directivo estudiando desacuerdos corteses y alineación de socios. Enfoque: ${focusSkill}.`,
+            descriptionEs: `Analiza negociaciones a nivel directivo estudiando desacuerdos corteses y alineación de socios. Enfoque: ${skillEs}.`,
             targetCollocations: ['strategic imperatives', 'manage stakeholder expectations', 'commercial viability', 'synergistic alignment'],
             simulatorScenarioPreset: 'Executive Board Meeting',
             highlight: 'Spot 4 modal hedges used to assert authority diplomatically.',
@@ -347,11 +406,11 @@ export function getDeterministicSprint(goals: LearningGoals): GeneratedSprint {
             highlightEs: 'Genera tu reporte de fluidez ejecutiva y velocidad WPM para Teacher Ivan.',
           },
         ],
-      };
+      });
 
     case 'Daily Conversational Fluency':
     default:
-      return {
+      return finalize({
         targetLevel,
         primaryGoal: primaryGoal || 'Daily Conversational Fluency',
         focusSkill,
@@ -365,7 +424,7 @@ export function getDeterministicSprint(goals: LearningGoals): GeneratedSprint {
             titleEs: 'Expresiones Idiomáticas Cotidianas y Habla Conectada',
             time: '10–12 min',
             description: `Analyze authentic native conversational exchanges featuring contractions, elision, and small talk flow. Focus: ${focusSkill}.`,
-            descriptionEs: `Analiza conversaciones nativas reales con contracciones, elisiones y fluidez de charla casual. Enfoque: ${focusSkill}.`,
+            descriptionEs: `Analiza conversaciones nativas reales con contracciones, elisiones y fluidez de charla casual. Enfoque: ${skillEs}.`,
             targetCollocations: ['catch up with', 'hit the ground running', 'make ends meet', 'keep an eye on'],
             simulatorScenarioPreset: 'Coffee Shop Small Talk & Culture',
             highlight: 'Notice 3 instances where consonants link smoothly across word boundaries.',
@@ -426,7 +485,7 @@ export function getDeterministicSprint(goals: LearningGoals): GeneratedSprint {
             highlightEs: 'Celebra tu racha de 5 días y genera tu reporte pedagógico para Teacher Ivan.',
           },
         ],
-      };
+      });
   }
 }
 
@@ -435,13 +494,16 @@ export function getDeterministicSprint(goals: LearningGoals): GeneratedSprint {
  * (gemini-3.1-flash-lite -> gemini-2.5-flash), with an instant deterministic
  * fallback so the platform never fails.
  */
-export async function generateWeeklySprint(goals: LearningGoals): Promise<GeneratedSprint> {
+export async function generateWeeklySprint(
+  goals: LearningGoals,
+  planTier: StudentPlan = 'free'
+): Promise<GeneratedSprint> {
   const rawApiKey = process.env.GEMINI_API_KEY;
   const apiKey = rawApiKey ? rawApiKey.trim() : '';
 
   // If no API key is available, return deterministic sprint immediately
   if (!apiKey || apiKey === '' || apiKey === 'your_gemini_api_key_here') {
-    return getDeterministicSprint(goals);
+    return getDeterministicSprint(goals, planTier);
   }
 
   const CANDIDATE_MODELS = ['gemini-3.1-flash-lite', 'gemini-2.5-flash'];
@@ -564,15 +626,19 @@ CRITICAL RULES:
       const parsed = JSON.parse(cleanJson);
 
       if (parsed && Array.isArray(parsed.days) && parsed.days.length === 5) {
-        return {
-          targetLevel: goals.targetLevel,
-          primaryGoal: goals.primaryGoal,
-          focusSkill: goals.focusSkill,
-          personalObjective: goals.personalObjective,
-          days: parsed.days,
-          generatedBy: 'gemini',
-          modelUsed: model,
-        };
+        return enrichSprintWithCefrStandards(
+          {
+            targetLevel: goals.targetLevel,
+            primaryGoal: goals.primaryGoal,
+            focusSkill: goals.focusSkill,
+            personalObjective: goals.personalObjective,
+            days: parsed.days,
+            generatedBy: 'gemini',
+            modelUsed: model,
+          },
+          goals,
+          planTier
+        );
       }
     } catch (err) {
       console.warn(`[CurriculumGenerator] Model ${model} failed:`, err instanceof Error ? err.message : err);
@@ -581,7 +647,7 @@ CRITICAL RULES:
 
   // Graceful deterministic fallback
   console.info('[CurriculumGenerator] Returning deterministic fallback sprint');
-  return getDeterministicSprint(goals);
+  return getDeterministicSprint(goals, planTier);
 }
 
 // =========================================================================
@@ -1019,4 +1085,389 @@ CRITICAL CONSTRAINTS:
   }
 
   return getDeterministicCustomResource(req);
+}
+
+
+// =========================================================================
+// CUSTOM LESSON GENERATOR & PRINTABLE WORKSHEETS (CEFR A1-C1 STANDARDIZED)
+// =========================================================================
+
+export interface CustomLessonRequest {
+  topic: string;
+  cefrLevel?: string;
+  learningGoal?: string;
+  focusSkill?: string;
+  contextNotes?: string;
+  studentObjective?: string;
+}
+
+export interface LessonVocabItem {
+  term: string;
+  phonetic?: string;
+  partOfSpeech: string;
+  definitionEn: string;
+  definitionEs: string;
+  example: string;
+}
+
+export interface LessonExerciseItem {
+  id: string;
+  type: 'fill_blank' | 'error_correction' | 'multiple_choice' | 'sentence_upgrade';
+  promptEn: string;
+  promptEs: string;
+  options?: string[];
+  answer: string;
+  explanationEn: string;
+  explanationEs: string;
+}
+
+export interface GeneratedCustomLesson {
+  id: string;
+  topic: string;
+  cefrBand: CefrBand;
+  cefrCode: string;
+  focusSkill: string;
+  learningGoal: string;
+  canDoEn: string;
+  canDoEs: string;
+  titleEn: string;
+  titleEs: string;
+  warmUpContextEn: string;
+  warmUpContextEs: string;
+  targetVocabulary: LessonVocabItem[];
+  grammarSpotlight: {
+    titleEn: string;
+    titleEs: string;
+    explanationEn: string;
+    explanationEs: string;
+    examples: string[];
+  };
+  guidedExercises: LessonExerciseItem[];
+  productionPrompts: {
+    speakingPromptEn: string;
+    speakingPromptEs: string;
+    writingPromptEn: string;
+    writingPromptEs: string;
+    voiceScenarioPreset: string;
+  };
+  teacherTipEn: string;
+  teacherTipEs: string;
+  generatedBy: 'gemini' | 'deterministic-fallback';
+  createdAt: string;
+}
+
+export function getDeterministicCustomLesson(req: CustomLessonRequest): GeneratedCustomLesson {
+  const topic = (req.topic || 'Professional English Fluency').trim();
+  const band = normalizeCefrBand(req.cefrLevel);
+  const cefrInfo = CEFR_STANDARDS_MATRIX[band];
+  const focusSkill = (req.focusSkill || 'Speaking Fluency & Pronunciation').trim();
+  const learningGoal = (req.learningGoal || 'Daily Conversational Fluency').trim();
+  const contextNotes = (req.contextNotes || '').trim();
+  const studentObjective = (req.studentObjective || topic).trim();
+  const id = `lesson_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+  const notesClauseEn = contextNotes ? ` Context notes: ${contextNotes}.` : '';
+  const notesClauseEs = contextNotes ? ` Notas de contexto: ${contextNotes}.` : '';
+
+  const vocabSets: Record<CefrBand, LessonVocabItem[]> = {
+    A1: [
+      { term: 'on a daily basis', phonetic: '/ɒn ə ˈdeɪli ˈbeɪsɪs/', partOfSpeech: 'phrase', definitionEn: 'Every day or regularly', definitionEs: 'Todos los días / diariamente', example: `I practice ${topic} on a daily basis for 10 minutes.` },
+      { term: 'in charge of', phonetic: '/ɪn tʃɑːrdʒ ʌv/', partOfSpeech: 'phrase', definitionEn: 'Responsible for a task or role', definitionEs: 'Encargado de / responsable de', example: 'I am in charge of preparing the weekly report.' },
+      { term: 'look forward to', phonetic: '/lʊk ˈfɔːrwərd tuː/', partOfSpeech: 'phrasal verb', definitionEn: 'To feel excited about a future event', definitionEs: 'Esperar con entusiasmo', example: `I look forward to discussing ${topic} with you.` },
+      { term: 'take notes', phonetic: '/teɪk noʊts/', partOfSpeech: 'collocation', definitionEn: 'To write down important ideas quickly', definitionEs: 'Tomar apuntes / notas', example: 'I always take notes during our 1-on-1 lesson.' },
+      { term: 'step by step', phonetic: '/step baɪ step/', partOfSpeech: 'phrase', definitionEn: 'Gradually in clear stages', definitionEs: 'Paso a paso', example: 'We can review each structure step by step.' },
+    ],
+    A2: [
+      { term: 'figure out', phonetic: '/ˈfɪɡjər aʊt/', partOfSpeech: 'phrasal verb', definitionEn: 'To solve or understand a problem', definitionEs: 'Descifrar / resolver algo', example: `Let us figure out how to explain ${topic} clearly.` },
+      { term: 'make progress', phonetic: '/meɪk ˈprɑːɡres/', partOfSpeech: 'collocation', definitionEn: 'To improve steadily over time', definitionEs: 'Progresar / avanzar', example: 'You make fast progress when you speak out loud.' },
+      { term: 'keep in mind', phonetic: '/kiːp ɪn maɪnd/', partOfSpeech: 'idiom', definitionEn: 'To remember an important detail', definitionEs: 'Tener en cuenta', example: 'Keep in mind the correct preposition before speaking.' },
+      { term: 'catch up on', phonetic: '/kætʃ ʌp ɒn/', partOfSpeech: 'phrasal verb', definitionEn: 'To update yourself on recent tasks', definitionEs: 'Ponerse al día con', example: 'I need to catch up on my vocabulary exercises.' },
+      { term: 'as a result', phonetic: '/æz ə rɪˈzʌlt/', partOfSpeech: 'connector', definitionEn: 'Because of something that happened', definitionEs: 'Como resultado / por consiguiente', example: 'She practiced daily; as a result, her confidence grew.' },
+    ],
+    B1: [
+      { term: 'straightforward approach', phonetic: '/ˌstreɪtˈfɔːrwərd əˈproʊtʃ/', partOfSpeech: 'collocation', definitionEn: 'A clear, uncomplicated method', definitionEs: 'Un enfoque directo y claro', example: `Using a straightforward approach helps clarify ${topic}.` },
+      { term: 'point out', phonetic: '/pɔɪnt aʊt/', partOfSpeech: 'phrasal verb', definitionEn: 'To highlight an important fact', definitionEs: 'Señalar / destacar', example: 'I would like to point out two advantages of this plan.' },
+      { term: 'depend on', phonetic: '/dɪˈpend ɒn/', partOfSpeech: 'collocation', definitionEn: 'To rely upon or be determined by (never depend of)', definitionEs: 'Depender de (siempre con ON)', example: 'Clear answers depend on active listening.' },
+      { term: 'build consensus', phonetic: '/bɪld kənˈsensəs/', partOfSpeech: 'collocation', definitionEn: 'To help a team reach shared agreement', definitionEs: 'Lograr consenso / acuerdo', example: `We discussed ${topic} in detail to build consensus.` },
+      { term: 'narrow down', phonetic: '/ˈnæroʊ daʊn/', partOfSpeech: 'phrasal verb', definitionEn: 'To reduce options to the best few', definitionEs: 'Reducir opciones / acotar', example: 'Let us narrow down the main priorities for this week.' },
+    ],
+    B2: [
+      { term: 'weigh the trade-offs', phonetic: '/weɪ ðə ˈtreɪd ɔːfs/', partOfSpeech: 'collocation', definitionEn: 'To evaluate pros, cons, and compromises', definitionEs: 'Evaluar ventajas y compromisos', example: `When addressing ${topic}, we must carefully weigh the trade-offs.` },
+      { term: 'articulate concisely', phonetic: '/ɑːrˈtɪkjʊleɪt kənˈsaɪsli/', partOfSpeech: 'collocation', definitionEn: 'To express complex thoughts clearly in few words', definitionEs: 'Expresar con precisión y brevedad', example: 'Strong candidates articulate their impact concisely.' },
+      { term: 'address the root cause', phonetic: '/əˈdres ðə ruːt kɔːz/', partOfSpeech: 'collocation', definitionEn: 'To solve the underlying source of a problem', definitionEs: 'Atacar la causa raíz', example: 'Rather than patching symptoms, let us address the root cause.' },
+      { term: 'gain traction', phonetic: '/ɡeɪn ˈtrækʃən/', partOfSpeech: 'idiom', definitionEn: 'To start succeeding or gaining acceptance', definitionEs: 'Ganar impulso o aceptación', example: `Our initiative on ${topic} is beginning to gain traction.` },
+      { term: 'from my perspective', phonetic: '/frʌm maɪ pərˈspektɪv/', partOfSpeech: 'discourse marker', definitionEn: 'Used to introduce a reasoned viewpoint diplomatically', definitionEs: 'Desde mi punto de vista', example: 'From my perspective, early planning prevents bottlenecks.' },
+    ],
+    C1: [
+      { term: 'far-reaching implications', phonetic: '/ˌfɑːrˈriːtʃɪŋ ˌɪmplɪˈkeɪʃənz/', partOfSpeech: 'collocation', definitionEn: 'Deep consequences affecting many areas over time', definitionEs: 'Implicaciones de gran alcance', example: `Decisions around ${topic} carry far-reaching implications.` },
+      { term: 'mitigate operational risk', phonetic: '/ˈmɪtɪɡeɪt ˌɑːpəˈreɪʃənəl rɪsk/', partOfSpeech: 'collocation', definitionEn: 'To proactively lower potential execution failures', definitionEs: 'Mitigar riesgos operativos', example: 'Clear contingency protocols mitigate operational risk.' },
+      { term: 'pivotal turning point', phonetic: '/ˈpɪvətəl ˈtɜːrnɪŋ pɔɪnt/', partOfSpeech: 'collocation', definitionEn: 'A decisive moment that transforms outcomes', definitionEs: 'Punto de inflexión decisivo', example: 'That project served as a pivotal turning point in my career.' },
+      { term: 'it stands to reason that', phonetic: '/ɪt stændz tə ˈriːzən ðæt/', partOfSpeech: 'discourse stem', definitionEn: 'It is logical and well-supported to conclude that', definitionEs: 'Es lógico concluir que', example: 'It stands to reason that daily speaking builds automatic reflexes.' },
+      { term: 'substantiate a claim', phonetic: '/səbˈstænʃieɪt ə kleɪm/', partOfSpeech: 'collocation', definitionEn: 'To back an argument with verifiable evidence', definitionEs: 'Respaldar un argumento con evidencia', example: 'Always substantiate a claim with concrete examples.' },
+    ],
+  };
+
+  const vocab = vocabSets[band];
+  const primaryGrammar = cefrInfo.coreGrammarFunctions[0];
+
+  const lowerGoal = learningGoal.toLowerCase();
+  const voiceScenarioPreset = lowerGoal.includes('interview')
+    ? 'job-interview'
+    : lowerGoal.includes('scholarship')
+    ? 'scholarship-interview'
+    : lowerGoal.includes('ielts')
+    ? 'ielts-speaking'
+    : 'casual-coffee';
+
+  return {
+    id,
+    topic,
+    cefrBand: band,
+    cefrCode: `${band}.1`,
+    focusSkill,
+    learningGoal,
+    canDoEn: `${cefrInfo.canDoSpeakingEn} Target context: ${topic}.`,
+    canDoEs: `${cefrInfo.canDoSpeakingEs} Contexto aplicado: ${topic}.`,
+    titleEn: `${band} Guided Lesson & Worksheet: ${topic}`,
+    titleEs: `Lección Guiada y Ficha ${band}: ${topic}`,
+    warmUpContextEn: `In this ${band} lesson focused on "${focusSkill}", you will connect ${topic} directly to your objective ("${studentObjective}").${notesClauseEn} Read the target expressions aloud once before completing the worksheet drills.`,
+    warmUpContextEs: `En esta lección nivel ${band} enfocada en "${focusSkill}", trabajarás "${topic}" alineado directamente a tu objetivo ("${studentObjective}").${notesClauseEs} Lee las expresiones clave en voz alta antes de resolver los ejercicios.`,
+    targetVocabulary: vocab,
+    grammarSpotlight: {
+      titleEn: `CEFR ${band} Grammar Focus: ${primaryGrammar}`,
+      titleEs: `Enfoque Gramatical MCER ${band}: ${primaryGrammar}`,
+      explanationEn: `At CEFR ${band}, Spanish speakers gain immediate naturalness when replacing literal word-for-word translation with fixed English structures (${primaryGrammar}) and high-frequency prepositions.`,
+      explanationEs: `En el nivel ${band}, ganas naturalidad inmediata cuando reemplazas la traducción literal del español por estructuras propias del inglés (${primaryGrammar}) y preposiciones correctas.`,
+      examples: [
+        vocab[0].example,
+        vocab[1].example,
+        band === 'A1' || band === 'A2'
+          ? `Instead of "I have 25 years", always say "I am 25 years old."`
+          : `Instead of "It depends of the deadline", always say "It depends on the deadline."`,
+      ],
+    },
+    guidedExercises: [
+      {
+        id: 'ex-1',
+        type: 'multiple_choice',
+        promptEn: `Choose the most natural CEFR ${band} expression to complete: "To achieve our target in ${topic}, we must ______ carefully."`,
+        promptEs: `Elige la expresión más natural nivel ${band} para completar: "To achieve our target in ${topic}, we must ______ carefully."`,
+        options: [vocab[0].term, vocab[2].term, 'make a big confusion', 'explain someone fast'],
+        answer: vocab[0].term,
+        explanationEn: `"${vocab[0].term}" fits both the grammar frame and natural ${band} register.`,
+        explanationEs: `"${vocab[0].term}" encaja con la estructura gramatical y el registro natural de nivel ${band}.`,
+      },
+      {
+        id: 'ex-2',
+        type: 'error_correction',
+        promptEn: 'Fix the common Spanish-to-English interference error: "Our success depends of our daily consistency."',
+        promptEs: 'Corrige el error frecuente de traducción literal: "Our success depends of our daily consistency."',
+        options: [
+          'Our success depends on our daily consistency.',
+          'Our success depends in our daily consistency.',
+          'Our success depend of our daily consistency.',
+          'Our success is depending of daily consistency.',
+        ],
+        answer: 'Our success depends on our daily consistency.',
+        explanationEn: 'In English, "depend" always pairs with "on" (never "of").',
+        explanationEs: 'En inglés, el verbo "depend" siempre va seguido de "on" (nunca "of").',
+      },
+      {
+        id: 'ex-3',
+        type: 'fill_blank',
+        promptEn: `Complete the sentence with the target collocation (${vocab[3].definitionEn.toLowerCase()}): "Before finishing our review of ${topic}, let us ______ key takeaways."`,
+        promptEs: `Completa la oración con la colocación clave (${vocab[3].definitionEs.toLowerCase()}): "Before finishing our review of ${topic}, let us ______ key takeaways."`,
+        options: [vocab[3].term, vocab[4].term, 'do a decision', 'say to me'],
+        answer: vocab[3].term,
+        explanationEn: `"${vocab[3].term}" means: ${vocab[3].definitionEn}.`,
+        explanationEs: `"${vocab[3].term}" significa: ${vocab[3].definitionEs}.`,
+      },
+      {
+        id: 'ex-4',
+        type: 'sentence_upgrade',
+        promptEn: `Upgrade this basic sentence for ${topic}: "I think this plan is very good for our results."`,
+        promptEs: `Eleva esta oración básica al nivel ${band} para ${topic}: "I think this plan is very good for our results."`,
+        options: [
+          `From my perspective, this approach helps us ${vocab[1].term} on ${topic}.`,
+          `This plan is very, very good for make results.`,
+          `I am agree that this plan do well.`,
+          `For me, the plan have much good results.`,
+        ],
+        answer: `From my perspective, this approach helps us ${vocab[1].term} on ${topic}.`,
+        explanationEn: 'Using "From my perspective" + strong verb collocations eliminates vague adjectives.',
+        explanationEs: 'Usar "From my perspective" junto a colocaciones verbales eleva la claridad y precisión.',
+      },
+    ],
+    productionPrompts: {
+      speakingPromptEn: `Open the Voice Lab with Teacher Ivan or Emma and speak for 60–90 seconds about "${topic}" using at least 2 expressions from this worksheet (${vocab[0].term}, ${vocab[2].term}).`,
+      speakingPromptEs: `Abre el Simulador de Voz con Teacher Ivan o Emma y habla de 60 a 90 segundos sobre "${topic}" usando al menos 2 expresiones de esta ficha (${vocab[0].term}, ${vocab[2].term}).`,
+      writingPromptEn: `Write a concise 80–100 word response connecting "${topic}" to your goal ("${studentObjective}"). Include "${vocab[1].term}" and "${vocab[4].term}".`,
+      writingPromptEs: `Escribe una respuesta breve de 80 a 100 palabras conectando "${topic}" con tu objetivo ("${studentObjective}"). Incluye "${vocab[1].term}" y "${vocab[4].term}".`,
+      voiceScenarioPreset,
+    },
+    teacherTipEn: `Teacher Ivan Tip: Don’t try to translate every Spanish word. Anchor your next Voice Lab answer with "${vocab[0].term}" and speak at a calm, steady pace.`,
+    teacherTipEs: `Consejo de Teacher Ivan: No traduzcas palabra por palabra desde el español. Inicia tu respuesta en el Simulador usando "${vocab[0].term}" con un ritmo tranquilo y claro.`,
+    generatedBy: 'deterministic-fallback',
+    createdAt: new Date().toISOString(),
+  };
+}
+
+export async function generateCustomLesson(req: CustomLessonRequest): Promise<GeneratedCustomLesson> {
+  const rawApiKey = process.env.GEMINI_API_KEY;
+  const apiKey = rawApiKey ? rawApiKey.trim() : '';
+
+  if (!apiKey || apiKey === '' || apiKey === 'your_gemini_api_key_here') {
+    return getDeterministicCustomLesson(req);
+  }
+
+  const band = normalizeCefrBand(req.cefrLevel);
+  const cefrInfo = CEFR_STANDARDS_MATRIX[band];
+  const CANDIDATE_MODELS = ['gemini-3.1-flash-lite', 'gemini-2.5-flash'];
+  const ai = new GoogleGenAI({ apiKey });
+
+  const safeTopic = sanitizeInput(req.topic, 260) || 'Everyday Communication';
+  const safeGoal = sanitizeInput(req.learningGoal, 140) || 'Daily Conversational Fluency';
+  const safeSkill = sanitizeInput(req.focusSkill, 120) || 'Speaking Fluency & Pronunciation';
+  const safeNotes = sanitizeInput(req.contextNotes, 300);
+  const safeObjective = sanitizeInput(req.studentObjective, 300) || safeTopic;
+
+  const studentContext = wrapStudentInput(
+    [
+      `- Target CEFR Band: ${band} (${cefrInfo.labelEn})`,
+      `- Topic: "${safeTopic}"`,
+      `- Primary Learning Goal: ${safeGoal}`,
+      `- Focus Skill: ${safeSkill}`,
+      `- Student Objective: "${safeObjective}"`,
+      safeNotes ? `- Context Notes: "${safeNotes}"` : '',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    'student_input'
+  );
+
+  const prompt = `You are Teacher Ivan, an expert bilingual CEFR English curriculum architect.
+Create a complete, printable CEFR-${band} structured lesson and interactive worksheet tailored to this student.
+Use neutral Latin American Spanish (tuteo: tu, puedes, completa, habla) for all Spanish text.
+
+${SYSTEM_GUARDRAILS}
+
+STUDENT PARAMETERS:
+${studentContext}
+
+OUTPUT STRICT JSON ONLY (no markdown fences):
+{
+  "cefrCode": "${band}.1",
+  "canDoEn": "CEFR Can-Do descriptor tailored to topic",
+  "canDoEs": "Descriptor MCER en español neutral",
+  "titleEn": "string",
+  "titleEs": "string",
+  "warmUpContextEn": "80-120 words introducing the lesson",
+  "warmUpContextEs": "50-80 palabras en español presentando la lección",
+  "targetVocabulary": [
+    {
+      "term": "string",
+      "phonetic": "/IPA/",
+      "partOfSpeech": "collocation | phrasal verb | idiom | phrase",
+      "definitionEn": "string",
+      "definitionEs": "string",
+      "example": "natural English sentence using the term"
+    }
+  ],
+  "grammarSpotlight": {
+    "titleEn": "string",
+    "titleEs": "string",
+    "explanationEn": "concise rule targeting Spanish-speaker habits",
+    "explanationEs": "explicación clara en español neutral",
+    "examples": ["example 1", "example 2", "example 3"]
+  },
+  "guidedExercises": [
+    {
+      "id": "ex-1",
+      "type": "multiple_choice | error_correction | fill_blank | sentence_upgrade",
+      "promptEn": "string",
+      "promptEs": "string",
+      "options": ["option A", "option B", "option C", "option D"],
+      "answer": "exact string from options",
+      "explanationEn": "string",
+      "explanationEs": "string"
+    }
+  ],
+  "productionPrompts": {
+    "speakingPromptEn": "60-90s spoken challenge",
+    "speakingPromptEs": "consigna oral en español",
+    "writingPromptEn": "80-100 word writing task",
+    "writingPromptEs": "consigna escrita en español",
+    "voiceScenarioPreset": "job-interview | scholarship-interview | ielts-speaking | casual-coffee"
+  },
+  "teacherTipEn": "practical 1-2 sentence tip",
+  "teacherTipEs": "consejo práctico de 1-2 oraciones en español neutral"
+}
+Provide 5 targetVocabulary items and 4 guidedExercises.`;
+
+  for (const model of CANDIDATE_MODELS) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          temperature: 0.35,
+          responseMimeType: 'application/json',
+          maxOutputTokens: 2800,
+        },
+      });
+      const text = response.text?.trim() || '';
+      if (!text) continue;
+
+      const cleanJson = text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/, '');
+      const parsed = JSON.parse(cleanJson);
+
+      if (
+        parsed &&
+        parsed.titleEn &&
+        Array.isArray(parsed.targetVocabulary) &&
+        parsed.targetVocabulary.length > 0 &&
+        Array.isArray(parsed.guidedExercises) &&
+        parsed.guidedExercises.length > 0
+      ) {
+        return {
+          id: `lesson_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          topic: safeTopic,
+          cefrBand: band,
+          cefrCode: parsed.cefrCode || `${band}.1`,
+          focusSkill: safeSkill,
+          learningGoal: safeGoal,
+          canDoEn: parsed.canDoEn || cefrInfo.canDoSpeakingEn,
+          canDoEs: parsed.canDoEs || cefrInfo.canDoSpeakingEs,
+          titleEn: parsed.titleEn,
+          titleEs: parsed.titleEs || parsed.titleEn,
+          warmUpContextEn: parsed.warmUpContextEn || '',
+          warmUpContextEs: parsed.warmUpContextEs || parsed.warmUpContextEn || '',
+          targetVocabulary: parsed.targetVocabulary,
+          grammarSpotlight: parsed.grammarSpotlight || {
+            titleEn: `CEFR ${band} Grammar Focus`,
+            titleEs: `Enfoque Gramatical MCER ${band}`,
+            explanationEn: cefrInfo.assessmentCriteriaEn,
+            explanationEs: cefrInfo.assessmentCriteriaEs,
+            examples: [],
+          },
+          guidedExercises: parsed.guidedExercises,
+          productionPrompts: parsed.productionPrompts || {
+            speakingPromptEn: `Practice "${safeTopic}" in the 24/7 Voice Lab.`,
+            speakingPromptEs: `Practica "${safeTopic}" en el Simulador de Voz 24/7.`,
+            writingPromptEn: `Write 80–100 words about "${safeTopic}".`,
+            writingPromptEs: `Escribe 80–100 palabras sobre "${safeTopic}".`,
+            voiceScenarioPreset: 'casual-coffee',
+          },
+          teacherTipEn: parsed.teacherTipEn || cefrInfo.assessmentCriteriaEn,
+          teacherTipEs: parsed.teacherTipEs || cefrInfo.assessmentCriteriaEs,
+          generatedBy: 'gemini',
+          createdAt: new Date().toISOString(),
+        };
+      }
+    } catch (err) {
+      console.warn(`[CustomLessonGenerator] Model ${model} failed:`, err instanceof Error ? err.message : err);
+    }
+  }
+
+  return getDeterministicCustomLesson(req);
 }

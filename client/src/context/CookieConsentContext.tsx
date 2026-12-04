@@ -6,7 +6,7 @@ import {
   applyGa4ConsentState,
 } from '../utils/analytics';
 
-export type LegalModalTab = 'privacy' | 'cookies' | null;
+export type LegalModalTab = 'terms' | 'privacy' | 'cookies' | null;
 
 export interface CookieConsentContextValue {
   consent: CookieConsentRecord | null;
@@ -18,7 +18,7 @@ export interface CookieConsentContextValue {
   saveCustomConsent: (analytics: boolean) => void;
   openCookiePreferences: () => void;
   closeCookiePreferences: () => void;
-  openLegalModal: (tab: 'privacy' | 'cookies') => void;
+  openLegalModal: (tab: 'terms' | 'privacy' | 'cookies') => void;
   closeLegalModal: () => void;
 }
 
@@ -45,7 +45,9 @@ export const CookieConsentProvider: React.FC<{ children: React.ReactNode }> = ({
 
     const checkHash = () => {
       const hash = window.location.hash.toLowerCase();
-      if (hash === '#privacy' || hash === '#/privacy') {
+      if (hash === '#terms' || hash === '#/terms') {
+        setActiveLegalModal('terms');
+      } else if (hash === '#privacy' || hash === '#/privacy') {
         setActiveLegalModal('privacy');
       } else if (hash === '#cookies' || hash === '#/cookies') {
         setActiveLegalModal('cookies');
@@ -95,7 +97,7 @@ export const CookieConsentProvider: React.FC<{ children: React.ReactNode }> = ({
     setIsPreferencesModalOpen(false);
   }, []);
 
-  const openLegalModal = useCallback((tab: 'privacy' | 'cookies') => {
+  const openLegalModal = useCallback((tab: 'terms' | 'privacy' | 'cookies') => {
     setActiveLegalModal(tab);
   }, []);
 
@@ -103,7 +105,14 @@ export const CookieConsentProvider: React.FC<{ children: React.ReactNode }> = ({
     setActiveLegalModal(null);
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.toLowerCase();
-      if (hash === '#privacy' || hash === '#/privacy' || hash === '#cookies' || hash === '#/cookies') {
+      if (
+        hash === '#terms' ||
+        hash === '#/terms' ||
+        hash === '#privacy' ||
+        hash === '#/privacy' ||
+        hash === '#cookies' ||
+        hash === '#/cookies'
+      ) {
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
       }
     }

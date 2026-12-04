@@ -1597,3 +1597,32 @@ html.dark .slab-3d-light,
 
 
 
+
+/* ==============================================================================
+   Print Stylesheet for Custom Lesson Generator Worksheets
+   ============================================================================== */
+@media print {
+  header,
+  footer,
+  nav,
+  #mobile-portal-bottom-tabs,
+  #mobile-sticky-bottom-bar,
+  .print\:hidden {
+    display: none !important;
+  }
+
+  body,
+  #root,
+  .printable-worksheet {
+    background: #ffffff !important;
+    color: #111827 !important;
+    box-shadow: none !important;
+    border-color: #cbd5e1 !important;
+  }
+
+  .printable-worksheet {
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+  }
+}

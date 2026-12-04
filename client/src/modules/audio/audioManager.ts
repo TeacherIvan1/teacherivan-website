@@ -108,16 +108,32 @@ export class AudioManager {
         }
       }
 
-      debugLog('audio', 'info', 'Requesting getUserMedia audio stream...');
-      this.mediaStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          sampleRate: 16000,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
+      this.chunksSent = 0;
+      this.currentMicLevel = 0;
+
+      debugLog('audio', 'info', 'Requesting mono 16kHz getUserMedia audio stream...');
+      try {
+        this.mediaStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            sampleRate: 16000,
+            sampleSize: 16,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+      } catch {
+        // Fallback when hardware rejects explicit sampleRate/sampleSize while preserving mono + DSP
+        this.mediaStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+      }
 
       const audioTrack = this.mediaStream.getAudioTracks()[0];
       const trackSettings = audioTrack?.getSettings?.();

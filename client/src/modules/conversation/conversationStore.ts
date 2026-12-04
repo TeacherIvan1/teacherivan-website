@@ -104,14 +104,17 @@ async function attemptAutoReconnect(
     const tutorName = teachingSettings.persona === 'emma' ? 'Emma' : 'Teacher Ivan';
 
     const conversationTurns = messages
+      .map((m) => ({
+        role: m.role,
+        content: cleanTranscript(m.content || '').trim(),
+      }))
       .filter(
         (m) =>
           (m.role === 'user' || m.role === 'assistant') &&
-          m.content &&
-          m.content.trim().length > 0 &&
+          m.content.length > 0 &&
           !m.content.startsWith('[')
       )
-      .map((m) => `${m.role === 'user' ? 'Student' : tutorName}: ${m.content.trim()}`);
+      .map((m) => `${m.role === 'user' ? 'Student' : tutorName}: ${m.content}`);
 
     const contextInstruction =
       conversationTurns.length > 0
@@ -239,12 +242,19 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       userInitiatedStop = false;
       isReconnectingInProgress = false;
 
-      // Clean up any lingering connections
+      // Clean up any lingering connections & stale transcript buffers
       stopKeepAliveLoop();
+      cancelTurnEndWatchdog();
       audioManager.close();
       geminiLiveClient.disconnect();
       latencyTracker.reset();
       useReportStore.getState().dismissReport();
+      set({
+        isUserSpeaking: false,
+        isTutorSpeaking: false,
+        isThinking: false,
+        messages: get().messages.map((m) => (m.isInterim ? { ...m, isInterim: false } : m)),
+      });
 
       // Pre-initialize and resume playback AudioContext within the synchronous user click event
       audioManager.preparePlaybackContext().catch((err) => {
@@ -542,7 +552,8 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     },
 
     appendInterimText: (role: 'user' | 'assistant', textChunk: string) => {
-      if (!textChunk) return;
+      const sanitizedChunk = cleanTranscript(textChunk);
+      if (!sanitizedChunk || !sanitizedChunk.trim()) return;
 
       if (role === 'user') {
         set({ isUserSpeaking: true });
@@ -556,10 +567,10 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         const messages = [...state.messages];
         const lastMsg = messages[messages.length - 1];
 
-        // If the last message matches the role and is marked interim, merge text chunks
+        // If the last message matches the role and is marked interim, merge & sanitize text chunks
         if (lastMsg && lastMsg.role === role && lastMsg.isInterim) {
-          const merged = mergeTranscriptionChunks(lastMsg.content, textChunk);
-          lastMsg.content = role === 'user' ? cleanTranscript(merged) : merged;
+          const merged = mergeTranscriptionChunks(lastMsg.content, sanitizedChunk);
+          lastMsg.content = cleanTranscript(merged);
           return { messages };
         }
 
@@ -569,11 +580,10 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         }
 
         // Create new interim message
-        const initialContent = role === 'user' ? cleanTranscript(textChunk) : textChunk;
         const newMsg: ConversationMessage = {
           id: `msg-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
           role,
-          content: initialContent,
+          content: sanitizedChunk,
           timestamp: new Date().toLocaleTimeString(),
           isInterim: true,
         };
@@ -589,13 +599,15 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       }
 
       set((state) => {
-        const messages = state.messages.map((m) => {
-          if (m.isInterim && (!role || m.role === role)) {
-            const finalContent = m.role === 'user' ? cleanTranscript(m.content) : m.content;
-            return { ...m, content: finalContent, isInterim: false };
-          }
-          return m;
-        });
+        const messages = state.messages
+          .map((m) => {
+            if (m.isInterim && (!role || m.role === role)) {
+              const finalContent = cleanTranscript(m.content).trim();
+              return { ...m, content: finalContent, isInterim: false };
+            }
+            return m;
+          })
+          .filter((m) => m.role === 'system' || m.content.trim().length > 0);
         return { messages };
       });
     },

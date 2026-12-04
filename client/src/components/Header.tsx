@@ -29,6 +29,7 @@ import { useScrollLock } from '../hooks/useScrollLock';
 import { useCookieConsent } from '../context/CookieConsentContext';
 import { getGeneralWhatsAppUrl } from '../utils/whatsapp';
 import { ShieldCheck, SlidersHorizontal, MessageCircle } from 'lucide-react';
+import { NotificationCenter } from './NotificationCenter';
 
 export const Header: React.FC = () => {
   const [serverOk, setServerOk] = useState<boolean | null>(null);
@@ -138,8 +139,10 @@ export const Header: React.FC = () => {
             }}
           />
 
-          {/* Right: Three clean min-w-[44px] min-h-[44px] touch targets */}
+          {/* Right: Notification Center + Controls */}
           <div className="flex items-center gap-1 shrink-0">
+            {isAuthenticated && <NotificationCenter />}
+
             {/* 1. Theme Toggle */}
             <button
               id="mobile-theme-toggle-btn"
@@ -238,16 +241,16 @@ export const Header: React.FC = () => {
               </button>
 
               <button
-                id="nav-tab-resources"
-                onClick={() => setActiveView('resources')}
+                id="nav-tab-lesson-generator"
+                onClick={() => setActiveView('lesson-generator')}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-montserrat font-bold uppercase tracking-wider whitespace-nowrap transition-all duration-200 cursor-pointer ${
-                  activeView === 'resources'
+                  activeView === 'lesson-generator' || activeView === 'resources' || activeView === 'games'
                     ? 'bg-[#E09B30] text-[#1A3153] shadow-md shadow-[#E09B30]/30 font-black'
                     : 'text-[#A7C7E7] hover:text-[#FAFAFA] hover:bg-[#FAFAFA]/5'
                 }`}
               >
                 <BookOpen size={14} />
-                <span>{isEs ? 'Recursos & Juegos' : 'Resources & Games'}</span>
+                <span>{isEs ? 'Generador de Lecciones' : 'Lesson Generator'}</span>
               </button>
 
               <button
@@ -395,6 +398,7 @@ export const Header: React.FC = () => {
             {/* Auth Badge or Sign In */}
             {isAuthenticated && user ? (
               <div className="flex items-center gap-1.5 shrink-0">
+                <NotificationCenter />
                 <div
                   id="student-profile-badge"
                   className="flex items-center gap-1.5 text-xs px-2.5 py-1 bg-[#1A3153] border border-[#A7C7E7]/40 rounded-lg text-[#FAFAFA] font-montserrat font-bold whitespace-nowrap shrink-0 shadow-sm"
@@ -609,17 +613,17 @@ export const Header: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      setActiveView('resources');
+                      setActiveView('lesson-generator');
                       setIsMobileDrawerOpen(false);
                     }}
                     className={`w-full min-h-[44px] px-4 py-3 rounded-xl text-left font-montserrat font-bold text-sm transition-colors flex items-center gap-3 cursor-pointer ${
-                      activeView === 'resources'
+                      activeView === 'lesson-generator' || activeView === 'resources' || activeView === 'games'
                         ? 'bg-[#E09B30] text-[#1A3153]'
                         : 'text-[var(--text-primary)] hover:bg-current/10'
                     }`}
                   >
                     <BookOpen size={18} />
-                    <span>{isEs ? 'Recursos & Juegos' : 'Resources & Games'}</span>
+                    <span>{isEs ? 'Generador de Lecciones' : 'Lesson Generator'}</span>
                   </button>
 
                   <button
@@ -709,6 +713,17 @@ export const Header: React.FC = () => {
                       <MessageCircle size={14} className="text-[#9A6515] dark:text-[#E09B30]" />
                       <span>WhatsApp +591 72878330</span>
                     </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsMobileDrawerOpen(false);
+                        openLegalModal('terms');
+                      }}
+                      className="w-full min-h-[40px] px-3 py-2 rounded-xl text-left text-xs font-inter text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-current/5 transition-colors flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <ShieldCheck size={14} className="text-[#9A6515] dark:text-[#E09B30]" />
+                      <span>{isEs ? 'Términos y Condiciones' : 'Terms of Service'}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {

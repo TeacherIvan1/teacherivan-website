@@ -28,15 +28,18 @@ import {
   Headphones,
   X,
 } from 'lucide-react';
-import { useSprintStore, CEFRLevel } from '../modules/sprint/sprintStore';
+import { useSprintStore } from '../modules/sprint/sprintStore';
 import { useAuthStore } from '../modules/auth/authStore';
 import { useNavigationStore } from '../modules/navigation/navigationStore';
 import { useTeachingStore } from '../modules/teaching/teachingStore';
 import { useTranslation } from '../modules/i18n/languageStore';
+import { translatePrimaryGoal } from '../modules/i18n/goalLabels';
+import { useNotificationStore } from '../modules/notifications/notificationStore';
 import { TEACHER_PHONE, getWhatsAppUrl } from '../config/contact';
 import { RemotionLoopVideo } from './RemotionLoopVideo';
 import { getStudentBookingsCache } from '../modules/auth/vaultSync';
 import { MandatoryGoalsModal } from './MandatoryGoalsModal';
+import { AutonomousLearningMap } from './AutonomousLearningMap';
 import { RiggedCharacter } from './RiggedCharacter';
 
 export interface WeeklySprintDashboardProps {
@@ -46,7 +49,7 @@ export interface WeeklySprintDashboardProps {
 export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
   compact = false,
 }) => {
-  const { t, isEs } = useTranslation();
+  const { t, lang, isEs } = useTranslation();
   const { user } = useAuthStore();
   const {
     profile,
@@ -59,6 +62,8 @@ export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
     totalXp,
     personalizedSprint,
   } = useSprintStore();
+  const notifications = useNotificationStore((s) => s.notifications);
+  const dismissNotification = useNotificationStore((s) => s.dismissNotification);
 
   const setActiveView = useNavigationStore((s) => s.setActiveView);
   const selectScenario = useTeachingStore((s) => s.selectScenario);
@@ -67,6 +72,7 @@ export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
   const [selectedDay, setSelectedDay] = useState<number>(0);
   const [isEditGoalsOpen, setIsEditGoalsOpen] = useState(false);
   const [isMobileActivityOpen, setIsMobileActivityOpen] = useState(false);
+  const [isMobileMapOpen, setIsMobileMapOpen] = useState(false);
   const [localWriting, setLocalWriting] = useState(day4Writing || '');
   const [writingStatus, setWritingStatus] = useState<string | null>(null);
 
@@ -80,7 +86,8 @@ export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
   // Student metadata resolution
   const studentName = user?.fullName || profile.studentName || 'Student';
   const targetLevel = user?.learningGoals?.targetLevel || profile.cefrLevel || 'B1';
-  const primaryGoal = user?.learningGoals?.primaryGoal || 'Tech & Job Interviews';
+  const primaryGoalRaw = user?.learningGoals?.primaryGoal || 'Tech & Job Interviews';
+  const primaryGoal = translatePrimaryGoal(primaryGoalRaw, lang);
   const personalObjective =
     user?.learningGoals?.personalObjective ||
     'Prepare for high-stakes interviews and speak English without mental translation.';
@@ -175,7 +182,16 @@ export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
       ? pDay?.highlightEs || 'Recibe retroalimentación personalizada de Teacher Ivan.'
       : pDay?.highlight || 'Receive personalized natural correction feedback from Teacher Ivan.';
 
-    return { title, description, collocations, preset, writingPrompt, highlight };
+    const cefrCode = pDay?.cefrCode || `${targetLevel.replace(/\s*\/.*/, '')}.${index < 2 ? 1 : 2}`;
+    const canDo = isEs
+      ? pDay?.canDoEs || `Capacidad MCER ${cefrCode}: Aplica estructuras naturales enfocadas en ${primaryGoal}.`
+      : pDay?.canDo || `CEFR ${cefrCode} Can-Do: Apply natural phrases focused on ${primaryGoal}.`;
+    const targetGrammar = pDay?.targetGrammar || 'Present Perfect & Past Narrative Framing';
+    const goalAlignment = isEs
+      ? pDay?.goalAlignmentEs || `Alineado con tu objetivo principal (${primaryGoal}) y meta personal.`
+      : pDay?.goalAlignment || `Aligned with your primary goal (${primaryGoal}) and personal objective.`;
+
+    return { title, description, collocations, preset, writingPrompt, highlight, cefrCode, canDo, targetGrammar, goalAlignment };
   };
 
   // Day Definitions
@@ -345,15 +361,26 @@ export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
             </div>
           </div>
 
-          <button
-            id="mobile-edit-goals-btn"
-            type="button"
-            onClick={() => setIsEditGoalsOpen(true)}
-            aria-label={t.microLearning.editGoals}
-            className="w-11 h-11 rounded-xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)] text-[#1A3153] dark:text-[#FAFAFA] hover:border-[#E09B30] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-          >
-            <Edit3 size={17} className="text-[#9A6515] dark:text-[#E09B30]" aria-hidden="true" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              id="mobile-open-learning-map-btn"
+              type="button"
+              onClick={() => setIsMobileMapOpen(true)}
+              className="min-h-[44px] px-2.5 rounded-xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)] text-[#9A6515] dark:text-[#E09B30] hover:border-[#E09B30] font-montserrat font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Globe size={13} aria-hidden="true" />
+              <span>{isEs ? 'Mapa' : 'Map'}</span>
+            </button>
+            <button
+              id="mobile-edit-goals-btn"
+              type="button"
+              onClick={() => setIsEditGoalsOpen(true)}
+              aria-label={t.microLearning.editGoals}
+              className="w-11 h-11 rounded-xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)] text-[#1A3153] dark:text-[#FAFAFA] hover:border-[#E09B30] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            >
+              <Edit3 size={17} className="text-[#9A6515] dark:text-[#E09B30]" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         {/* 2. Compact Weekly Progress Strip (~48px) */}
@@ -690,10 +717,91 @@ export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
         </div>
       )}
 
+      {/* MOBILE FULL-HEIGHT LEARNING MAP SHEET */}
+      {isMobileMapOpen && (
+        <div
+          id="mobile-learning-map-sheet"
+          role="dialog"
+          aria-modal="true"
+          className="md:hidden fixed inset-0 z-[72] bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col animate-in fade-in duration-150"
+        >
+          <div className="shrink-0 h-[56px] px-4 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] flex items-center justify-between gap-3">
+            <h3 className="font-montserrat font-extrabold text-sm text-[var(--text-primary)] truncate">
+              {isEs ? 'Mapa de Aprendizaje (4 Semanas)' : '4-Week Learning Map'}
+            </h3>
+            <button
+              id="mobile-close-learning-map-btn"
+              type="button"
+              onClick={() => setIsMobileMapOpen(false)}
+              aria-label={isEs ? 'Cerrar mapa' : 'Close map'}
+              className="w-11 h-11 rounded-xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)] flex items-center justify-center text-[var(--text-primary)] shrink-0 cursor-pointer"
+            >
+              <X size={20} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5">
+            <AutonomousLearningMap
+              onSelectSprintDay={(idx) => setSelectedDay(idx)}
+              onCloseMobileSheet={() => setIsMobileMapOpen(false)}
+            />
+          </div>
+        </div>
+      )}
+
       {/* ========================================================================= */}
       {/* DESKTOP RICH DASHBOARD (>= 768px — Preserved & Brand-Palette Cleaned)     */}
       {/* ========================================================================= */}
       <div className="hidden md:block w-full max-w-6xl mx-auto py-8 px-4 sm:px-6 space-y-8">
+      {/* Automated High-Priority Reminder Strip (Weekend Booking or Streak) */}
+      {notifications.find((n) => !n.read && (n.kind === 'weekend_booking' || n.kind === 'streak_risk')) && (
+        (() => {
+          const topReminder = notifications.find(
+            (n) => !n.read && (n.kind === 'weekend_booking' || n.kind === 'streak_risk')
+          )!;
+          return (
+            <div
+              id="desktop-smart-reminder-banner"
+              className="p-4 rounded-2xl bg-[#1A3153] text-[#FAFAFA] border border-[#E09B30]/60 flex items-center justify-between gap-4 shadow-lg"
+            >
+              <div className="space-y-0.5">
+                <span className="text-[11px] font-montserrat font-extrabold uppercase tracking-wider text-[#E09B30]">
+                  {isEs ? topReminder.titleEs : topReminder.titleEn}
+                </span>
+                <p className="text-xs font-inter text-[#A7C7E7]">
+                  {isEs ? topReminder.bodyEs : topReminder.bodyEn}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {topReminder.actionView && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (topReminder.actionView) setActiveView(topReminder.actionView);
+                    }}
+                    className="px-4 py-2 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-extrabold text-xs cursor-pointer"
+                  >
+                    {topReminder.actionView === 'schedule'
+                      ? isEs
+                        ? 'Agendar Ahora →'
+                        : 'Book Now →'
+                      : isEs
+                      ? 'Practicar →'
+                      : 'Practice Now →'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => dismissNotification(topReminder.id)}
+                  aria-label={isEs ? 'Descartar recordatorio' : 'Dismiss reminder'}
+                  className="p-1.5 rounded-lg text-[#A7C7E7] hover:text-[#FAFAFA] cursor-pointer"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+          );
+        })()
+      )}
       {/* 1. TOP COMMAND HEADER SLAB */}
       <div
         id="personalized-goal-header-card"
@@ -994,6 +1102,9 @@ export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
         </div>
       )}
 
+      {/* INTERACTIVE 4-WEEK AUTONOMOUS LEARNING MAP (CEFR PROGRESSION) */}
+      <AutonomousLearningMap onSelectSprintDay={(idx) => setSelectedDay(idx)} />
+
       {/* ========================================================================= */}
       {/* 2. INTERACTIVE 5-DAY VISUAL JOURNEY STEPPER (D1 TO D5)                    */}
       {/* ========================================================================= */}
@@ -1102,6 +1213,14 @@ export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
             <p className="font-inter text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
               {activeDayData.description}
             </p>
+            <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px] font-inter">
+              <span className="px-2.5 py-0.5 rounded-full bg-[var(--bg-sunken)] border border-[var(--border-hairline)] font-montserrat font-bold text-[#9A6515] dark:text-[#E09B30]">
+                MCER / CEFR {activeDayData.cefrCode} • {activeDayData.targetGrammar}
+              </span>
+              <span className="text-[var(--text-secondary)]">
+                {activeDayData.canDo}
+              </span>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">

@@ -50,16 +50,17 @@ export interface AuthState {
   token: string | null;
   isAuthenticated: boolean;
   isAuthModalOpen: boolean;
-  authModalMode: 'signup' | 'signin' | 'recover_password' | 'complete_google_profile';
+  authModalMode: 'signup' | 'signin' | 'recover_password' | 'reset_password' | 'complete_google_profile';
   authModalBanner: string | null;
   pendingGoogleProfile: { email: string; fullName: string } | null;
+  pendingResetToken: string | null;
   pendingPlanModal: { plan: StudentPlan; planUpdatedAt?: string } | null;
   isLoading: boolean;
   error: string | null;
 
   openAuthModal: (
-    mode?: 'signup' | 'signin' | 'recover_password' | 'complete_google_profile',
-    pending?: { email: string; fullName: string },
+    mode?: 'signup' | 'signin' | 'recover_password' | 'reset_password' | 'complete_google_profile',
+    pending?: { email: string; fullName: string; resetToken?: string },
     banner?: string | null
   ) => void;
   closeAuthModal: () => void;
@@ -96,6 +97,8 @@ export interface AuthState {
     verificationContact: string;
     newPassword: string;
   }) => Promise<void>;
+  requestPasswordReset: (email: string) => Promise<{ message: string; devResetToken?: string }>;
+  confirmPasswordReset: (token: string, newPassword: string) => Promise<string>;
   saveProfileGoals: (goals: LearningGoals) => Promise<UserProfile>;
   updateUserPlan: (userId: string, plan: StudentPlan) => Promise<UserProfile>;
   checkAndIncrementSessionQuota: () => { allowed: boolean; remaining: number | 'unlimited'; used: number; max: number };

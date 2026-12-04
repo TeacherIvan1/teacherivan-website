@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import { sanitizeInput, wrapStudentInput, SYSTEM_GUARDRAILS } from '../utils/promptGuard.js';
+import { sanitizeTranscriptText } from '../utils/transcriptSanitizer.js';
 
 export interface TurnData {
   role: 'user' | 'assistant';
@@ -197,7 +198,8 @@ export function calculateSessionStats(turns: TurnData[], durationSeconds: number
 
   let learnerWordCount = 0;
   for (const turn of learnerTurns) {
-    const words = turn.content.trim().split(/\s+/).filter(Boolean);
+    const cleanText = sanitizeTranscriptText(turn.content);
+    const words = cleanText.trim().split(/\s+/).filter(Boolean);
     learnerWordCount += words.length;
   }
 
@@ -313,8 +315,12 @@ export async function generateSessionReport(params: ReportGenerationParams): Pro
 
   const ai = new GoogleGenAI({ apiKey });
 
-  // Compress transcript into compact dialogue (U: / T:) to cut input tokens by ~50%, sanitizing each turn
+  // Compress transcript into compact dialogue (U: / T:) to cut input tokens by ~50%, sanitizing cross-script noise and prompt injections
   const compactTranscript = turns
+    .map((t) => ({
+      role: t.role,
+      content: sanitizeTranscriptText(t.content),
+    }))
     .filter((t) => t.content && t.content.trim().length > 0)
     .map((t) => {
       const rolePrefix = t.role === 'user' ? 'U: ' : 'T: ';

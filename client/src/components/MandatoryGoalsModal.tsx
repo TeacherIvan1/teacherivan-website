@@ -4,25 +4,15 @@ import { useAuthStore } from '../modules/auth/authStore';
 import { useSprintStore } from '../modules/sprint/sprintStore';
 import { LearningGoals } from '../modules/auth/types';
 import { useTranslation } from '../modules/i18n/languageStore';
+import {
+  CEFR_LEVELS,
+  PRIMARY_GOALS,
+  FOCUS_SKILLS,
+  translatePrimaryGoal,
+  translateFocusSkill,
+} from '../modules/i18n/goalLabels';
 import { getApiUrl } from '../config/api';
 import { useScrollLock } from '../hooks/useScrollLock';
-
-const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1 / IELTS'] as const;
-
-const PRIMARY_GOALS = [
-  'Tech & Job Interviews',
-  'University Scholarship',
-  'IELTS Exam Prep',
-  'Business & Executive English',
-  'Daily Conversational Fluency',
-] as const;
-
-const FOCUS_SKILLS = [
-  'Speaking Fluency & Pronunciation',
-  'Grammar & Syntax Accuracy',
-  'Professional Vocabulary & Collocations',
-  'Listening Comprehension',
-] as const;
 
 export interface GoalsModalProps {
   isOpen?: boolean;
@@ -36,7 +26,7 @@ export const MandatoryGoalsModal: React.FC<GoalsModalProps> = ({
   const { user, isAuthenticated, saveProfileGoals } = useAuthStore();
   useScrollLock(Boolean(isOpen && isAuthenticated));
   const setPersonalizedSprint = useSprintStore((s) => s.setPersonalizedSprint);
-  const { t, isEs } = useTranslation();
+  const { t, lang, isEs } = useTranslation();
 
   const [targetLevel, setTargetLevel] = useState<string>(
     user?.learningGoals?.targetLevel || 'B1'
@@ -238,7 +228,7 @@ export const MandatoryGoalsModal: React.FC<GoalsModalProps> = ({
                           : 'bg-[#FAFAFA] text-[#1A3153] border-[#A7C7E7]/60 hover:bg-slate-100'
                       }`}
                     >
-                      <span>{goal}</span>
+                      <span>{translatePrimaryGoal(goal, lang)}</span>
                       {isSelected && <CheckCircle2 size={15} className="text-[#E09B30] shrink-0" />}
                     </button>
                   );
@@ -266,7 +256,7 @@ export const MandatoryGoalsModal: React.FC<GoalsModalProps> = ({
                           : 'bg-[#FAFAFA] text-[#1A3153] border-[#A7C7E7]/60 hover:bg-slate-100'
                       }`}
                     >
-                      <span>{skill}</span>
+                      <span>{translateFocusSkill(skill, lang)}</span>
                       {isSelected && <CheckCircle2 size={15} className="text-[#E09B30] shrink-0" />}
                     </button>
                   );

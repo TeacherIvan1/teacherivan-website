@@ -77,6 +77,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
     authModalMode: 'signup',
     authModalBanner: null,
     pendingGoogleProfile: null,
+    pendingResetToken: null,
     pendingPlanModal: null,
     isLoading: false,
     error: null,
@@ -86,7 +87,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
         isAuthModalOpen: true,
         authModalMode: mode,
         authModalBanner: banner || null,
-        pendingGoogleProfile: pending || null,
+        pendingGoogleProfile: pending && pending.email ? { email: pending.email, fullName: pending.fullName } : null,
+        pendingResetToken: pending?.resetToken ?? (mode === 'reset_password' ? get().pendingResetToken : null),
         error: null,
       });
     },
@@ -96,6 +98,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
         isAuthModalOpen: false,
         authModalBanner: null,
         pendingGoogleProfile: null,
+        pendingResetToken: null,
         error: null,
       });
     },
@@ -252,6 +255,60 @@ export const useAuthStore = create<AuthState>((set, get) => {
         }
 
         set({ isLoading: false, error: null });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ isLoading: false, error: msg });
+        throw err;
+      }
+    },
+
+    requestPasswordReset: async (email: string) => {
+      set({ isLoading: true, error: null });
+      try {
+        const res = await fetch(getApiUrl('/api/auth/forgot-password'), {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: email.trim(),
+            origin: typeof window !== 'undefined' ? window.location.origin : 'https://teacherivan.com',
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok || json.error) {
+          throw new Error(json.error || 'Failed to request password reset.');
+        }
+        set({
+          isLoading: false,
+          error: null,
+          pendingResetToken: json.devResetToken || null,
+        });
+        return {
+          message: json.messageEs || json.messageEn || json.message || 'Check your email.',
+          devResetToken: json.devResetToken,
+        };
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({ isLoading: false, error: msg });
+        throw err;
+      }
+    },
+
+    confirmPasswordReset: async (token: string, newPassword: string) => {
+      set({ isLoading: true, error: null });
+      try {
+        const res = await fetch(getApiUrl('/api/auth/reset-password'), {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: token.trim(), newPassword: newPassword.trim() }),
+        });
+        const json = await res.json();
+        if (!res.ok || json.error) {
+          throw new Error(json.errorEs || json.error || 'Password reset failed.');
+        }
+        set({ isLoading: false, error: null, pendingResetToken: null });
+        return json.messageEs || json.messageEn || json.message || 'Password updated successfully.';
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         set({ isLoading: false, error: msg });

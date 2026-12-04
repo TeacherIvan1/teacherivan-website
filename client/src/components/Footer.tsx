@@ -28,7 +28,7 @@ export const Footer: React.FC = () => {
 
   const scrollToSection = (
     sectionId: string,
-    portalView?: 'path' | 'simulator' | 'resources' | 'schedule'
+    portalView?: 'path' | 'simulator' | 'lesson-generator' | 'schedule'
   ) => {
     if (isAuthenticated && portalView) {
       setActiveView(portalView);
@@ -155,10 +155,16 @@ export const Footer: React.FC = () => {
               <li>
                 <button
                   type="button"
-                  onClick={() => scrollToSection('chapter-4-faq', 'resources')}
+                  onClick={() => scrollToSection('chapter-4-faq', 'lesson-generator')}
                   className="min-h-[44px] py-1.5 hover:text-[#FAFAFA] transition-colors cursor-pointer text-left inline-flex items-center"
                 >
-                  {isEs ? 'Preguntas frecuentes' : 'FAQ'}
+                  {isAuthenticated
+                    ? isEs
+                      ? 'Generador de Lecciones'
+                      : 'Lesson Generator'
+                    : isEs
+                    ? 'Preguntas frecuentes'
+                    : 'FAQ'}
                 </button>
               </li>
               {!isAuthenticated && (
@@ -182,6 +188,17 @@ export const Footer: React.FC = () => {
               Legal
             </h3>
             <ul className="space-y-1 font-inter text-sm text-[#A7C7E7]">
+              <li>
+                <button
+                  id="footer-terms-service-btn"
+                  type="button"
+                  onClick={() => openLegalModal('terms')}
+                  className="min-h-[44px] py-1.5 hover:text-[#FAFAFA] transition-colors cursor-pointer inline-flex items-center gap-2 text-left"
+                >
+                  <FileText size={15} className="text-[#E09B30] shrink-0" aria-hidden="true" />
+                  <span>{isEs ? 'Términos y Condiciones' : 'Terms of Service'}</span>
+                </button>
+              </li>
               <li>
                 <button
                   id="footer-privacy-policy-btn"

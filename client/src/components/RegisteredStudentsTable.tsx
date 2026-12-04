@@ -4,6 +4,7 @@ import { getApiUrl } from '../config/api';
 import { UserProfile, StudentPlan, AuthState } from '../modules/auth/types';
 import { useAuthStore } from '../modules/auth/authStore';
 import { useTranslation } from '../modules/i18n/languageStore';
+import { translatePrimaryGoal } from '../modules/i18n/goalLabels';
 import { syncAndHealAdminData, saveAdminRosterVault } from '../modules/auth/vaultSync';
 import { Table, TableHeader, TableBody, TableRow, TableCell, TableHeaderCell, Badge, Button } from '../design-system/astryx';
 
@@ -22,7 +23,7 @@ export const RegisteredStudentsTable: React.FC = () => {
   } | null>(null);
   const [isSyncingSheets, setIsSyncingSheets] = useState(false);
   const [sheetsNotice, setSheetsNotice] = useState<string | null>(null);
-  const { isEs } = useTranslation();
+  const { isEs, lang } = useTranslation();
   const updateUserPlan = useAuthStore((s: AuthState) => s.updateUserPlan);
   const currentUser = useAuthStore((s: AuthState) => s.user);
 
@@ -374,8 +375,8 @@ export const RegisteredStudentsTable: React.FC = () => {
                             <span className="text-[#A7C7E7] text-[10px]">({student.lastScore}pts)</span>
                           )}
                         </div>
-                        <div className="text-[10px] text-[#A7C7E7] truncate max-w-[170px]" title={student.learningGoals?.primaryGoal || 'No goal'}>
-                          {student.learningGoals?.primaryGoal || 'Tech & Job Interviews'}
+                        <div className="text-[10px] text-[#A7C7E7] truncate max-w-[170px]" title={translatePrimaryGoal(student.learningGoals?.primaryGoal, lang)}>
+                          {translatePrimaryGoal(student.learningGoals?.primaryGoal, lang)}
                         </div>
                       </div>
                     </TableCell>

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { CefrBand, CefrSprintDayMeta, WeeklyRoadmapMilestone } from '../curriculum/cefrTypes';
 
 export type CEFRLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1';
 export type ScenarioId = 'daily-routine' | 'scholarship-interview' | 'tech-interview' | 'ielts-academic';
@@ -23,6 +24,8 @@ interface SprintState {
 
   // 5-Day Sprint Progress (day index 0 to 4)
   completedStages: number[];
+  completedWeeks: number[];
+  lastActivityDate: string | null;
   completedReadings: string[];
   completedVideos: string[];
   gameResults: Record<string, GameResult>;
@@ -32,27 +35,32 @@ interface SprintState {
   day4Writing: string;
   day4Feedback: string | null;
 
-  // AI Tailored 5-Day Sprint
+  // AI Tailored 5-Day Sprint (CEFR-Standardized)
   personalizedSprint?: {
     targetLevel: string;
+    cefrBand?: CefrBand;
     primaryGoal: string;
     focusSkill: string;
     personalObjective: string;
-    days: Array<{
-      day: 'D1' | 'D2' | 'D3' | 'D4' | 'D5';
-      type: 'Receptive Input' | 'Structural Processing' | 'Async Oral Production' | 'Functional Writing Prompt' | 'Weekly Closure';
-      title: string;
-      titleEs?: string;
-      time: string;
-      description: string;
-      descriptionEs?: string;
-      targetCollocations: string[];
-      simulatorScenarioPreset: string;
-      functionalWritingPrompt?: string;
-      functionalWritingPromptEs?: string;
-      highlight: string;
-      highlightEs?: string;
-    }>;
+    planTier?: string;
+    days: Array<
+      {
+        day: 'D1' | 'D2' | 'D3' | 'D4' | 'D5';
+        type: 'Receptive Input' | 'Structural Processing' | 'Async Oral Production' | 'Functional Writing Prompt' | 'Weekly Closure';
+        title: string;
+        titleEs?: string;
+        time: string;
+        description: string;
+        descriptionEs?: string;
+        targetCollocations: string[];
+        simulatorScenarioPreset: string;
+        functionalWritingPrompt?: string;
+        functionalWritingPromptEs?: string;
+        highlight: string;
+        highlightEs?: string;
+      } & CefrSprintDayMeta
+    >;
+    learningMap?: WeeklyRoadmapMilestone[];
     generatedBy?: 'gemini' | 'deterministic-fallback';
     modelUsed?: string;
   };
@@ -64,6 +72,8 @@ interface SprintState {
   updateProfile: (profile: Partial<StudentProfile>) => void;
   setPersonalizedSprint: (sprint: any) => void;
   completeStage: (stageIndex: number) => void;
+  completeWeek: (weekNumber: number) => void;
+  recordActivityToday: () => void;
   markReadingComplete: (readingId: string) => void;
   markVideoComplete: (videoId: string) => void;
   recordGameResult: (gameId: string, accuracy: number, score: number, xp: number) => void;
@@ -93,6 +103,8 @@ function persistState(state: Partial<SprintState>) {
       profile: state.profile,
       personalizedSprint: state.personalizedSprint,
       completedStages: state.completedStages,
+      completedWeeks: state.completedWeeks,
+      lastActivityDate: state.lastActivityDate,
       completedReadings: state.completedReadings,
       completedVideos: state.completedVideos,
       gameResults: state.gameResults,
@@ -106,6 +118,11 @@ function persistState(state: Partial<SprintState>) {
   }
 }
 
+function getTodayIso(): string {
+  const boliviaMs = Date.now() - 4 * 60 * 60 * 1000;
+  return new Date(boliviaMs).toISOString().split('T')[0];
+}
+
 const initialSaved = loadPersistedState();
 
 export const useSprintStore = create<SprintState>((set, get) => ({
@@ -117,6 +134,8 @@ export const useSprintStore = create<SprintState>((set, get) => ({
   },
   personalizedSprint: initialSaved.personalizedSprint,
   completedStages: initialSaved.completedStages || [],
+  completedWeeks: initialSaved.completedWeeks || [],
+  lastActivityDate: initialSaved.lastActivityDate || null,
   completedReadings: initialSaved.completedReadings || [],
   completedVideos: initialSaved.completedVideos || [],
   gameResults: initialSaved.gameResults || {},
@@ -143,12 +162,45 @@ export const useSprintStore = create<SprintState>((set, get) => ({
 
   completeStage: (stageIndex: number) => {
     set((s) => {
-      if (s.completedStages.includes(stageIndex)) return s;
+      const todayIso = getTodayIso();
+      if (s.completedStages.includes(stageIndex)) {
+        const updatedTouch = { lastActivityDate: todayIso };
+        persistState({ ...s, ...updatedTouch });
+        return updatedTouch;
+      }
       const updatedStages = [...s.completedStages, stageIndex].sort();
+      const updatedWeeks =
+        updatedStages.length === 5 && !s.completedWeeks.includes(1)
+          ? [...s.completedWeeks, 1].sort()
+          : s.completedWeeks;
       const updated = {
         completedStages: updatedStages,
+        completedWeeks: updatedWeeks,
+        lastActivityDate: todayIso,
         totalXp: s.totalXp + 50,
       };
+      persistState({ ...s, ...updated });
+      return updated;
+    });
+  },
+
+  completeWeek: (weekNumber: number) => {
+    set((s) => {
+      if (s.completedWeeks.includes(weekNumber)) return s;
+      const updatedWeeks = [...s.completedWeeks, weekNumber].sort();
+      const updated = {
+        completedWeeks: updatedWeeks,
+        lastActivityDate: getTodayIso(),
+        totalXp: s.totalXp + 100,
+      };
+      persistState({ ...s, ...updated });
+      return updated;
+    });
+  },
+
+  recordActivityToday: () => {
+    set((s) => {
+      const updated = { lastActivityDate: getTodayIso() };
       persistState({ ...s, ...updated });
       return updated;
     });

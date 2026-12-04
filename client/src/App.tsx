@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { Header } from './components/Header';
 import { LandingPageView } from './components/LandingPageView';
 import { CompactVoiceSimulator } from './components/CompactVoiceSimulator';
@@ -14,11 +14,11 @@ import { SpokenAssessmentModal } from './components/SpokenAssessmentModal';
 import { StudentAuthModal } from './components/StudentAuthModal';
 import { WeeklyReportModal } from './components/WeeklyReportModal';
 import { WeeklySprintDashboard } from './components/WeeklySprintDashboard';
-import { EducationalResourcesView } from './components/EducationalResourcesView';
-import { InteractiveGamesView } from './components/InteractiveGamesView';
+import { CustomLessonGeneratorView } from './components/CustomLessonGeneratorView';
 import { ClassSchedulerView } from './components/ClassSchedulerView';
 import { RegisteredStudentsTable } from './components/RegisteredStudentsTable';
 import { AdminBookingsTable } from './components/AdminBookingsTable';
+import { AdminPushNotificationPanel } from './components/AdminPushNotificationPanel';
 import { PlanApprovedModal } from './components/PlanApprovedModal';
 import { VersionWatcher } from './components/VersionWatcher';
 import { Footer } from './components/Footer';
@@ -31,13 +31,17 @@ import { useTranslation } from './modules/i18n/languageStore';
 import { useDevModeStore } from './modules/dev/devModeStore';
 import { useNavigationStore } from './modules/navigation/navigationStore';
 import { useAuthStore, purgeLegacyAuthTokens } from './modules/auth/authStore';
+import { useSprintStore } from './modules/sprint/sprintStore';
+import { useNotificationStore } from './modules/notifications/notificationStore';
 
 export const App: React.FC = () => {
   const { t, lang, isEs } = useTranslation();
   const { isDeveloperMode, toggleDeveloperMode } = useDevModeStore();
   const { activeView, setActiveView } = useNavigationStore();
-  const { user, isAuthenticated, syncWithServer } = useAuthStore();
-  const [resourcesTab, setResourcesTab] = useState<'generator' | 'games'>('generator');
+  const { user, isAuthenticated, syncWithServer, openAuthModal } = useAuthStore();
+  const completedStages = useSprintStore((s) => s.completedStages);
+  const lastActivityDate = useSprintStore((s) => s.lastActivityDate);
+  const refreshNotifications = useNotificationStore((s) => s.refreshNotifications);
 
   const isAdmin = user?.role === 'admin';
   const showDevMode = isAdmin && isDeveloperMode;
@@ -72,18 +76,50 @@ export const App: React.FC = () => {
 
     // 2. Re-sync returning student profile with server database using HttpOnly session cookie
     syncWithServer().catch(() => {});
-  }, [syncWithServer]);
 
-  // Real-time Plan Approval Polling (8000ms) & on Window Focus
+    // 3. Handle email password-reset deep link (?resetToken=...)
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const resetToken = params.get('resetToken');
+      if (resetToken && resetToken.trim()) {
+        openAuthModal('reset_password', { email: '', fullName: '', resetToken: resetToken.trim() });
+        params.delete('resetToken');
+        const nextSearch = params.toString();
+        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+        window.history.replaceState(null, '', nextUrl);
+      }
+    }
+  }, [syncWithServer, openAuthModal]);
+
+  // Real-time Plan Approval & Notification Polling
   useEffect(() => {
     if (!isAuthenticated) return;
 
+    refreshNotifications({
+      user,
+      completedStages,
+      lastActivityDate,
+      allowToast: false,
+    }).catch(() => {});
+
     const interval = setInterval(() => {
       syncWithServer().catch(() => {});
-    }, 8000);
+      refreshNotifications({
+        user,
+        completedStages,
+        lastActivityDate,
+        allowToast: true,
+      }).catch(() => {});
+    }, 12000);
 
     const handleFocus = () => {
       syncWithServer().catch(() => {});
+      refreshNotifications({
+        user,
+        completedStages,
+        lastActivityDate,
+        allowToast: true,
+      }).catch(() => {});
     };
     window.addEventListener('focus', handleFocus);
 
@@ -91,7 +127,7 @@ export const App: React.FC = () => {
       clearInterval(interval);
       window.removeEventListener('focus', handleFocus);
     };
-  }, [isAuthenticated, syncWithServer]);
+  }, [isAuthenticated, syncWithServer, refreshNotifications, user, completedStages, lastActivityDate]);
 
   return (
     <CookieConsentProvider>
@@ -151,61 +187,13 @@ export const App: React.FC = () => {
                 >
                   <WeeklySprintDashboard />
                 </div>
-              ) : activeView === 'resources' ? (
-                /* VIEW 2: RECURSOS & JUEGOS */
+              ) : activeView === 'lesson-generator' || activeView === 'resources' || activeView === 'games' ? (
+                /* VIEW 2: CUSTOM LESSON GENERATOR & PRINTABLE WORKSHEETS */
                 <div
-                  id="view-resources"
+                  id="view-lesson-generator"
                   className="flex-1 min-h-0 flex flex-col overflow-hidden md:overflow-visible animate-in fade-in duration-200"
                 >
-                  {/* Mobile Sub-Tab Switcher (< 768px) */}
-                  <div className="md:hidden shrink-0 px-3.5 pt-2 pb-1.5">
-                    <div className="flex p-1 rounded-2xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)] max-w-md mx-auto w-full gap-1">
-                      <button
-                        id="mobile-resources-tab-generator"
-                        type="button"
-                        onClick={() => setResourcesTab('generator')}
-                        className={`flex-1 min-h-[44px] py-2 px-3 rounded-xl font-montserrat font-bold text-xs uppercase tracking-wider transition-all cursor-pointer text-center ${
-                          resourcesTab === 'generator'
-                            ? 'bg-[#E09B30] text-[#091326] shadow-sm font-extrabold'
-                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                        }`}
-                      >
-                        {isEs ? 'Generador IA' : 'AI Generator'}
-                      </button>
-                      <button
-                        id="mobile-resources-tab-games"
-                        type="button"
-                        onClick={() => setResourcesTab('games')}
-                        className={`flex-1 min-h-[44px] py-2 px-3 rounded-xl font-montserrat font-bold text-xs uppercase tracking-wider transition-all cursor-pointer text-center ${
-                          resourcesTab === 'games'
-                            ? 'bg-[#E09B30] text-[#091326] shadow-sm font-extrabold'
-                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                        }`}
-                      >
-                        {isEs ? 'Micro-Juegos' : 'Micro-Games'}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Desktop: Stacks both views. Mobile: Shows selected sub-tab in 100dvh frame */}
-                  <div
-                    className={
-                      resourcesTab === 'generator'
-                        ? 'flex-1 min-h-0 flex flex-col overflow-hidden md:block md:overflow-visible'
-                        : 'hidden md:block'
-                    }
-                  >
-                    <EducationalResourcesView />
-                  </div>
-                  <div
-                    className={
-                      resourcesTab === 'games'
-                        ? 'flex-1 min-h-0 flex flex-col overflow-hidden md:block md:overflow-visible'
-                        : 'hidden md:block'
-                    }
-                  >
-                    <InteractiveGamesView />
-                  </div>
+                  <CustomLessonGeneratorView />
                 </div>
               ) : activeView === 'schedule' ? (
                 /* VIEW 3: AGENDAR CLASE (14:00 - 20:00 Bolivia Time) */
@@ -256,9 +244,10 @@ export const App: React.FC = () => {
                   {/* Flagship Voice Simulator Console */}
                   <CompactVoiceSimulator />
 
-                  {/* In Developer Mode: Registered Students Table, All Booked Classes, Telemetry & Logs */}
+                  {/* In Developer Mode: Admin Push Notifications, Registered Students Table, Booked Classes & Telemetry */}
                   {showDevMode && (
                     <div className="mt-8 pt-8 border-t border-[#A7C7E7]/25 flex flex-col gap-6">
+                      <AdminPushNotificationPanel />
                       <RegisteredStudentsTable />
                       <AdminBookingsTable />
 
@@ -294,7 +283,7 @@ export const App: React.FC = () => {
               [
                 { id: 'simulator', labelEs: 'Simulador', labelEn: 'Voice Lab', icon: Headphones },
                 { id: 'path', labelEs: 'Mi Ruta', labelEn: 'My Path', icon: Target },
-                { id: 'resources', labelEs: 'Recursos', labelEn: 'Resources', icon: BookOpen },
+                { id: 'lesson-generator', labelEs: 'Lecciones', labelEn: 'Lessons', icon: BookOpen },
                 { id: 'schedule', labelEs: 'Clases', labelEn: 'Classes', icon: Calendar },
               ] as const
             ).map((tab) => {

@@ -13,6 +13,7 @@ import authRouter from './routes/auth.js';
 import bookingRouter from './routes/bookings.js';
 import curriculumRouter from './routes/curriculum.js';
 import sheetsRouter from './routes/sheets.js';
+import notificationsRouter from './routes/notifications.js';
 import { userStore } from './services/userStore.js';
 import { bookingStore } from './services/bookingStore.js';
 import { googleDbService } from './services/googleDbService.js';
@@ -182,6 +183,8 @@ const aiGenLimiter = rateLimit({
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/recover-password', authLimiter);
+app.use('/api/auth/forgot-password', authLimiter);
+app.use('/api/auth/reset-password', authLimiter);
 app.use('/api/bookings', bookingLimiter);
 app.use('/api/curriculum', aiGenLimiter);
 app.use('/api/report', aiGenLimiter);
@@ -193,6 +196,7 @@ app.use('/api/auth', authRouter);
 app.use('/api/bookings', bookingRouter);
 app.use('/api/curriculum', curriculumRouter);
 app.use('/api/sheets', sheetsRouter);
+app.use('/api', notificationsRouter);
 
 // GET /api/users/export (Protected by requireAdmin)
 app.get('/api/users/export', requireAdmin, async (req: AuthenticatedRequest, res) => {

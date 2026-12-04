@@ -17,10 +17,21 @@ import {
   Compass,
   BookOpen,
   Target,
+  Eye,
+  EyeOff,
+  KeyRound,
 } from 'lucide-react';
 import { useAuthStore } from '../modules/auth/authStore';
 import { SUPPORTED_COUNTRIES, SupportedCountry, LearningGoals } from '../modules/auth/types';
 import { useTranslation } from '../modules/i18n/languageStore';
+import {
+  CEFR_LEVELS,
+  PRIMARY_GOALS,
+  FOCUS_SKILLS,
+  translatePrimaryGoal,
+  translateFocusSkill,
+  translateCountry,
+} from '../modules/i18n/goalLabels';
 import { useSprintStore } from '../modules/sprint/sprintStore';
 import { useNavigationStore } from '../modules/navigation/navigationStore';
 import { getApiUrl } from '../config/api';
@@ -30,29 +41,13 @@ import { useScrollLock } from '../hooks/useScrollLock';
 import { useCookieConsent } from '../context/CookieConsentContext';
 import { buildWhatsAppUrl, handleWhatsAppClick } from '../utils/whatsapp';
 
-const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1 / IELTS'] as const;
-
-const PRIMARY_GOALS = [
-  'Tech & Job Interviews',
-  'University Scholarship',
-  'IELTS Exam Prep',
-  'Business & Executive English',
-  'Daily Conversational Fluency',
-] as const;
-
-const FOCUS_SKILLS = [
-  'Speaking Fluency & Pronunciation',
-  'Grammar & Syntax Accuracy',
-  'Professional Vocabulary & Collocations',
-  'Listening Comprehension',
-] as const;
-
 export const StudentAuthModal: React.FC = () => {
   const {
     isAuthModalOpen,
     authModalMode,
     authModalBanner,
     pendingGoogleProfile,
+    pendingResetToken,
     isLoading,
     error,
     closeAuthModal,
@@ -60,11 +55,12 @@ export const StudentAuthModal: React.FC = () => {
     registerWithEmail,
     authenticateWithGoogle,
     loginWithCredentials,
-    recoverPassword,
+    requestPasswordReset,
+    confirmPasswordReset,
   } = useAuthStore();
   const syncWithServer = useAuthStore((s) => s.syncWithServer);
 
-  const { t, isEs } = useTranslation();
+  const { t, lang, isEs } = useTranslation();
   const { isDark } = useTheme();
   const { openLegalModal } = useCookieConsent();
   const setPersonalizedSprint = useSprintStore((s) => s.setPersonalizedSprint);
@@ -99,10 +95,17 @@ export const StudentAuthModal: React.FC = () => {
   // Mandatory Legal Consent Checkbox (starts unchecked)
   const [legalAccepted, setLegalAccepted] = useState<boolean>(false);
 
-  // Recover Password fields
-  const [recoverUsername, setRecoverUsername] = useState('');
-  const [recoverContact, setRecoverContact] = useState('');
+  // Show/Hide Password visibility toggles
+  const [showPassword, setShowPassword] = useState<boolean>(false);
+  const [showResetPassword, setShowResetPassword] = useState<boolean>(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState<boolean>(false);
+
+  // Recover Password (Email Reset Request + Token Confirmation) fields
+  const [recoverEmail, setRecoverEmail] = useState('');
+  const [resetTokenInput, setResetTokenInput] = useState('');
   const [recoverNewPassword, setRecoverNewPassword] = useState('');
+  const [recoverConfirmPassword, setRecoverConfirmPassword] = useState('');
+  const [recoverEmailSentMessage, setRecoverEmailSentMessage] = useState<string | null>(null);
   const [recoverSuccess, setRecoverSuccess] = useState<string | null>(null);
 
   // Step 2 Form fields (Learning Goals)
@@ -113,15 +116,22 @@ export const StudentAuthModal: React.FC = () => {
 
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  // Reset step to 1 when modal opens or mode changes
+  // Reset step to 1 (or 2 for Google first-time profile completion) when modal opens or mode changes
   useEffect(() => {
     if (isAuthModalOpen) {
-      setStep(1);
+      setStep(authModalMode === 'complete_google_profile' ? 2 : 1);
       setValidationError(null);
       setRecoverSuccess(null);
-      setLegalAccepted(false);
+      setRecoverEmailSentMessage(null);
+      setShowPassword(false);
+      setShowResetPassword(false);
+      setShowConfirmPassword(false);
+      setLegalAccepted(authModalMode === 'complete_google_profile' ? true : false);
+      if (pendingResetToken) {
+        setResetTokenInput(pendingResetToken);
+      }
     }
-  }, [isAuthModalOpen, authModalMode]);
+  }, [isAuthModalOpen, authModalMode, pendingResetToken]);
 
   // Sync state when pending Google profile changes
   useEffect(() => {
@@ -145,6 +155,7 @@ export const StudentAuthModal: React.FC = () => {
   const isCompletingProfile = authModalMode === 'complete_google_profile';
   const isSignInMode = authModalMode === 'signin';
   const isRecoverMode = authModalMode === 'recover_password';
+  const isResetMode = authModalMode === 'reset_password';
 
   // Advance from Step 1 to Step 2
   const handleProceedToStep2 = (e: React.FormEvent) => {
@@ -328,28 +339,46 @@ export const StudentAuthModal: React.FC = () => {
     }
   };
 
-  const handleRecoverPasswordSubmit = async (e: React.FormEvent) => {
+  const handleForgotPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setValidationError(null);
+    setRecoverEmailSentMessage(null);
+
+    const trimmedEmail = recoverEmail.trim();
+    if (!trimmedEmail || !trimmedEmail.includes('@') || !trimmedEmail.includes('.')) {
+      setValidationError(
+        isEs ? 'Por favor ingresa un correo electrónico válido.' : 'Please enter a valid email address.'
+      );
+      return;
+    }
+
+    try {
+      const res = await requestPasswordReset(trimmedEmail);
+      setRecoverEmailSentMessage(res.message);
+      if (res.devResetToken) {
+        setResetTokenInput(res.devResetToken);
+      }
+    } catch {
+      // Error handled in store
+    }
+  };
+
+  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setValidationError(null);
     setRecoverSuccess(null);
 
-    const trimmedUser = recoverUsername.trim();
-    const trimmedContact = recoverContact.trim();
-    const trimmedPass = recoverNewPassword.trim();
+    const tokenVal = resetTokenInput.trim();
+    const passVal = recoverNewPassword.trim();
+    const confirmVal = recoverConfirmPassword.trim();
 
-    if (!trimmedUser) {
-      setValidationError(isEs ? 'Por favor ingresa tu nombre de usuario.' : 'Please enter your username.');
-      return;
-    }
-    if (!trimmedContact) {
+    if (!tokenVal) {
       setValidationError(
-        isEs
-          ? 'Por favor ingresa tu correo o celular registrado.'
-          : 'Please enter your registered email or phone.'
+        isEs ? 'Por favor ingresa el código de recuperación.' : 'Please enter your recovery code.'
       );
       return;
     }
-    if (!trimmedPass || trimmedPass.length < 6) {
+    if (!passVal || passVal.length < 6) {
       setValidationError(
         isEs
           ? 'La nueva contraseña debe tener al menos 6 caracteres.'
@@ -357,14 +386,17 @@ export const StudentAuthModal: React.FC = () => {
       );
       return;
     }
+    if (passVal !== confirmVal) {
+      setValidationError(t.authModal.passwordsMismatch);
+      return;
+    }
 
     try {
-      await recoverPassword({
-        username: trimmedUser,
-        verificationContact: trimmedContact,
-        newPassword: trimmedPass,
-      });
-      setRecoverSuccess(t.authModal.recoverySuccess);
+      const msg = await confirmPasswordReset(tokenVal, passVal);
+      setRecoverSuccess(msg || t.authModal.recoverySuccess);
+      setRecoverNewPassword('');
+      setRecoverConfirmPassword('');
+      setResetTokenInput('');
     } catch {
       // Error handled in store
     }
@@ -413,9 +445,10 @@ export const StudentAuthModal: React.FC = () => {
     }
   };
 
-  // Initialize Google Identity Services (GIS) button with retry
+  // Initialize Google Identity Services (GIS) button on both Sign-In and Sign-Up Step 1
   useEffect(() => {
-    if (!isAuthModalOpen || step !== 1 || isRecoverMode) return;
+    if (!isAuthModalOpen || isRecoverMode || isResetMode || isCompletingProfile) return;
+    if (!isSignInMode && step !== 1) return;
 
     let retryCount = 0;
     const maxRetries = 20;
@@ -457,7 +490,7 @@ export const StudentAuthModal: React.FC = () => {
     return () => {
       if (intervalId) clearInterval(intervalId);
     };
-  }, [isAuthModalOpen, step, isSignInMode, isRecoverMode, isDark, isEs]);
+  }, [isAuthModalOpen, step, isSignInMode, isRecoverMode, isResetMode, isCompletingProfile, isDark, isEs]);
 
   if (!isAuthModalOpen) return null;
 
@@ -478,7 +511,20 @@ export const StudentAuthModal: React.FC = () => {
         <span>
           {isEs ? (
             <>
-              Acepto la{' '}
+              Acepto los{' '}
+              <button
+                type="button"
+                id={`auth-open-terms-link-${idSuffix}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  openLegalModal('terms');
+                }}
+                className="font-bold text-[#9A6515] dark:text-[#E09B30] underline hover:opacity-80 cursor-pointer"
+              >
+                Términos y Condiciones
+              </button>
+              , la{' '}
               <button
                 type="button"
                 id={`auth-open-privacy-link-${idSuffix}`}
@@ -509,6 +555,19 @@ export const StudentAuthModal: React.FC = () => {
           ) : (
             <>
               I agree to teacherivan.com&apos;s{' '}
+              <button
+                type="button"
+                id={`auth-open-terms-link-${idSuffix}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  openLegalModal('terms');
+                }}
+                className="font-bold text-[#9A6515] dark:text-[#E09B30] underline hover:opacity-80 cursor-pointer"
+              >
+                Terms of Service
+              </button>
+              ,{' '}
               <button
                 type="button"
                 id={`auth-open-privacy-link-${idSuffix}`}
@@ -576,7 +635,9 @@ export const StudentAuthModal: React.FC = () => {
                 id="auth-modal-title"
                 className="font-montserrat font-extrabold text-base sm:text-lg tracking-tight leading-snug text-[var(--text-primary)]"
               >
-                {isRecoverMode
+                {isResetMode
+                  ? t.authModal.titleResetPassword
+                  : isRecoverMode
                   ? t.authModal.titleRecover
                   : isSignInMode
                   ? t.authModal.titleSignIn
@@ -617,7 +678,7 @@ export const StudentAuthModal: React.FC = () => {
           )}
 
           {/* Mode Switcher Tabs (Sign Up vs Sign In) */}
-          {!isCompletingProfile && !isRecoverMode && (
+          {!isCompletingProfile && !isRecoverMode && !isResetMode && (
             <div className="flex rounded-2xl bg-[var(--bg-sunken)] p-1 border border-[var(--border-hairline)]">
               <button
                 type="button"
@@ -654,7 +715,7 @@ export const StudentAuthModal: React.FC = () => {
           )}
 
           {/* Stepper Indicator for Sign Up */}
-          {!isSignInMode && !isRecoverMode && (
+          {!isSignInMode && !isRecoverMode && !isResetMode && (
             <div className="flex items-center justify-between gap-2 px-1">
               <div
                 className={`flex-1 h-1.5 rounded-full transition-all ${
@@ -681,10 +742,10 @@ export const StudentAuthModal: React.FC = () => {
           )}
 
           {/* ========================================================================= */}
-          {/* RECOVER PASSWORD VIEW                                                     */}
+          {/* RESET PASSWORD WITH EMAIL TOKEN VIEW                                      */}
           {/* ========================================================================= */}
-          {isRecoverMode ? (
-            <form onSubmit={handleRecoverPasswordSubmit} className="space-y-4">
+          {isResetMode ? (
+            <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
               {recoverSuccess ? (
                 <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs space-y-3">
                   <div className="flex items-center gap-2 font-montserrat font-bold">
@@ -705,43 +766,23 @@ export const StudentAuthModal: React.FC = () => {
               ) : (
                 <>
                   <p className="text-xs font-inter text-[var(--text-secondary)] leading-relaxed">
-                    {t.authModal.subtitleRecover}
+                    {t.authModal.subtitleResetPassword}
                   </p>
 
                   <div>
                     <label className="block text-xs font-montserrat font-bold uppercase tracking-wider text-[var(--text-primary)] mb-1">
-                      {t.authModal.usernameLabel} <span className="text-[#E09B30]">*</span>
+                      {t.authModal.resetTokenLabel} <span className="text-[#E09B30]">*</span>
                     </label>
                     <div className="relative">
-                      <User size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" />
+                      <KeyRound size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" />
                       <input
                         type="text"
-                        id="auth-recover-username-input"
+                        id="auth-reset-token-input"
                         required
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        value={recoverUsername}
-                        onChange={(e) => setRecoverUsername(e.target.value)}
-                        placeholder={t.authModal.usernamePlaceholder}
-                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs font-inter focus:outline-none focus:border-[#E09B30] focus:ring-1 focus:ring-[#E09B30]"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-montserrat font-bold uppercase tracking-wider text-[var(--text-primary)] mb-1">
-                      {t.authModal.verificationContactLabel} <span className="text-[#E09B30]">*</span>
-                    </label>
-                    <div className="relative">
-                      <Mail size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" />
-                      <input
-                        type="text"
-                        id="auth-recover-contact-input"
-                        required
-                        value={recoverContact}
-                        onChange={(e) => setRecoverContact(e.target.value)}
-                        placeholder={t.authModal.verificationContactPlaceholder}
-                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs font-inter focus:outline-none focus:border-[#E09B30] focus:ring-1 focus:ring-[#E09B30]"
+                        value={resetTokenInput}
+                        onChange={(e) => setResetTokenInput(e.target.value)}
+                        placeholder={t.authModal.resetTokenPlaceholder}
+                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs font-mono focus:outline-none focus:border-[#E09B30] focus:ring-1 focus:ring-[#E09B30]"
                       />
                     </div>
                   </div>
@@ -753,13 +794,143 @@ export const StudentAuthModal: React.FC = () => {
                     <div className="relative">
                       <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" />
                       <input
-                        type="password"
+                        type={showResetPassword ? 'text' : 'password'}
                         id="auth-recover-newpassword-input"
                         required
                         minLength={6}
                         value={recoverNewPassword}
                         onChange={(e) => setRecoverNewPassword(e.target.value)}
                         placeholder={t.authModal.newPasswordPlaceholder}
+                        className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs font-inter focus:outline-none focus:border-[#E09B30] focus:ring-1 focus:ring-[#E09B30]"
+                      />
+                      <button
+                        type="button"
+                        id="auth-recover-newpassword-toggle"
+                        onClick={() => setShowResetPassword((v) => !v)}
+                        aria-label={showResetPassword ? t.authModal.hidePassword : t.authModal.showPassword}
+                        aria-pressed={showResetPassword}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        {showResetPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-montserrat font-bold uppercase tracking-wider text-[var(--text-primary)] mb-1">
+                      {t.authModal.confirmPasswordLabel} <span className="text-[#E09B30]">*</span>
+                    </label>
+                    <div className="relative">
+                      <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" />
+                      <input
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        id="auth-recover-confirmpassword-input"
+                        required
+                        minLength={6}
+                        value={recoverConfirmPassword}
+                        onChange={(e) => setRecoverConfirmPassword(e.target.value)}
+                        placeholder={t.authModal.confirmPasswordPlaceholder}
+                        className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs font-inter focus:outline-none focus:border-[#E09B30] focus:ring-1 focus:ring-[#E09B30]"
+                      />
+                      <button
+                        type="button"
+                        id="auth-recover-confirmpassword-toggle"
+                        onClick={() => setShowConfirmPassword((v) => !v)}
+                        aria-label={showConfirmPassword ? t.authModal.hidePassword : t.authModal.showPassword}
+                        aria-pressed={showConfirmPassword}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        {showConfirmPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    id="auth-reset-submit-btn"
+                    disabled={isLoading}
+                    className="w-full mt-2 py-3.5 px-6 rounded-full font-montserrat font-bold text-xs uppercase tracking-wider bg-[#E09B30] text-[#1A3153] hover:bg-[#ECAA41] transition-all duration-200 shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    {isLoading ? (
+                      <>
+                        <Loader2 size={16} className="animate-spin" />
+                        <span>{isEs ? 'Actualizando...' : 'Updating...'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 size={16} />
+                        <span>{t.authModal.submitRecover}</span>
+                      </>
+                    )}
+                  </button>
+
+                  <div className="text-center pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setValidationError(null);
+                        openAuthModal('signin');
+                      }}
+                      className="text-xs text-[var(--text-secondary)] hover:text-[#9A6515] dark:hover:text-[#E09B30] hover:underline font-semibold cursor-pointer"
+                    >
+                      {t.authModal.backToSignIn}
+                    </button>
+                  </div>
+                </>
+              )}
+            </form>
+          ) : isRecoverMode ? (
+            /* ========================================================================= */
+            /* EMAIL PASSWORD RECOVERY REQUEST VIEW                                      */
+            /* ========================================================================= */
+            <form onSubmit={handleForgotPasswordSubmit} className="space-y-4">
+              {recoverEmailSentMessage ? (
+                <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs space-y-3">
+                  <div className="flex items-start gap-2 font-montserrat font-bold leading-relaxed">
+                    <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                    <span>{recoverEmailSentMessage}</span>
+                  </div>
+                  <button
+                    type="button"
+                    id="auth-enter-reset-code-btn"
+                    onClick={() => {
+                      setValidationError(null);
+                      openAuthModal('reset_password', pendingResetToken ? { email: recoverEmail, fullName: '', resetToken: pendingResetToken } : undefined);
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#E09B30] text-[#091326] font-montserrat font-bold text-xs uppercase tracking-wider hover:bg-[#ECAA41] cursor-pointer"
+                  >
+                    {t.authModal.haveResetCodeBtn}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecoverEmailSentMessage(null);
+                      openAuthModal('signin');
+                    }}
+                    className="w-full py-2 px-4 rounded-xl bg-[#1A3153] text-[#FAFAFA] font-montserrat font-bold text-xs uppercase tracking-wider hover:bg-[#091326] cursor-pointer"
+                  >
+                    {t.authModal.backToSignIn}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <p className="text-xs font-inter text-[var(--text-secondary)] leading-relaxed">
+                    {t.authModal.subtitleRecover}
+                  </p>
+
+                  <div>
+                    <label className="block text-xs font-montserrat font-bold uppercase tracking-wider text-[var(--text-primary)] mb-1">
+                      {t.authModal.emailLabel} <span className="text-[#E09B30]">*</span>
+                    </label>
+                    <div className="relative">
+                      <Mail size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" />
+                      <input
+                        type="email"
+                        id="auth-recover-email-input"
+                        required
+                        value={recoverEmail}
+                        onChange={(e) => setRecoverEmail(e.target.value)}
+                        placeholder={t.authModal.emailPlaceholder}
                         className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs font-inter focus:outline-none focus:border-[#E09B30] focus:ring-1 focus:ring-[#E09B30]"
                       />
                     </div>
@@ -774,17 +945,31 @@ export const StudentAuthModal: React.FC = () => {
                     {isLoading ? (
                       <>
                         <Loader2 size={16} className="animate-spin" />
-                        <span>{isEs ? 'Restableciendo...' : 'Resetting...'}</span>
+                        <span>{isEs ? 'Enviando...' : 'Sending...'}</span>
                       </>
                     ) : (
                       <>
-                        <CheckCircle2 size={16} />
-                        <span>{t.authModal.submitRecover}</span>
+                        <Mail size={16} />
+                        <span>{t.authModal.emailRecoveryBtn}</span>
                       </>
                     )}
                   </button>
 
-                  <div className="text-center pt-2">
+                  <div className="text-center pt-1">
+                    <button
+                      type="button"
+                      id="auth-recover-have-code-link"
+                      onClick={() => {
+                        setValidationError(null);
+                        openAuthModal('reset_password');
+                      }}
+                      className="text-xs text-[#9A6515] dark:text-[#E09B30] hover:underline font-semibold cursor-pointer"
+                    >
+                      {t.authModal.haveResetCodeBtn}
+                    </button>
+                  </div>
+
+                  <div className="text-center pt-1">
                     <a
                       id="auth-recover-whatsapp-link"
                       href={buildWhatsAppUrl(
@@ -795,7 +980,7 @@ export const StudentAuthModal: React.FC = () => {
                       onClick={() => handleWhatsAppClick('auth')}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-xs text-[#9A6515] dark:text-[#E09B30] hover:underline font-semibold block"
+                      className="text-xs text-[var(--text-secondary)] hover:underline font-semibold block"
                     >
                       {t.authModal.whatsappHelp}
                     </a>
@@ -822,6 +1007,22 @@ export const StudentAuthModal: React.FC = () => {
             /* SIGN IN FORM                                                              */
             /* ========================================================================= */
             <form onSubmit={handleSignInSubmit} className="space-y-4">
+              {/* Google Identity Services Button */}
+              <div className="space-y-3 mb-2">
+                <div
+                  ref={googleBtnContainerRef}
+                  id="google-signin-btn-container-login"
+                  className="w-full flex justify-center min-h-[44px]"
+                />
+                <div className="flex items-center gap-3">
+                  <div className="flex-1 h-px bg-[var(--border-hairline)]" />
+                  <span className="text-[11px] font-medium text-[var(--text-secondary)] uppercase tracking-wider">
+                    {isEs ? 'o inicia sesión con usuario' : 'or sign in with username'}
+                  </span>
+                  <div className="flex-1 h-px bg-[var(--border-hairline)]" />
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-montserrat font-bold uppercase tracking-wider text-[var(--text-primary)] mb-1">
                   {t.authModal.usernameLabel} <span className="text-[#E09B30]">*</span>
@@ -849,14 +1050,24 @@ export const StudentAuthModal: React.FC = () => {
                 <div className="relative">
                   <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" />
                   <input
-                    type="password"
+                    type={showPassword ? 'text' : 'password'}
                     id="auth-signin-password-input"
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={t.authModal.passwordPlaceholder}
-                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs font-inter focus:outline-none focus:border-[#E09B30] focus:ring-1 focus:ring-[#E09B30]"
+                    className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs font-inter focus:outline-none focus:border-[#E09B30] focus:ring-1 focus:ring-[#E09B30]"
                   />
+                  <button
+                    type="button"
+                    id="auth-signin-password-toggle"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? t.authModal.hidePassword : t.authModal.showPassword}
+                    aria-pressed={showPassword}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
                 </div>
               </div>
 
@@ -886,7 +1097,7 @@ export const StudentAuthModal: React.FC = () => {
                   onClick={() => {
                     setValidationError(null);
                     setRecoverSuccess(null);
-                    setRecoverUsername(username || '');
+                    if (username.includes('@')) setRecoverEmail(username);
                     openAuthModal('recover_password');
                   }}
                   className="text-xs text-[var(--text-secondary)] hover:text-[#9A6515] dark:hover:text-[#E09B30] hover:underline font-semibold cursor-pointer"
@@ -955,15 +1166,25 @@ export const StudentAuthModal: React.FC = () => {
                   <div className="relative">
                     <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" />
                     <input
-                      type="password"
+                      type={showPassword ? 'text' : 'password'}
                       id="auth-password-input"
                       required
                       minLength={6}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder={t.authModal.passwordPlaceholder}
-                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs font-inter focus:outline-none focus:border-[#E09B30] focus:ring-1 focus:ring-[#E09B30]"
+                      className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs font-inter focus:outline-none focus:border-[#E09B30] focus:ring-1 focus:ring-[#E09B30]"
                     />
+                    <button
+                      type="button"
+                      id="auth-signup-password-toggle"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? t.authModal.hidePassword : t.authModal.showPassword}
+                      aria-pressed={showPassword}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1060,23 +1281,7 @@ export const StudentAuthModal: React.FC = () => {
                     >
                       {SUPPORTED_COUNTRIES.map((c) => (
                         <option key={c} value={c}>
-                          {c === 'Bolivia'
-                            ? 'Bolivia (BO)'
-                            : c === 'Mexico'
-                            ? 'Mexico (MX)'
-                            : c === 'Colombia'
-                            ? 'Colombia (CO)'
-                            : c === 'Peru'
-                            ? 'Peru (PE)'
-                            : c === 'Argentina'
-                            ? 'Argentina (AR)'
-                            : c === 'Chile'
-                            ? 'Chile (CL)'
-                            : c === 'Spain'
-                            ? 'Spain (ES)'
-                            : c === 'USA'
-                            ? 'United States (US)'
-                            : 'Other (Global)'}
+                          {translateCountry(c, lang)}
                         </option>
                       ))}
                     </select>
@@ -1205,7 +1410,7 @@ export const StudentAuthModal: React.FC = () => {
                             : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-hairline)] hover:bg-[var(--bg-sunken)]'
                         }`}
                       >
-                        <span className="truncate">{goal}</span>
+                        <span className="truncate">{translatePrimaryGoal(goal, lang)}</span>
                         {isSelected && <CheckCircle2 size={14} className="text-[#E09B30] shrink-0" />}
                       </button>
                     );
@@ -1233,7 +1438,7 @@ export const StudentAuthModal: React.FC = () => {
                             : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-hairline)] hover:bg-[var(--bg-sunken)]'
                         }`}
                       >
-                        <span className="truncate">{skill}</span>
+                        <span className="truncate">{translateFocusSkill(skill, lang)}</span>
                         {isSelected && <CheckCircle2 size={14} className="text-[#E09B30] shrink-0" />}
                       </button>
                     );

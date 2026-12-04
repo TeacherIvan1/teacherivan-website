@@ -2,18 +2,33 @@ import { Router, Request, Response } from 'express';
 import {
   generateWeeklySprint,
   generateCustomResource,
+  generateCustomLesson,
   type LearningGoals,
   type CustomResourceRequest,
+  type CustomLessonRequest,
 } from '../services/curriculumGenerator.js';
+import { CEFR_STANDARDS_MATRIX } from '../services/cefrStandards.js';
+import { optionalAuth, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
 
 /**
- * POST /api/curriculum/generate-sprint
- * Body: { learningGoals: LearningGoals }
- * Generates an AI-tailored 5-Day Micro-Learning Sprint matching the student's goals.
+ * GET /api/curriculum/cefr-standards
+ * Returns the standardized CEFR A1–C1 framework descriptors used to align lessons.
  */
-router.post('/generate-sprint', async (req: Request, res: Response) => {
+router.get('/cefr-standards', (_req: Request, res: Response) => {
+  return res.status(200).json({
+    status: 'ok',
+    standards: CEFR_STANDARDS_MATRIX,
+  });
+});
+
+/**
+ * POST /api/curriculum/generate-sprint
+ * Body: { learningGoals: LearningGoals, planTier?: StudentPlan }
+ * Generates an AI-tailored 5-Day CEFR-standardized Micro-Learning Sprint + 4-week Learning Map.
+ */
+router.post('/generate-sprint', optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const goalsPayload: Partial<LearningGoals> =
       req.body?.learningGoals || req.body || {};
@@ -36,7 +51,8 @@ router.post('/generate-sprint', async (req: Request, res: Response) => {
       personalObjective,
     };
 
-    const sprint = await generateWeeklySprint(learningGoals);
+    const planTier = req.user?.plan || req.body?.planTier || 'free';
+    const sprint = await generateWeeklySprint(learningGoals, planTier);
 
     return res.status(200).json({
       status: 'ok',
@@ -47,6 +63,48 @@ router.post('/generate-sprint', async (req: Request, res: Response) => {
     console.error('[POST /api/curriculum/generate-sprint Error]:', msg);
     return res.status(500).json({
       error: 'Failed to generate weekly sprint curriculum.',
+    });
+  }
+});
+
+/**
+ * POST /api/curriculum/generate-lesson
+ * Body: CustomLessonRequest { topic, cefrLevel, learningGoal, focusSkill, contextNotes, studentObjective }
+ * Generates a CEFR-standardized custom lesson & printable worksheet.
+ */
+router.post('/generate-lesson', optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = req.body || {};
+    const topic = (body.topic || body.learningGoal || '').trim();
+
+    if (!topic) {
+      return res.status(400).json({
+        error: 'A topic or learning goal is required to generate a custom lesson.',
+        errorEs: 'Ingresa un tema u objetivo para generar tu lección personalizada.',
+        errorEn: 'A topic or learning goal is required to generate a custom lesson.',
+      });
+    }
+
+    const lessonReq: CustomLessonRequest = {
+      topic,
+      cefrLevel: body.cefrLevel || req.user?.learningGoals?.targetLevel || 'B1',
+      learningGoal: body.learningGoal || req.user?.learningGoals?.primaryGoal || topic,
+      focusSkill: body.focusSkill || req.user?.learningGoals?.focusSkill || 'speaking',
+      contextNotes: typeof body.contextNotes === 'string' ? body.contextNotes.trim() : '',
+      studentObjective: body.studentObjective || req.user?.learningGoals?.personalObjective || topic,
+    };
+
+    const lesson = await generateCustomLesson(lessonReq);
+
+    return res.status(200).json({
+      status: 'ok',
+      lesson,
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[POST /api/curriculum/generate-lesson Error]:', msg);
+    return res.status(500).json({
+      error: 'Failed to generate custom CEFR lesson.',
     });
   }
 });

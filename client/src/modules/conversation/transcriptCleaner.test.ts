@@ -38,6 +38,12 @@ describe('Transcript Cleaner & Phonetic Normalizer', () => {
     assert.strictEqual(cleanTranscript(''), '');
     assert.strictEqual(cleanTranscript('I had coffee with my friends'), 'I had coffee with my friends');
   });
+
+  it('strips Arabic, Cyrillic, CJK, and noise tags while keeping valid English & Spanish accents', () => {
+    const noisy = 'Hola Teacher Ivan <noise> مرحبا привет 你好 I live in Sucre, España!';
+    assert.strictEqual(cleanTranscript(noisy), 'Hola Teacher Ivan I live in Sucre, España!');
+    assert.strictEqual(cleanTranscript('مرحبا [inaudible]'), '');
+  });
 });
 
 describe('mergeTranscriptionChunks - Overlap Aware Accumulation', () => {
@@ -66,8 +72,10 @@ describe('mergeTranscriptionChunks - Overlap Aware Accumulation', () => {
     assert.strictEqual(mergeTranscriptionChunks(existing, incoming), 'Hello world');
   });
 
-  it('handles empty strings cleanly', () => {
+  it('handles empty or noise-only incoming chunks without corrupting existing text', () => {
     assert.strictEqual(mergeTranscriptionChunks('', 'Hello'), 'Hello');
     assert.strictEqual(mergeTranscriptionChunks('Hello', ''), 'Hello');
+    assert.strictEqual(mergeTranscriptionChunks('Hello world', ' مرحبا [noise]'), 'Hello world');
+    assert.strictEqual(mergeTranscriptionChunks('Hello world', ' world today'), 'Hello world today');
   });
 });

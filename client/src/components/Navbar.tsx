@@ -189,15 +189,15 @@ export const Navbar: React.FC<NavbarProps> = ({ theme: propTheme }) => {
               </button>
 
               <button
-                onClick={() => setActiveView('resources')}
+                onClick={() => setActiveView('lesson-generator')}
                 className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-montserrat font-bold uppercase tracking-wider transition-all cursor-pointer ${
-                  activeView === 'resources'
+                  activeView === 'lesson-generator' || activeView === 'resources' || activeView === 'games'
                     ? 'bg-amber-brand text-navy-midnight shadow-md shadow-amber-brand/30 font-black'
                     : 'hover:bg-white/10 opacity-80 hover:opacity-100'
                 }`}
               >
                 <BookOpen size={14} />
-                <span>{isEs ? 'Recursos & Juegos' : 'Resources & Games'}</span>
+                <span>{isEs ? 'Generador de Lecciones' : 'Lesson Generator'}</span>
               </button>
 
               <button
@@ -465,13 +465,13 @@ export const Navbar: React.FC<NavbarProps> = ({ theme: propTheme }) => {
                   <button
                     type="button"
                     onClick={() => {
-                      setActiveView('resources');
+                      setActiveView('lesson-generator');
                       setIsMobileDrawerOpen(false);
                     }}
                     className="w-full min-h-[44px] px-4 py-3 rounded-xl text-left font-montserrat font-bold text-sm flex items-center gap-3 cursor-pointer"
                   >
                     <BookOpen size={18} />
-                    <span>{isEs ? 'Recursos & Juegos' : 'Resources & Games'}</span>
+                    <span>{isEs ? 'Generador de Lecciones' : 'Lesson Generator'}</span>
                   </button>
                   <button
                     type="button"
