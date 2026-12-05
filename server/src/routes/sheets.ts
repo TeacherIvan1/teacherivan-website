@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { sheetsService } from '../services/sheetsService.js';
 import { userStore } from '../services/userStore.js';
+import { isSyntheticTestUser } from '../services/googleDbService.js';
 
 const router = Router();
 
@@ -28,8 +29,8 @@ router.get('/status', (_req: Request, res: Response) => {
  */
 router.post('/sync', async (_req: Request, res: Response) => {
   try {
-    const allUsers = userStore.getAllUsers();
-    // Exclude admin if desired, or include all registered students
+    const allUsers = userStore.getAllUsers().filter((u) => !isSyntheticTestUser(u));
+    // Exclude admin if desired, or include all registered real students
     const students = allUsers.filter((u) => u.role !== 'admin');
     const result = await sheetsService.syncAllStudents(students.length > 0 ? students : allUsers);
 

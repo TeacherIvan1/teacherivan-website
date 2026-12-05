@@ -56,13 +56,58 @@ function safeSetJson(key: string, value: unknown): void {
 // 1. Storage Helpers
 // -----------------------------------------------------------------------------
 
+export function isSyntheticFixtureUser(user: {
+  email?: string;
+  username?: string;
+  fullName?: string;
+  dateOfBirth?: string;
+}): boolean {
+  const email = (user.email || '').trim().toLowerCase();
+  const username = (user.username || '').trim().toLowerCase();
+  const fullName = (user.fullName || '').trim().toLowerCase();
+  const dob = (user.dateOfBirth || '').trim();
+
+  if (/^valeria_\d+/i.test(email) || email.includes('valeria_')) return true;
+  if (/^valeria_\d+/i.test(username) || username.startsWith('valeria_')) return true;
+  if (/^student_\d+/i.test(email) || /^student_\d+/i.test(username)) return true;
+  if (fullName === 'valeria mendoza' || fullName.includes('valeria mendoza')) return true;
+  if (dob === '1999-05-14' && (fullName.includes('valeria') || email.includes('valeria') || email.endsWith('@example.com'))) {
+    return true;
+  }
+  return false;
+}
+
+export function sanitizePhoneDisplay(rawPhone?: string): string {
+  if (!rawPhone) return '';
+  let trimmed = String(rawPhone).trim();
+  if (!trimmed || /^'?#(ERROR|NAME|VALUE|REF|N\/A|DIV\/0)[!?]?$/i.test(trimmed)) {
+    return '';
+  }
+  if (trimmed.startsWith('=')) {
+    trimmed = trimmed.slice(1).trim();
+  }
+  return trimmed;
+}
+
 export function getAdminRosterVault(): UserProfile[] {
   const users = safeGetJson<UserProfile[]>(ROSTER_VAULT_KEY, []);
-  return Array.isArray(users) ? users : [];
+  if (!Array.isArray(users)) return [];
+  return users
+    .filter((u) => u && u.email && !isSyntheticFixtureUser(u))
+    .map((u) => ({
+      ...u,
+      phoneNumber: sanitizePhoneDisplay(u.phoneNumber),
+    }));
 }
 
 export function saveAdminRosterVault(users: UserProfile[]): void {
-  safeSetJson(ROSTER_VAULT_KEY, users);
+  const cleanUsers = (Array.isArray(users) ? users : [])
+    .filter((u) => u && u.email && !isSyntheticFixtureUser(u))
+    .map((u) => ({
+      ...u,
+      phoneNumber: sanitizePhoneDisplay(u.phoneNumber),
+    }));
+  safeSetJson(ROSTER_VAULT_KEY, cleanUsers);
 }
 
 export function getAdminBookingsVault(): BookingRecord[] {
@@ -114,22 +159,27 @@ export function mergeUsersAdditive(
 ): UserProfile[] {
   const userMap = new Map<string, UserProfile>();
 
-  // 1. Populate map with local vault users first
+  // 1. Populate map with local vault users first (filtering out synthetic fixtures & #ERROR! phones)
   for (const u of localUsers) {
-    if (!u || !u.email) continue;
+    if (!u || !u.email || isSyntheticFixtureUser(u)) continue;
     const norm = normalizeEmail(u.email);
-    userMap.set(norm, { ...u, email: norm });
+    userMap.set(norm, {
+      ...u,
+      email: norm,
+      phoneNumber: sanitizePhoneDisplay(u.phoneNumber),
+    });
   }
 
   // 2. Merge server users additively
   for (const s of serverUsers) {
-    if (!s || !s.email) continue;
+    if (!s || !s.email || isSyntheticFixtureUser(s)) continue;
     const norm = normalizeEmail(s.email);
     const existing = userMap.get(norm);
+    const cleanServerPhone = sanitizePhoneDisplay(s.phoneNumber);
 
     if (!existing) {
       // New user from server
-      userMap.set(norm, { ...s, email: norm });
+      userMap.set(norm, { ...s, email: norm, phoneNumber: cleanServerPhone });
     } else {
       // User exists in both local vault and server: merge smartly
       const existingHasPaid = existing.plan && existing.plan !== 'free';
@@ -158,8 +208,8 @@ export function mergeUsersAdditive(
         plan: planToUse,
         planUpdatedAt: planUpdatedAtToUse,
         planNotificationPending: notificationPending,
-        // Preserve rich profile fields
-        phoneNumber: existing.phoneNumber || s.phoneNumber,
+        // Preserve rich profile fields (stripped of #ERROR!)
+        phoneNumber: sanitizePhoneDisplay(existing.phoneNumber) || cleanServerPhone,
         country: existing.country || s.country,
         dateOfBirth: existing.dateOfBirth || s.dateOfBirth,
         learningGoals: existing.learningGoals || s.learningGoals,
@@ -186,12 +236,12 @@ export function mergeBookingsAdditive(
   const getSlotKey = (b: BookingRecord) => `${b.date}_${b.startTime}_${normalizeEmail(b.studentEmail)}`;
 
   for (const b of localBookings) {
-    if (!b || !b.id) continue;
+    if (!b || !b.id || isSyntheticFixtureUser({ email: b.studentEmail, fullName: b.studentName })) continue;
     bookingMap.set(b.id, b);
   }
 
   for (const s of serverBookings) {
-    if (!s || !s.id) continue;
+    if (!s || !s.id || isSyntheticFixtureUser({ email: s.studentEmail, fullName: s.studentName })) continue;
     // Overwrite with server version if ID matches (server is authoritative on modifications)
     bookingMap.set(s.id, s);
   }

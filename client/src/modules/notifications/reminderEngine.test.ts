@@ -1,6 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { evaluateAutomatedReminders } from './reminderEngine';
+import {
+  setupMobileAutoNotificationPrompt,
+  MOBILE_NOTIF_PROMPT_KEY,
+} from './mobileNotificationAutoPrompt';
 
 describe('Workstream 8: Client Automated Reminder Engine', () => {
   const baseProUser = {
@@ -63,5 +67,74 @@ describe('Workstream 8: Client Automated Reminder Engine', () => {
     const lesson = res.find((r) => r.kind === 'pending_lesson');
     assert.ok(lesson);
     assert.ok(lesson.titleEs.includes('D4'));
+  });
+});
+
+describe('Mobile Auto Browser Notification Prompt', () => {
+  it('requests permission automatically on mobile when default and avoids repeat loops', async () => {
+    const prevWindow = (globalThis as any).window;
+    const prevSessionStorage = (globalThis as any).sessionStorage;
+
+    const storageMap = new Map<string, string>();
+    const listeners = new Map<string, Array<() => void>>();
+    let requestedCount = 0;
+
+    (globalThis as any).sessionStorage = {
+      getItem: (k: string) => storageMap.get(k) ?? null,
+      setItem: (k: string, v: string) => storageMap.set(k, v),
+      removeItem: (k: string) => storageMap.delete(k),
+    };
+
+    try {
+      // 1. Mobile + 'default' -> binds gesture listeners and fires once on first interaction
+      (globalThis as any).window = {
+        innerWidth: 390,
+        Notification: { permission: 'default' },
+        addEventListener: (evt: string, fn: () => void) => {
+          listeners.set(evt, [...(listeners.get(evt) || []), fn]);
+        },
+        removeEventListener: (evt: string, fn: () => void) => {
+          listeners.set(evt, (listeners.get(evt) || []).filter((f) => f !== fn));
+        },
+      };
+
+      const cleanup1 = setupMobileAutoNotificationPrompt(async () => {
+        requestedCount += 1;
+        return true;
+      });
+      const clickHandlers = listeners.get('click') || [];
+      assert.strictEqual(clickHandlers.length, 1);
+      clickHandlers[0]();
+      cleanup1();
+      assert.strictEqual(requestedCount, 1);
+      assert.strictEqual(storageMap.get(MOBILE_NOTIF_PROMPT_KEY), '1');
+
+      // 2. Subsequent mount in same session does NOT loop
+      const cleanup2 = setupMobileAutoNotificationPrompt(async () => {
+        requestedCount += 1;
+        return true;
+      });
+      cleanup2();
+      assert.strictEqual(requestedCount, 1);
+
+      // 3. Denied permission never prompts
+      storageMap.clear();
+      (globalThis as any).window.Notification.permission = 'denied';
+      let syncedDenied: boolean | undefined;
+      setupMobileAutoNotificationPrompt(
+        async () => {
+          requestedCount += 1;
+          return false;
+        },
+        (granted) => {
+          syncedDenied = granted;
+        }
+      );
+      assert.strictEqual(requestedCount, 1);
+      assert.strictEqual(syncedDenied, false);
+    } finally {
+      (globalThis as any).window = prevWindow;
+      (globalThis as any).sessionStorage = prevSessionStorage;
+    }
   });
 });

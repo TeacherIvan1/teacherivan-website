@@ -5,7 +5,7 @@ import { UserProfile, StudentPlan, AuthState } from '../modules/auth/types';
 import { useAuthStore } from '../modules/auth/authStore';
 import { useTranslation } from '../modules/i18n/languageStore';
 import { translatePrimaryGoal } from '../modules/i18n/goalLabels';
-import { syncAndHealAdminData, saveAdminRosterVault } from '../modules/auth/vaultSync';
+import { syncAndHealAdminData, saveAdminRosterVault, sanitizePhoneDisplay } from '../modules/auth/vaultSync';
 import { Table, TableHeader, TableBody, TableRow, TableCell, TableHeaderCell, Badge, Button } from '../design-system/astryx';
 
 export const RegisteredStudentsTable: React.FC = () => {
@@ -149,7 +149,7 @@ export const RegisteredStudentsTable: React.FC = () => {
       u.id,
       `"${u.fullName.replace(/"/g, '""')}"`,
       u.email,
-      `"${u.phoneNumber || ''}"`,
+      `"${sanitizePhoneDisplay(u.phoneNumber)}"`,
       u.dateOfBirth,
       `"${u.country}"`,
       u.plan || 'free',
@@ -344,20 +344,24 @@ export const RegisteredStudentsTable: React.FC = () => {
 
                     {/* Phone Number */}
                     <TableCell className="py-3 px-3">
-                      {student.phoneNumber ? (
-                        <a
-                          href={`https://wa.me/${student.phoneNumber.replace(/[^0-9]/g, '')}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[#10b981] hover:underline flex items-center gap-1 font-mono text-[11px]"
-                          title="Open WhatsApp chat with student"
-                        >
-                          <Phone size={11} />
-                          <span>{student.phoneNumber}</span>
-                        </a>
-                      ) : (
-                        <span className="text-[#A7C7E7]/50 italic text-[11px]">N/A</span>
-                      )}
+                      {(() => {
+                        const safePhone = sanitizePhoneDisplay(student.phoneNumber);
+                        const waDigits = safePhone.replace(/[^0-9]/g, '');
+                        return safePhone && waDigits ? (
+                          <a
+                            href={`https://wa.me/${waDigits}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[#10b981] hover:underline flex items-center gap-1 font-mono text-[11px]"
+                            title="Open WhatsApp chat with student"
+                          >
+                            <Phone size={11} />
+                            <span>{safePhone}</span>
+                          </a>
+                        ) : (
+                          <span className="text-[#A7C7E7]/50 italic text-[11px]">N/A</span>
+                        );
+                      })()}
                     </TableCell>
 
                     {/* Country */}

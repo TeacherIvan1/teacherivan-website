@@ -33,6 +33,7 @@ import { useNavigationStore } from './modules/navigation/navigationStore';
 import { useAuthStore, purgeLegacyAuthTokens } from './modules/auth/authStore';
 import { useSprintStore } from './modules/sprint/sprintStore';
 import { useNotificationStore } from './modules/notifications/notificationStore';
+import { setupMobileAutoNotificationPrompt } from './modules/notifications/mobileNotificationAutoPrompt';
 
 export const App: React.FC = () => {
   const { t, lang, isEs } = useTranslation();
@@ -90,6 +91,14 @@ export const App: React.FC = () => {
       }
     }
   }, [syncWithServer, openAuthModal]);
+
+  // Mobile (<768px) Automatic Browser Notification Permission Prompt
+  useEffect(() => {
+    return setupMobileAutoNotificationPrompt(
+      () => useNotificationStore.getState().requestBrowserNotifications(),
+      (granted) => useNotificationStore.getState().syncBrowserPermission(granted)
+    );
+  }, []);
 
   // Real-time Plan Approval & Notification Polling
   useEffect(() => {

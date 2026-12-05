@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { useAuthStore, purgeLegacyAuthTokens } from './authStore';
+import { isPaidUserPlan, getActivePlanDisplayLabel } from './planUtils';
 import { SUPPORTED_COUNTRIES } from './types';
 
 test('authStore - initial state and modal toggles', () => {
@@ -170,4 +171,19 @@ test('authStore - plan approval modal state and acknowledgment', async () => {
   assert.equal(useAuthStore.getState().user?.planNotificationPending, false);
 
   useAuthStore.getState().signOut();
+});
+
+test('planUtils - isPaidUserPlan hides upsell UI only for paid or admin accounts', () => {
+  assert.equal(isPaidUserPlan(null), false);
+  assert.equal(isPaidUserPlan(undefined), false);
+  assert.equal(isPaidUserPlan({ plan: 'free', role: 'student' }), false);
+  assert.equal(isPaidUserPlan({ plan: undefined, role: 'student' }), false);
+
+  assert.equal(isPaidUserPlan({ plan: 'essential', role: 'student' }), true);
+  assert.equal(isPaidUserPlan({ plan: 'pro', role: 'student' }), true);
+  assert.equal(isPaidUserPlan({ plan: 'executive', role: 'student' }), true);
+  assert.equal(isPaidUserPlan({ plan: 'free', role: 'admin' }), true);
+
+  assert.match(getActivePlanDisplayLabel({ plan: 'pro', role: 'student' }, true), /Pro/i);
+  assert.match(getActivePlanDisplayLabel({ plan: 'executive', role: 'student' }, false), /Executive/i);
 });

@@ -249,6 +249,20 @@ export const CookieConsentBanner: React.FC = () => {
                   <span className="w-5 h-5 rounded-full bg-[#091326] shadow-sm block" />
                 </button>
               </div>
+
+              {/* Category 3: Mobile & Web Push Notification Permissions */}
+              <div className="p-4 rounded-2xl bg-[#091326]/70 border border-[#A7C7E7]/25 space-y-1">
+                <span className="font-montserrat font-bold text-xs text-[#FAFAFA] block">
+                  {isEs
+                    ? '3. Permisos de Notificaciones Web (Móvil y Escritorio)'
+                    : '3. Web Notification Permissions (Mobile & Desktop)'}
+                </span>
+                <p className="font-inter text-xs text-[#A7C7E7] leading-relaxed">
+                  {isEs
+                    ? 'En móviles solicitamos automáticamente el permiso nativo de notificaciones del navegador para recordatorios de estudio, racha y clases. Puedes revocarlo en cualquier momento desde los ajustes de tu navegador o el Centro de Notificaciones.'
+                    : 'On mobile devices we automatically request native browser notification permission for learning reminders, streak alerts, and class updates. You can revoke it anytime in your browser settings or in the Notification Center.'}
+                </p>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-[#A7C7E7]/20">

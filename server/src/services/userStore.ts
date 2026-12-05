@@ -66,6 +66,39 @@ export const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || (process.env.NODE_EN
 export const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH || '';
 export const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'ti-jwt-dev-secret-key-32chars-min-ok!');
 
+export function isValeriaOrE2ESyntheticUser(user: {
+  email?: string;
+  username?: string;
+  fullName?: string;
+  dateOfBirth?: string;
+}): boolean {
+  const email = (user.email || '').trim().toLowerCase();
+  const username = (user.username || '').trim().toLowerCase();
+  const fullName = (user.fullName || '').trim().toLowerCase();
+  const dob = (user.dateOfBirth || '').trim();
+
+  if (/^valeria_\d+/i.test(email) || email.includes('valeria_')) return true;
+  if (/^valeria_\d+/i.test(username) || username.startsWith('valeria_')) return true;
+  if (/^student_\d+/i.test(email) || /^student_\d+/i.test(username)) return true;
+  if (fullName === 'valeria mendoza' || fullName.includes('valeria mendoza')) return true;
+  if (dob === '1999-05-14' && (fullName.includes('valeria') || email.includes('valeria') || email.endsWith('@example.com'))) {
+    return true;
+  }
+  return false;
+}
+
+export function sanitizePhoneNumber(rawPhone?: string): string {
+  if (!rawPhone) return '';
+  let trimmed = String(rawPhone).trim();
+  if (!trimmed || /^'?#(ERROR|NAME|VALUE|REF|N\/A|DIV\/0)[!?]?$/i.test(trimmed)) {
+    return '';
+  }
+  if (trimmed.startsWith('=')) {
+    trimmed = trimmed.slice(1).trim();
+  }
+  return trimmed;
+}
+
 /**
  * Hashes a plaintext password using crypto.scryptSync with a cryptographically secure 16-byte salt.
  * Stored format: scrypt$<salt>$<derivedHash>
@@ -213,8 +246,8 @@ export class UserStore {
       }
     }
 
-    // 2. Seed Default Demo Students strictly if their emails do NOT exist
-    if (seedStudents) {
+    // 2. Seed Default Demo Students strictly in non-production environments if their emails do NOT exist
+    if (seedStudents && process.env.NODE_ENV !== 'production') {
       const defaultStudents: Partial<User>[] = [
         {
           id: 'usr_seed_sofia',
@@ -289,7 +322,7 @@ export class UserStore {
           const usedUsernames = new Set<string>();
 
           for (const u of list) {
-            if (u && u.email) {
+            if (u && u.email && !isValeriaOrE2ESyntheticUser(u)) {
               const normEmail = this.normalizeEmail(u.email);
               const isAdmin = normEmail === this.normalizeEmail(ADMIN_EMAIL) || u.role === 'admin';
 
@@ -319,6 +352,7 @@ export class UserStore {
                 ...u,
                 username: assignedUsername,
                 password: userPassword,
+                phoneNumber: sanitizePhoneNumber(u.phoneNumber),
               };
               this.users.set(normEmail, migratedUser);
             }
@@ -388,9 +422,15 @@ export class UserStore {
   }
 
   public getAllUsers(): User[] {
-    return Array.from(this.users.values()).sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
+    return Array.from(this.users.values())
+      .filter((u) => !isValeriaOrE2ESyntheticUser(u))
+      .map((u) => ({
+        ...u,
+        phoneNumber: sanitizePhoneNumber(u.phoneNumber),
+      }))
+      .sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
   }
 
   public verifyUserCredentials(usernameOrEmail: string, password?: string): { success: boolean; user?: User; error?: string } {
@@ -557,7 +597,7 @@ export class UserStore {
         username: chosenUsername || existing.username,
         password: securePassword || existing.password || (isAdmin ? (ADMIN_PASSWORD ? hashPassword(ADMIN_PASSWORD) : '') : hashPassword('Student2026!')),
         fullName: data.fullName ? data.fullName.trim() : existing.fullName,
-        phoneNumber: data.phoneNumber ? data.phoneNumber.trim() : (existing.phoneNumber || ''),
+        phoneNumber: data.phoneNumber !== undefined ? sanitizePhoneNumber(data.phoneNumber) : sanitizePhoneNumber(existing.phoneNumber),
         dateOfBirth: data.dateOfBirth ? data.dateOfBirth.trim() : existing.dateOfBirth,
         country: data.country ? data.country.trim() : existing.country,
         authProvider: data.authProvider || existing.authProvider,
@@ -586,7 +626,7 @@ export class UserStore {
       password: securePassword || (isAdmin ? (ADMIN_PASSWORD ? hashPassword(ADMIN_PASSWORD) : '') : hashPassword('Student2026!')),
       fullName: data.fullName ? data.fullName.trim() : (isAdmin ? 'Teacher Ivan (Admin)' : 'Student'),
       email: normEmail,
-      phoneNumber: data.phoneNumber ? data.phoneNumber.trim() : '',
+      phoneNumber: sanitizePhoneNumber(data.phoneNumber),
       dateOfBirth: data.dateOfBirth ? data.dateOfBirth.trim() : '',
       country: data.country ? data.country.trim() : '',
       authProvider: data.authProvider || 'email',
@@ -650,6 +690,9 @@ export class UserStore {
     if (!normEmail) {
       throw new Error('Valid email required for sync');
     }
+    if (isValeriaOrE2ESyntheticUser({ ...clientUser, email: normEmail })) {
+      throw new Error('Synthetic fixture accounts cannot be synced');
+    }
 
     const existing = this.users.get(normEmail);
     const isAdmin = normEmail === this.normalizeEmail(ADMIN_EMAIL) || clientUser.role === 'admin';
@@ -680,7 +723,7 @@ export class UserStore {
         ...existing,
         username: clientUser.username ? this.normalizeUsername(clientUser.username) : existing.username,
         fullName: clientUser.fullName ? clientUser.fullName.trim() : existing.fullName,
-        phoneNumber: clientUser.phoneNumber !== undefined && clientUser.phoneNumber !== '' ? clientUser.phoneNumber.trim() : (existing.phoneNumber || ''),
+        phoneNumber: clientUser.phoneNumber !== undefined && clientUser.phoneNumber !== '' ? sanitizePhoneNumber(clientUser.phoneNumber) : sanitizePhoneNumber(existing.phoneNumber),
         dateOfBirth: clientUser.dateOfBirth ? clientUser.dateOfBirth.trim() : existing.dateOfBirth,
         country: clientUser.country ? clientUser.country.trim() : existing.country,
         learningGoals: clientUser.learningGoals || existing.learningGoals,
@@ -715,7 +758,7 @@ export class UserStore {
         : (isAdmin ? (ADMIN_PASSWORD ? hashPassword(ADMIN_PASSWORD) : '') : hashPassword('Student2026!')),
       fullName: clientUser.fullName ? clientUser.fullName.trim() : (isAdmin ? 'Teacher Ivan (Admin)' : 'Student'),
       email: normEmail,
-      phoneNumber: clientUser.phoneNumber ? clientUser.phoneNumber.trim() : '',
+      phoneNumber: sanitizePhoneNumber(clientUser.phoneNumber),
       dateOfBirth: clientUser.dateOfBirth ? clientUser.dateOfBirth.trim() : '',
       country: clientUser.country ? clientUser.country.trim() : '',
       authProvider: clientUser.authProvider || 'email',
@@ -745,9 +788,10 @@ export class UserStore {
     }
 
     for (const incoming of incomingUsers) {
-      if (!incoming || !incoming.email) continue;
+      if (!incoming || !incoming.email || isValeriaOrE2ESyntheticUser(incoming)) continue;
       const normEmail = this.normalizeEmail(incoming.email);
       const existing = this.users.get(normEmail);
+      const cleanIncomingPhone = sanitizePhoneNumber(incoming.phoneNumber);
 
       let securePassword = incoming.password;
       if (securePassword && !securePassword.startsWith('scrypt$')) {
@@ -758,6 +802,7 @@ export class UserStore {
         // Missing student restored from Admin Roster Vault
         this.users.set(normEmail, {
           ...incoming,
+          phoneNumber: cleanIncomingPhone,
           password: securePassword || hashPassword('Student2026!'),
           email: normEmail,
           username: incoming.username ? this.normalizeUsername(incoming.username) : this.normalizeUsername(normEmail.split('@')[0]),
@@ -788,7 +833,7 @@ export class UserStore {
 
         this.users.set(normEmail, {
           ...existing,
-          phoneNumber: existing.phoneNumber || incoming.phoneNumber,
+          phoneNumber: sanitizePhoneNumber(existing.phoneNumber) || cleanIncomingPhone,
           dateOfBirth: existing.dateOfBirth || incoming.dateOfBirth,
           country: existing.country || incoming.country,
           learningGoals: existing.learningGoals || incoming.learningGoals,
@@ -908,7 +953,7 @@ export class UserStore {
     const updated: User = {
       ...user,
       fullName: updates.fullName ? updates.fullName.trim() : user.fullName,
-      phoneNumber: updates.phoneNumber !== undefined ? updates.phoneNumber.trim() : user.phoneNumber,
+      phoneNumber: updates.phoneNumber !== undefined ? sanitizePhoneNumber(updates.phoneNumber) : sanitizePhoneNumber(user.phoneNumber),
       country: updates.country ? updates.country.trim() : user.country,
       dateOfBirth: updates.dateOfBirth ? updates.dateOfBirth.trim() : user.dateOfBirth,
       learningGoals: updates.learningGoals || user.learningGoals,

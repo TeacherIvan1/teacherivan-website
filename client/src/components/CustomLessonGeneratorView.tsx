@@ -14,6 +14,9 @@ import {
   Headphones,
   FileText,
   Layers,
+  PenLine,
+  Lightbulb,
+  Trash2,
 } from 'lucide-react';
 import { getApiUrl } from '../config/api';
 import { useAuthStore } from '../modules/auth/authStore';
@@ -27,7 +30,7 @@ import {
   translatePrimaryGoal,
   translateFocusSkill,
 } from '../modules/i18n/goalLabels';
-import type { CustomCefrLesson } from '../modules/curriculum/cefrTypes';
+import type { CustomCefrLesson, WritingEvaluationResult } from '../modules/curriculum/cefrTypes';
 
 const LESSON_FOCUS_OPTIONS = [
   ...FOCUS_SKILLS,
@@ -43,12 +46,19 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function buildPrintableWorksheetHtml(lesson: CustomCefrLesson, studentName: string, isEs: boolean): string {
+function buildPrintableWorksheetHtml(
+  lesson: CustomCefrLesson,
+  studentName: string,
+  isEs: boolean,
+  studentWritingDraft?: string
+): string {
   const title = isEs ? lesson.titleEs : lesson.titleEn;
   const canDo = isEs ? lesson.canDoEs : lesson.canDoEn;
   const context = isEs ? lesson.warmUpContextEs : lesson.warmUpContextEn;
   const grammarTitle = isEs ? lesson.grammarSpotlight.titleEs : lesson.grammarSpotlight.titleEn;
   const grammarExpl = isEs ? lesson.grammarSpotlight.explanationEs : lesson.grammarSpotlight.explanationEn;
+  const targetTerms = lesson.targetVocabulary.map((v) => v.term);
+  const cleanDraft = (studentWritingDraft || '').trim();
 
   return `<!DOCTYPE html>
 <html lang="${isEs ? 'es' : 'en'}">
@@ -119,8 +129,13 @@ function buildPrintableWorksheetHtml(lesson: CustomCefrLesson, studentName: stri
 
   <h2>${isEs ? '4. Producción Oral y Escrita' : '4. Speaking & Writing Output'}</h2>
   <p style="font-size:13px;"><strong>Speaking:</strong> ${escapeHtml(isEs ? lesson.productionPrompts.speakingPromptEs : lesson.productionPrompts.speakingPromptEn)}</p>
-  <p style="font-size:13px;"><strong>Writing:</strong> ${escapeHtml(isEs ? lesson.productionPrompts.writingPromptEs : lesson.productionPrompts.writingPromptEn)}</p>
-  <div class="lines"></div><div class="lines"></div><div class="lines"></div>
+  <p style="font-size:13px;"><strong>Writing (80–100 ${isEs ? 'palabras' : 'words'}):</strong> ${escapeHtml(isEs ? lesson.productionPrompts.writingPromptEs : lesson.productionPrompts.writingPromptEn)}</p>
+  <p style="font-size:12px;color:#4A5568;"><strong>${isEs ? 'Vocabulario sugerido:' : 'Target vocabulary:'}</strong> ${targetTerms.map(escapeHtml).join(' • ')}</p>
+  ${
+    cleanDraft
+      ? `<div class="exercise" style="background:#FAFAFA;margin-top:8px;"><div style="font-size:11px;font-weight:700;color:#9A6515;margin-bottom:4px;">${isEs ? 'Tu Respuesta Escrita:' : 'Your Written Response:'}</div><div style="font-size:13px;white-space:pre-wrap;">${escapeHtml(cleanDraft)}</div></div>`
+      : `<div class="lines"></div><div class="lines"></div><div class="lines"></div><div class="lines"></div><div class="lines"></div><div class="lines"></div>`
+  }
 
   <div class="key-box">
     <strong>${isEs ? 'Clave de Respuestas (Answer Key)' : 'Answer Key'}</strong>
@@ -138,9 +153,15 @@ function buildPrintableWorksheetHtml(lesson: CustomCefrLesson, studentName: stri
 </html>`;
 }
 
-function buildMarkdownWorksheet(lesson: CustomCefrLesson, isEs: boolean): string {
+function buildMarkdownWorksheet(
+  lesson: CustomCefrLesson,
+  isEs: boolean,
+  studentWritingDraft?: string
+): string {
   const title = isEs ? lesson.titleEs : lesson.titleEn;
   const canDo = isEs ? lesson.canDoEs : lesson.canDoEn;
+  const cleanDraft = (studentWritingDraft || '').trim();
+  const targetTerms = lesson.targetVocabulary.map((v) => v.term).join(', ');
   return [
     `# ${title}`,
     `**CEFR:** ${lesson.cefrCode} | **Goal:** ${lesson.learningGoal} | **Skill:** ${lesson.focusSkill}`,
@@ -168,7 +189,11 @@ function buildMarkdownWorksheet(lesson: CustomCefrLesson, isEs: boolean): string
     ``,
     `## ${isEs ? 'Producción' : 'Production Prompts'}`,
     `- **Speaking:** ${isEs ? lesson.productionPrompts.speakingPromptEs : lesson.productionPrompts.speakingPromptEn}`,
-    `- **Writing:** ${isEs ? lesson.productionPrompts.writingPromptEs : lesson.productionPrompts.writingPromptEn}`,
+    `- **Writing (80–100 ${isEs ? 'palabras' : 'words'}):** ${isEs ? lesson.productionPrompts.writingPromptEs : lesson.productionPrompts.writingPromptEn}`,
+    `- **${isEs ? 'Vocabulario sugerido' : 'Target Vocabulary'}:** ${targetTerms}`,
+    ``,
+    `### ${isEs ? 'Espacio de Escritura del Estudiante' : 'Student Writing Space'}`,
+    cleanDraft || (isEs ? '_(Escribe tu respuesta aquí — 80 a 100 palabras)_' : '_(Write your response here — 80–100 words)_'),
     ``,
     `## Answer Key`,
     ...lesson.guidedExercises.map(
@@ -206,6 +231,10 @@ export const CustomLessonGeneratorView: React.FC = () => {
   const [showAnswerKey, setShowAnswerKey] = useState<boolean>(false);
   const [speakingTerm, setSpeakingTerm] = useState<string | null>(null);
   const [mobilePanel, setMobilePanel] = useState<'form' | 'lesson'>('form');
+  const [writingDrafts, setWritingDrafts] = useState<Record<string, string>>({});
+  const [writingEvaluations, setWritingEvaluations] = useState<Record<string, WritingEvaluationResult>>({});
+  const [isEvaluatingWriting, setIsEvaluatingWriting] = useState<boolean>(false);
+  const [writingError, setWritingError] = useState<string | null>(null);
 
   useEffect(() => {
     if (lessonGeneratorPrefill) {
@@ -294,8 +323,14 @@ export const CustomLessonGeneratorView: React.FC = () => {
   };
 
   const handlePrintWorksheet = () => {
-    if (!activeLesson) return;
-    const html = buildPrintableWorksheetHtml(activeLesson, user?.fullName || 'Student', isEs);
+    const lessonToExport = activeLesson || savedLessons[0];
+    if (!lessonToExport) return;
+    const html = buildPrintableWorksheetHtml(
+      lessonToExport,
+      user?.fullName || 'Student',
+      isEs,
+      writingDrafts[lessonToExport.id]
+    );
     const w = window.open('', '_blank');
     if (!w) {
       window.print();
@@ -309,22 +344,24 @@ export const CustomLessonGeneratorView: React.FC = () => {
   };
 
   const handleDownloadWorksheet = (format: 'html' | 'md') => {
-    if (!activeLesson) return;
-    const safeSlug = (activeLesson.topic || 'lesson')
+    const lessonToExport = activeLesson || savedLessons[0];
+    if (!lessonToExport) return;
+    const safeSlug = (lessonToExport.topic || 'lesson')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .slice(0, 40);
+    const draft = writingDrafts[lessonToExport.id];
     const content =
       format === 'html'
-        ? buildPrintableWorksheetHtml(activeLesson, user?.fullName || 'Student', isEs)
-        : buildMarkdownWorksheet(activeLesson, isEs);
+        ? buildPrintableWorksheetHtml(lessonToExport, user?.fullName || 'Student', isEs, draft)
+        : buildMarkdownWorksheet(lessonToExport, isEs, draft);
     const blob = new Blob([content], {
       type: format === 'html' ? 'text/html;charset=utf-8' : 'text/markdown;charset=utf-8',
     });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `teacherivan-${activeLesson.cefrBand.toLowerCase()}-${safeSlug}.${format}`;
+    link.download = `teacherivan-${lessonToExport.cefrBand.toLowerCase()}-${safeSlug}.${format}`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -332,6 +369,61 @@ export const CustomLessonGeneratorView: React.FC = () => {
   };
 
   const currentLesson = activeLesson || savedLessons[0] || null;
+  const currentWritingDraft = currentLesson ? writingDrafts[currentLesson.id] || '' : '';
+  const currentWritingWordCount = currentWritingDraft.trim()
+    ? currentWritingDraft.trim().split(/\s+/).filter(Boolean).length
+    : 0;
+  const currentWritingEval = currentLesson ? writingEvaluations[currentLesson.id] : undefined;
+
+  const handleEvaluateWriting = async () => {
+    if (!currentLesson) return;
+    setWritingError(null);
+
+    if (currentWritingWordCount < 3 || currentWritingDraft.trim().length < 10) {
+      setWritingError(
+        isEs
+          ? 'Escribe al menos 3 palabras en inglés antes de solicitar la evaluación con IA.'
+          : 'Please write at least 3 words in English before requesting AI evaluation.'
+      );
+      return;
+    }
+
+    setIsEvaluatingWriting(true);
+    try {
+      const res = await fetch(getApiUrl('/api/curriculum/evaluate-writing'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: currentWritingDraft,
+          topic: currentLesson.topic,
+          cefrLevel: currentLesson.cefrBand,
+          writingPrompt: isEs
+            ? currentLesson.productionPrompts.writingPromptEs
+            : currentLesson.productionPrompts.writingPromptEn,
+          targetVocabulary: currentLesson.targetVocabulary.map((v) => v.term),
+          learningGoal: currentLesson.learningGoal,
+          lang: isEs ? 'es' : 'en',
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || json.error || !json.evaluation) {
+        throw new Error(
+          (isEs ? json.errorEs : json.errorEn) ||
+            json.error ||
+            'Failed to evaluate writing response.'
+        );
+      }
+      setWritingEvaluations((prev) => ({
+        ...prev,
+        [currentLesson.id]: json.evaluation as WritingEvaluationResult,
+      }));
+    } catch (err: unknown) {
+      setWritingError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsEvaluatingWriting(false);
+    }
+  };
 
   return (
     <section
@@ -795,8 +887,8 @@ export const CustomLessonGeneratorView: React.FC = () => {
               </div>
             </div>
 
-            {/* 5. Speaking & Writing Output + Teacher Tip */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* 5. Speaking Challenge + Interactive Writing Workspace + Teacher Tip */}
+            <div className="space-y-4">
               <div className="p-4 rounded-2xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)] space-y-2">
                 <h4 className="font-montserrat font-bold text-xs uppercase tracking-wider text-[#9A6515] dark:text-[#E09B30]">
                   {isEs ? 'Reto Oral (Simulador 24/7)' : 'Speaking Challenge (24/7 Voice Lab)'}
@@ -817,16 +909,297 @@ export const CustomLessonGeneratorView: React.FC = () => {
                 </button>
               </div>
 
-              <div className="p-4 rounded-2xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)] space-y-2">
-                <h4 className="font-montserrat font-bold text-xs uppercase tracking-wider text-[#9A6515] dark:text-[#E09B30]">
-                  {isEs ? 'Producción Escrita y Consejo' : 'Writing Prompt & Teacher Tip'}
-                </h4>
-                <p className="text-xs font-inter text-[var(--text-primary)] leading-relaxed">
+              <div
+                id="lesson-writing-workspace"
+                className="p-4 sm:p-5 rounded-2xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)] space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-montserrat font-bold text-xs uppercase tracking-wider text-[#9A6515] dark:text-[#E09B30] flex items-center gap-1.5">
+                    <PenLine size={14} aria-hidden="true" />
+                    <span>{isEs ? 'Producción Escrita y Consejo' : 'Writing Prompt & Teacher Tip'}</span>
+                  </h4>
+                  <span
+                    id="lesson-writing-word-count"
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border ${
+                      currentWritingWordCount >= 75 && currentWritingWordCount <= 120
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {currentWritingWordCount} / 80–100 {isEs ? 'palabras' : 'words'}
+                  </span>
+                </div>
+
+                <p className="text-xs sm:text-sm font-inter text-[var(--text-primary)] leading-relaxed">
                   {isEs ? currentLesson.productionPrompts.writingPromptEs : currentLesson.productionPrompts.writingPromptEn}
                 </p>
-                <p className="text-xs font-inter font-semibold text-[#9A6515] dark:text-[#E09B30] pt-1">
+                <p className="text-xs font-inter font-semibold text-[#9A6515] dark:text-[#E09B30]">
                   {isEs ? currentLesson.teacherTipEs : currentLesson.teacherTipEn}
                 </p>
+
+                {/* Target Vocabulary Live Checklist */}
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="text-[11px] font-montserrat font-bold text-[var(--text-secondary)] mr-1">
+                    {isEs ? 'Usa este vocabulario:' : 'Use target phrases:'}
+                  </span>
+                  {currentLesson.targetVocabulary.map((vocab) => {
+                    const isUsed = currentWritingDraft
+                      .toLowerCase()
+                      .includes(vocab.term.toLowerCase());
+                    return (
+                      <span
+                        key={vocab.term}
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-inter border inline-flex items-center gap-1 transition-colors ${
+                          isUsed
+                            ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-800 dark:text-emerald-200 font-semibold'
+                            : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {isUsed && <CheckCircle2 size={10} className="text-emerald-600 dark:text-emerald-400" />}
+                        <span>{vocab.term}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+
+                {/* Student Writing Textarea */}
+                <div className="space-y-2 pt-1 print:hidden">
+                  <label
+                    htmlFor="lesson-writing-textarea"
+                    className="block text-xs font-montserrat font-bold text-[var(--text-primary)]"
+                  >
+                    {isEs
+                      ? 'Tu espacio de escritura en inglés (80–100 palabras sugeridas):'
+                      : 'Your English Writing Workspace (80–100 words recommended):'}
+                  </label>
+                  <textarea
+                    id="lesson-writing-textarea"
+                    rows={5}
+                    value={currentWritingDraft}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setWritingError(null);
+                      setWritingDrafts((prev) => ({ ...prev, [currentLesson.id]: val }));
+                    }}
+                    placeholder={
+                      isEs
+                        ? 'Escribe tu respuesta aquí en inglés usando las expresiones clave de la lección...'
+                        : 'Write your response here in English incorporating the target lesson phrases...'
+                    }
+                    className="w-full p-3.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-base sm:text-sm font-inter leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#E09B30]"
+                  />
+
+                  {writingError && (
+                    <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-700 dark:text-red-300 flex items-center gap-2">
+                      <AlertCircle size={14} className="shrink-0" />
+                      <span>{writingError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <button
+                      id="evaluate-lesson-writing-btn"
+                      type="button"
+                      disabled={isEvaluatingWriting || !currentWritingDraft.trim()}
+                      onClick={handleEvaluateWriting}
+                      className="min-h-[44px] px-5 py-2.5 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-extrabold text-xs uppercase tracking-wider inline-flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {isEvaluatingWriting ? (
+                        <Loader2 size={14} className="animate-spin" />
+                      ) : (
+                        <Sparkles size={14} />
+                      )}
+                      <span>
+                        {isEvaluatingWriting
+                          ? isEs
+                            ? 'Evaluando tu escritura...'
+                            : 'Evaluating your writing...'
+                          : isEs
+                          ? 'Evaluar mi escritura con IA'
+                          : 'Evaluate Writing with AI'}
+                      </span>
+                    </button>
+
+                    {currentWritingDraft.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWritingDrafts((prev) => ({ ...prev, [currentLesson.id]: '' }));
+                          setWritingEvaluations((prev) => {
+                            const copy = { ...prev };
+                            delete copy[currentLesson.id];
+                            return copy;
+                          });
+                          setWritingError(null);
+                        }}
+                        className="px-3 py-2 rounded-full text-xs font-inter text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Trash2 size={12} />
+                        <span>{isEs ? 'Limpiar borrador' : 'Clear draft'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Printable blank lines shown only on paper print */}
+                {!currentWritingDraft.trim() && (
+                  <div className="hidden print:block space-y-4 pt-4">
+                    <div className="border-b border-dashed border-slate-400 h-5" />
+                    <div className="border-b border-dashed border-slate-400 h-5" />
+                    <div className="border-b border-dashed border-slate-400 h-5" />
+                    <div className="border-b border-dashed border-slate-400 h-5" />
+                  </div>
+                )}
+
+                {/* AI Writing Evaluation Feedback Panel */}
+                {currentWritingEval && (
+                  <div
+                    id="lesson-writing-evaluation-results"
+                    className="mt-3 rounded-2xl bg-[var(--bg-surface)] border border-[#A7C7E7] overflow-hidden shadow-sm space-y-4 p-4 sm:p-5"
+                  >
+                    {/* Score + CEFR Band Banner */}
+                    <div className="p-4 rounded-xl bg-[#1A3153] text-[#FAFAFA] flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="px-3 py-1.5 rounded-xl bg-[#FAFAFA]/10 border border-[#E09B30] text-center tabular-nums">
+                          <span className="font-montserrat font-black text-xl text-[#FAFAFA]">
+                            {currentWritingEval.overallScore}
+                          </span>
+                          <span className="text-[10px] text-[#A7C7E7] ml-0.5">/ 100</span>
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-montserrat font-bold uppercase tracking-[0.15em] text-[#A7C7E7]">
+                            {isEs ? 'Evaluación Escrita MCER' : 'CEFR Writing Assessment'}
+                          </span>
+                          <div className="flex items-center gap-2 mt-0.5">
+                            <span className="px-2.5 py-0.5 rounded-full bg-[#E09B30] text-[#091326] font-montserrat font-extrabold text-xs uppercase tracking-[0.15em]">
+                              CEFR {currentWritingEval.cefrAssessment}
+                            </span>
+                            <span className="text-xs text-[#A7C7E7] tabular-nums">
+                              {currentWritingEval.wordCount} {isEs ? 'palabras' : 'words'}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Holistic Summary */}
+                    <p className="text-xs sm:text-sm font-inter text-[var(--text-primary)] leading-relaxed">
+                      {currentWritingEval.summary}
+                    </p>
+
+                    {/* Strengths */}
+                    {currentWritingEval.strengths.length > 0 && (
+                      <div className="space-y-1.5">
+                        <h5 className="font-montserrat font-bold text-xs uppercase tracking-wider text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                          <CheckCircle2 size={13} />
+                          <span>{isEs ? 'Fortalezas Detectadas' : 'Key Strengths'}</span>
+                        </h5>
+                        <ul className="space-y-1 text-xs font-inter text-[var(--text-secondary)]">
+                          {currentWritingEval.strengths.map((s, idx) => (
+                            <li key={idx} className="flex items-start gap-1.5">
+                              <span className="text-emerald-600 font-bold">•</span>
+                              <span>{s}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {/* Corrections / Natural Upgrades */}
+                    <div className="space-y-2">
+                      <h5 className="font-montserrat font-bold text-xs uppercase tracking-wider text-[#9A6515] dark:text-[#E09B30] flex items-center gap-1.5">
+                        <Sparkles size={13} />
+                        <span>
+                          {isEs
+                            ? 'Correcciones Naturales al Instante'
+                            : 'Natural English Corrections & Upgrades'}
+                        </span>
+                      </h5>
+
+                      {currentWritingEval.corrections.length > 0 ? (
+                        <div className="space-y-2">
+                          {currentWritingEval.corrections.map((c, idx) => (
+                            <div
+                              key={idx}
+                              className="p-3 rounded-xl bg-[var(--bg-sunken)]/70 border border-[var(--border-hairline)] space-y-2"
+                            >
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                                <div className="p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--text-secondary)]">
+                                  <span className="block text-[9px] font-montserrat font-bold uppercase tracking-wider opacity-80 mb-0.5">
+                                    {isEs ? 'Escribiste' : 'Original'}
+                                  </span>
+                                  <span className="italic line-through decoration-red-400">
+                                    &ldquo;{c.original}&rdquo;
+                                  </span>
+                                </div>
+                                <div className="p-2 rounded-lg bg-[#E09B30]/10 border border-[#E09B30] text-[var(--text-primary)] font-semibold">
+                                  <span className="block text-[9px] font-montserrat font-bold uppercase tracking-wider text-[#9A6515] dark:text-[#E09B30] mb-0.5">
+                                    {isEs ? 'Versión más natural' : 'More natural'}
+                                  </span>
+                                  <span>&ldquo;{c.improved}&rdquo;</span>
+                                </div>
+                              </div>
+                              {c.explanation && (
+                                <p className="text-[11px] font-inter text-[var(--text-secondary)] flex items-start gap-1.5">
+                                  <Lightbulb size={12} className="text-[#9A6515] dark:text-[#E09B30] shrink-0 mt-0.5" />
+                                  <span>{c.explanation}</span>
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+                          <CheckCircle2 size={15} className="shrink-0" />
+                          <span>
+                            {isEs
+                              ? '¡Excelente precisión! No encontramos errores estructurales en tu borrador.'
+                              : 'Great accuracy! No structural or naturalness issues detected in your draft.'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Target Vocabulary Check + Improvement Suggestions */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <div className="p-3 rounded-xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)] space-y-1.5">
+                        <span className="block font-montserrat font-bold text-[11px] uppercase tracking-wider text-[var(--text-primary)]">
+                          {isEs ? 'Vocabulario Clave Usado' : 'Target Vocabulary Check'}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {currentWritingEval.targetVocabUsed.map((term) => (
+                            <span
+                              key={term}
+                              className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-[11px] font-semibold text-emerald-800 dark:text-emerald-200 inline-flex items-center gap-1"
+                            >
+                              <CheckCircle2 size={10} />
+                              <span>{term}</span>
+                            </span>
+                          ))}
+                          {currentWritingEval.targetVocabMissed.map((term) => (
+                            <span
+                              key={term}
+                              className="px-2 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] text-[var(--text-secondary)]"
+                            >
+                              {isEs ? `Pendiente: ${term}` : `Try: ${term}`}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-[#E09B30]/10 border border-[#E09B30]/40 space-y-1.5">
+                        <span className="block font-montserrat font-bold text-[11px] uppercase tracking-wider text-[#9A6515] dark:text-[#E09B30]">
+                          {isEs ? 'Cómo Mejorar Ahora' : 'Concrete Next Improvements'}
+                        </span>
+                        <ul className="space-y-1 text-xs font-inter text-[var(--text-primary)]">
+                          {currentWritingEval.improvementSuggestions.map((tip, idx) => (
+                            <li key={idx}>• {tip}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </article>

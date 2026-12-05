@@ -200,11 +200,17 @@ test('GoogleDbService - Synthetic test user guard & RAW valueInputOption enforce
   // Phone sanitization handles +591 cleanly and ignores Google Sheets #ERROR! artifacts
   assert.equal(sanitizeSheetPhone('+591 72878330'), '+591 72878330');
   assert.equal(sanitizeSheetPhone('#ERROR!'), '');
+  assert.equal(sanitizeSheetPhone("'#ERROR!"), '');
   assert.equal(sanitizeSheetPhone('#NAME?'), '');
 
-  // Source-level guarantee: 0 USER_ENTERED calls remain (prevents +591 formula #ERROR!)
-  const source = fs.readFileSync(path.resolve(__dirname, 'googleDbService.ts'), 'utf8');
-  assert.equal(source.includes("valueInputOption: 'USER_ENTERED'"), false);
-  assert.equal(source.includes('valueInputOption: "USER_ENTERED"'), false);
-  assert.ok(source.includes("valueInputOption: 'RAW'"));
+  // Source-level guarantee: 0 USER_ENTERED calls remain across BOTH googleDbService.ts and sheetsService.ts
+  const googleDbSource = fs.readFileSync(path.resolve(__dirname, 'googleDbService.ts'), 'utf8');
+  assert.equal(googleDbSource.includes("valueInputOption: 'USER_ENTERED'"), false);
+  assert.equal(googleDbSource.includes('valueInputOption: "USER_ENTERED"'), false);
+  assert.ok(googleDbSource.includes("valueInputOption: 'RAW'"));
+
+  const sheetsServiceSource = fs.readFileSync(path.resolve(__dirname, 'sheetsService.ts'), 'utf8');
+  assert.equal(sheetsServiceSource.includes('USER_ENTERED'), false);
+  assert.ok(sheetsServiceSource.includes('valueInputOption=RAW'));
+  assert.ok(sheetsServiceSource.includes('isSyntheticTestUser'));
 });

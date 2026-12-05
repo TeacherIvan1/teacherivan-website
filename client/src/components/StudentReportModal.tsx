@@ -14,12 +14,15 @@ import {
   ExternalLink,
   BarChart3,
   Lightbulb,
+  ShieldCheck,
+  Target,
 } from 'lucide-react';
 import { useReportStore } from '../modules/report/reportStore';
 import { useConversationStore } from '../modules/conversation/conversationStore';
 import { useTeachingStore } from '../modules/teaching/teachingStore';
 import { useTranslation } from '../modules/i18n/languageStore';
 import { useAuthStore } from '../modules/auth/authStore';
+import { isPaidUserPlan, getActivePlanDisplayLabel } from '../modules/auth/planUtils';
 import { useNavigationStore } from '../modules/navigation/navigationStore';
 import { getWhatsAppUrl } from '../config/contact';
 import { Badge, Button, Card } from '../design-system/astryx';
@@ -40,10 +43,18 @@ export const StudentReportModal: React.FC = () => {
 
   const startSession = useConversationStore((s) => s.startSession);
   const setCustomExerciseScenario = useTeachingStore((s) => s.setCustomExerciseScenario);
-  const { t } = useTranslation();
+  const { t, isEs } = useTranslation();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const user = useAuthStore((s) => s.user);
   const openAuthModal = useAuthStore((s) => s.openAuthModal);
   const updateUserStats = useAuthStore((s) => s.updateUserStats);
+  const setActiveView = useNavigationStore((s) => s.setActiveView);
+  const hasPaidPlan = isAuthenticated && isPaidUserPlan(user);
+
+  const handleGoToMyPath = () => {
+    dismissReport();
+    setActiveView('path');
+  };
 
   const handleSaveScoreAndUnlock = () => {
     updateUserStats(cefrBand, overallScore);
@@ -387,9 +398,9 @@ export const StudentReportModal: React.FC = () => {
                             </span>
                           </div>
 
-                          {/* Professional English Alternative (#E09B30 highlight) */}
+                          {/* Professional English Alternative */}
                           <div className="p-2.5 rounded-lg bg-[#E09B30]/10 border-2 border-[#E09B30] text-[#1A3153] font-semibold">
-                            <span className="block text-[9px] font-montserrat font-bold uppercase tracking-wider text-[#E09B30] mb-0.5 flex items-center gap-1">
+                            <span className="block text-[9px] font-montserrat font-bold uppercase tracking-wider text-[#9A6515] mb-0.5 flex items-center gap-1">
                               <Sparkles size={9} />
                               {t.studentModal.alternativeHeading}
                             </span>
@@ -421,52 +432,82 @@ export const StudentReportModal: React.FC = () => {
                 )}
               </div>
 
-              {/* Recommended Coaching Plan Card (Dynamic Matching) */}
-              {plan && (
+              {/* Active Paid Plan Confirmation OR Recommended Coaching Plan Card */}
+              {hasPaidPlan ? (
                 <div
-                  id="recommended-coaching-plan-card"
-                  className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-[#1A3153] to-[#12223a] text-[#FAFAFA] border-2 border-[#E09B30] shadow-lg space-y-3"
+                  id="active-paid-plan-status-card"
+                  className="p-4 sm:p-5 rounded-2xl bg-[#1A3153] text-[#FAFAFA] border border-[#10B981]/50 shadow-md space-y-3"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#A7C7E7]/25 pb-3">
-                    <div className="flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#E09B30] animate-ping" />
-                      <span className="text-[10px] font-montserrat font-bold uppercase tracking-widest text-[#E09B30]">
-                        {t.studentModal.recommendedPlanTitle}
-                      </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#A7C7E7]/20 pb-3">
+                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#10B981]/20 border border-[#10B981]/50 text-[#10B981] text-xs font-montserrat font-bold uppercase tracking-wider">
+                      <ShieldCheck size={14} aria-hidden="true" />
+                      <span>{getActivePlanDisplayLabel(user, isEs)}</span>
                     </div>
-                    <span className="text-xs font-montserrat font-bold px-2.5 py-0.5 rounded-full bg-[#E09B30]/20 text-[#E09B30] border border-[#E09B30]/40">
-                      {plan.priceBob} / {plan.priceUsd}
-                    </span>
                   </div>
-
-                  <div>
-                    <h4 className="font-montserrat font-extrabold text-lg sm:text-xl text-[#FAFAFA]">
-                      {plan.name}
-                    </h4>
-                    <p className="font-inter text-xs sm:text-sm text-[#A7C7E7] leading-relaxed mt-1">
-                      {plan.reason}
-                    </p>
-                  </div>
-
-                  {/* Primary CTA Button */}
-                  <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-1">
+                  <p className="font-inter text-xs sm:text-sm text-[#A7C7E7] leading-relaxed">
+                    {isEs
+                      ? 'Tu plan activo ya incluye sesiones ilimitadas en el Laboratorio de Voz 24/7 y seguimiento en Mi Ruta.'
+                      : 'Your active plan includes unlimited 24/7 Voice Lab practice and personalized tracking in My Path.'}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
                     <button
-                      id="enroll-recommended-plan-btn"
-                      onClick={() => handleEnrollInPlan(plan.whatsappMessage)}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full font-montserrat font-bold text-xs uppercase tracking-wider bg-[#E09B30] text-[#1A3153] hover:bg-[#c88624] hover:text-[#FAFAFA] transition-all shadow-md shadow-[#E09B30]/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E09B30]"
+                      id="go-to-my-path-report-btn"
+                      type="button"
+                      onClick={handleGoToMyPath}
+                      className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full font-montserrat font-bold text-xs uppercase tracking-wider bg-[#E09B30] text-[#091326] hover:bg-[#ECAA41] transition-all cursor-pointer"
                     >
-                      <span>Inscribirme al {plan.name}</span>
-                      <ExternalLink size={13} />
-                    </button>
-
-                    <button
-                      onClick={() => handleEnrollInPlan()}
-                      className="w-full sm:w-auto text-xs text-[#A7C7E7] hover:text-[#FAFAFA] hover:underline font-medium py-1 px-3"
-                    >
-                      {t.studentModal.explorePlansBtn}
+                      <Target size={14} aria-hidden="true" />
+                      <span>{isEs ? 'Ir a Mi Ruta' : 'Go to My Path'}</span>
                     </button>
                   </div>
                 </div>
+              ) : (
+                plan && (
+                  <div
+                    id="recommended-coaching-plan-card"
+                    className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-[#1A3153] to-[#12223a] text-[#FAFAFA] border-2 border-[#E09B30] shadow-lg space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#A7C7E7]/25 pb-3">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-[#E09B30] animate-ping" />
+                        <span className="text-[10px] font-montserrat font-bold uppercase tracking-widest text-[#E09B30]">
+                          {t.studentModal.recommendedPlanTitle}
+                        </span>
+                      </div>
+                      <span className="text-xs font-montserrat font-bold px-2.5 py-0.5 rounded-full bg-[#E09B30]/20 text-[#E09B30] border border-[#E09B30]/40">
+                        {plan.priceBob} / {plan.priceUsd}
+                      </span>
+                    </div>
+
+                    <div>
+                      <h4 className="font-montserrat font-extrabold text-lg sm:text-xl text-[#FAFAFA]">
+                        {plan.name}
+                      </h4>
+                      <p className="font-inter text-xs sm:text-sm text-[#A7C7E7] leading-relaxed mt-1">
+                        {plan.reason}
+                      </p>
+                    </div>
+
+                    {/* Primary CTA Button */}
+                    <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-1">
+                      <button
+                        id="enroll-recommended-plan-btn"
+                        onClick={() => handleEnrollInPlan(plan.whatsappMessage)}
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full font-montserrat font-bold text-xs uppercase tracking-wider bg-[#E09B30] text-[#091326] hover:bg-[#ECAA41] transition-all shadow-md shadow-[#E09B30]/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E09B30]"
+                      >
+                        <span>{isEs ? `Inscribirme al ${plan.name}` : `Enroll in ${plan.name}`}</span>
+                        <ExternalLink size={13} />
+                      </button>
+
+                      <button
+                        onClick={() => handleEnrollInPlan()}
+                        className="w-full sm:w-auto text-xs text-[#A7C7E7] hover:text-[#FAFAFA] hover:underline font-medium py-1 px-3"
+                      >
+                        {t.studentModal.explorePlansBtn}
+                      </button>
+                    </div>
+                  </div>
+                )
               )}
 
               {/* Target Vocabulary Used & Quick Next-Step Exercise */}
@@ -498,7 +539,7 @@ export const StudentReportModal: React.FC = () => {
 
                 {/* 1 Quick Next-Step Exercise */}
                 <div className="p-3 rounded-xl bg-gradient-to-br from-[#E09B30]/10 to-[#E09B30]/5 border border-[#E09B30]/40 space-y-1.5">
-                  <span className="block font-montserrat font-bold text-xs uppercase tracking-wider text-[#E09B30] flex items-center gap-1.5">
+                  <span className="block font-montserrat font-bold text-xs uppercase tracking-wider text-[#9A6515] flex items-center gap-1.5">
                     <Award size={12} />
                     {t.studentModal.nextStepTitle}
                   </span>

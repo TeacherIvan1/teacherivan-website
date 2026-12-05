@@ -81,3 +81,23 @@ export interface CustomCefrLesson {
   generatedBy: 'gemini' | 'deterministic-fallback';
   createdAt: string;
 }
+
+export interface WritingCorrectionItem {
+  original: string;
+  improved: string;
+  explanation: string;
+}
+
+export interface WritingEvaluationResult {
+  overallScore: number;
+  cefrAssessment: CefrBand;
+  wordCount: number;
+  summary: string;
+  strengths: string[];
+  corrections: WritingCorrectionItem[];
+  targetVocabUsed: string[];
+  targetVocabMissed: string[];
+  improvementSuggestions: string[];
+  generatedBy: 'gemini' | 'deterministic-fallback';
+  modelUsed?: string;
+}

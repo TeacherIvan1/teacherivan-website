@@ -5,7 +5,7 @@ import path from 'path';
 import { PasswordResetService } from './passwordResetService.js';
 import { NotificationStore } from './notificationStore.js';
 import { getDayCefrStandard, buildMultiWeekLearningMap, CEFR_STANDARDS_MATRIX } from './cefrStandards.js';
-import { getDeterministicSprint, getDeterministicCustomLesson } from './curriculumGenerator.js';
+import { getDeterministicSprint, getDeterministicCustomLesson, getDeterministicWritingEvaluation } from './curriculumGenerator.js';
 import { sanitizeTranscriptText } from '../utils/transcriptSanitizer.js';
 import { evaluateServerReminders } from './reminderEvaluator.js';
 import type { User } from './userStore.js';
@@ -175,5 +175,25 @@ describe('Workstream 8: Server Automated Reminder Evaluator', () => {
     const wednesday = new Date('2026-12-09T15:00:00.000Z');
     const proWedReminders = evaluateServerReminders(proUser, bookings, wednesday);
     assert.strictEqual(proWedReminders.some((r) => r.kind === 'weekend_booking'), false);
+  });
+});
+
+describe('Workstream 4 Upgrade: AI Lesson Writing Evaluator Fallback', () => {
+  it('evaluates student writing, tracks target vocabulary, catches interference errors, and uses neutral Spanish', () => {
+    const result = getDeterministicWritingEvaluation({
+      text: 'I want to catch up on my projects and keep in mind that success depends of daily practice. Also i have 25 years and i am agree with this plan.',
+      topic: 'Daily Professional Habits',
+      cefrLevel: 'B1',
+      targetVocabulary: ['catch up on', 'keep in mind', 'make progress'],
+      lang: 'es',
+    });
+
+    assert.ok(result.wordCount >= 25);
+    assert.ok(result.targetVocabUsed.includes('catch up on'));
+    assert.ok(result.targetVocabUsed.includes('keep in mind'));
+    assert.ok(result.targetVocabMissed.includes('make progress'));
+    assert.ok(result.corrections.length >= 2);
+    assert.ok(result.summary.includes('CEFR'));
+    assert.strictEqual(/\b(hablá|probá|tenés|podés|vos)\b/i.test(result.summary), false);
   });
 });

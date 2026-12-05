@@ -1471,3 +1471,413 @@ Provide 5 targetVocabulary items and 4 guidedExercises.`;
 
   return getDeterministicCustomLesson(req);
 }
+
+// =========================================================================
+// INTERACTIVE LESSON WRITING EVALUATION (Workstream 4)
+// =========================================================================
+
+export interface WritingEvaluationRequest {
+  text: string;
+  topic: string;
+  cefrLevel?: string;
+  writingPrompt?: string;
+  targetVocabulary?: string[];
+  learningGoal?: string;
+  lang?: 'es' | 'en';
+}
+
+export interface WritingCorrectionItem {
+  original: string;
+  improved: string;
+  explanation: string;
+}
+
+export interface WritingEvaluationResult {
+  overallScore: number;
+  cefrAssessment: CefrBand;
+  wordCount: number;
+  summary: string;
+  strengths: string[];
+  corrections: WritingCorrectionItem[];
+  targetVocabUsed: string[];
+  targetVocabMissed: string[];
+  improvementSuggestions: string[];
+  generatedBy: 'gemini' | 'deterministic-fallback';
+  modelUsed?: string;
+}
+
+function normalizeTextForVocabMatch(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9\s'-]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function reconcileTargetVocab(text: string, targetVocabulary: string[] = []): {
+  used: string[];
+  missed: string[];
+} {
+  const normText = normalizeTextForVocabMatch(text);
+  const used: string[] = [];
+  const missed: string[] = [];
+
+  for (const rawTerm of targetVocabulary) {
+    const term = (rawTerm || '').trim();
+    if (!term) continue;
+    const normTerm = normalizeTextForVocabMatch(term);
+    if (!normTerm) continue;
+    if (normText.includes(normTerm)) {
+      used.push(term);
+    } else {
+      missed.push(term);
+    }
+  }
+
+  return { used, missed };
+}
+
+export function getDeterministicWritingEvaluation(
+  req: WritingEvaluationRequest
+): WritingEvaluationResult {
+  const cleanText = (req.text || '').trim();
+  const words = cleanText ? cleanText.split(/\s+/).filter(Boolean) : [];
+  const wordCount = words.length;
+  const band = normalizeCefrBand(req.cefrLevel || 'B1');
+  const isEs = req.lang !== 'en';
+  const targetVocab = (req.targetVocabulary || []).map((v) => v.trim()).filter(Boolean);
+  const { used: targetVocabUsed, missed: targetVocabMissed } = reconcileTargetVocab(
+    cleanText,
+    targetVocab
+  );
+
+  const corrections: WritingCorrectionItem[] = [];
+
+  // Common Spanish-to-English interference & structural patterns
+  const checks: Array<{
+    regex: RegExp;
+    improved: (match: string) => string;
+    explanationEs: string;
+    explanationEn: string;
+  }> = [
+    {
+      regex: /\bdepend(?:s)? of\b/i,
+      improved: (m) => m.replace(/\bof\b/i, 'on'),
+      explanationEs: 'En inglés, "depend" siempre se combina con la preposición "on" (nunca "of").',
+      explanationEn: 'In English, "depend" always pairs with the preposition "on" rather than "of".',
+    },
+    {
+      regex: /\bi have (\d+)\s+years\b/i,
+      improved: (m) => m.replace(/i have (\d+)\s+years/i, 'I am $1 years old'),
+      explanationEs: 'Para expresar la edad en inglés usa el verbo "to be" ("I am ... years old"), no "have".',
+      explanationEn: 'Use the verb "to be" ("I am ... years old") instead of "have" when stating age.',
+    },
+    {
+      regex: /\bi am agree\b/i,
+      improved: () => 'I agree',
+      explanationEs: '"Agree" es un verbo en inglés, por lo que no lleva "am" delante.',
+      explanationEn: '"Agree" functions directly as a verb, so omit "am".',
+    },
+    {
+      regex: /\bexplain me\b/i,
+      improved: () => 'explain to me',
+      explanationEs: 'Después de "explain", incluye siempre "to" antes de la persona ("explain to me").',
+      explanationEn: 'Use "explain to someone" rather than placing the object pronoun directly after "explain".',
+    },
+    {
+      regex: /\bdo a decision\b/i,
+      improved: () => 'make a decision',
+      explanationEs: 'La colocación natural en inglés es "make a decision" (no "do").',
+      explanationEn: 'The natural English collocation is "make a decision".',
+    },
+    {
+      regex: /\bpeople is\b/i,
+      improved: () => 'people are',
+      explanationEs: '"People" es un sustantivo plural en inglés y requiere el verbo en plural ("are").',
+      explanationEn: '"People" is plural in English and requires the plural verb "are".',
+    },
+    {
+      regex: /\binformations\b/i,
+      improved: () => 'information',
+      explanationEs: '"Information" es un sustantivo incontable en inglés y no lleva "-s" final.',
+      explanationEn: '"Information" is an uncountable noun in English and stays singular.',
+    },
+    {
+      regex: /(?:^|\s)i(?:\s|['’](?:m|ve|ll|d))/g,
+      improved: (m) => m.replace(/\bi\b/, 'I'),
+      explanationEs: 'El pronombre personal "I" siempre se escribe con mayúscula en inglés.',
+      explanationEn: 'Always capitalize the first-person pronoun "I" in English.',
+    },
+  ];
+
+  for (const rule of checks) {
+    const match = cleanText.match(rule.regex);
+    if (match && match[0]) {
+      const original = match[0].trim();
+      const improved = rule.improved(original).trim();
+      if (original !== improved) {
+        corrections.push({
+          original,
+          improved,
+          explanation: isEs ? rule.explanationEs : rule.explanationEn,
+        });
+      }
+    }
+    if (corrections.length >= 4) break;
+  }
+
+  // Score calculation factoring word length target (80-100 words), target vocab adoption, and error density
+  const lengthScore =
+    wordCount >= 75 && wordCount <= 125
+      ? 35
+      : wordCount >= 45
+      ? 28
+      : wordCount >= 20
+      ? 20
+      : 12;
+  const vocabRatio = targetVocab.length > 0 ? targetVocabUsed.length / targetVocab.length : 0.6;
+  const vocabScore = Math.round(vocabRatio * 30);
+  const accuracyScore = Math.max(18, 35 - corrections.length * 6);
+  const overallScore = Math.min(96, Math.max(42, lengthScore + vocabScore + accuracyScore));
+
+  const bands: CefrBand[] = ['A1', 'A2', 'B1', 'B2', 'C1'];
+  const targetIdx = bands.indexOf(band);
+  let cefrAssessment: CefrBand = band;
+  if (overallScore >= 86 && targetIdx < bands.length - 1) {
+    cefrAssessment = bands[targetIdx + 1];
+  } else if (overallScore < 58 && targetIdx > 0) {
+    cefrAssessment = bands[targetIdx - 1];
+  }
+
+  const strengths: string[] = [];
+  if (targetVocabUsed.length > 0) {
+    strengths.push(
+      isEs
+        ? `Integraste de manera efectiva ${targetVocabUsed.length} expresión(es) clave de la lección (${targetVocabUsed.join(', ')}).`
+        : `You naturally incorporated ${targetVocabUsed.length} target expression(s) (${targetVocabUsed.join(', ')}).`
+    );
+  }
+  if (wordCount >= 65) {
+    strengths.push(
+      isEs
+        ? `Buen desarrollo de ideas (${wordCount} palabras), manteniendo el foco en "${req.topic}".`
+        : `Solid idea development (${wordCount} words) staying focused on "${req.topic}".`
+    );
+  } else {
+    strengths.push(
+      isEs
+        ? `Comunicación directa y comprensible sobre "${req.topic}".`
+        : `Clear, direct communication around "${req.topic}".`
+    );
+  }
+  if (corrections.length === 0) {
+    strengths.push(
+      isEs
+        ? 'No se detectaron errores frecuentes de interferencia del español en tu borrador.'
+        : 'Clean structural accuracy with no common Spanish-to-English interference errors detected.'
+    );
+  }
+
+  const improvementSuggestions: string[] = [];
+  if (wordCount < 75) {
+    improvementSuggestions.push(
+      isEs
+        ? `Amplía tu texto a 80–100 palabras (tienes ${wordCount}) agregando un ejemplo concreto o una razón con "because" o "as a result".`
+        : `Expand your draft to 80–100 words (currently ${wordCount}) by adding a concrete example or reason.`
+    );
+  }
+  if (targetVocabMissed.length > 0) {
+    improvementSuggestions.push(
+      isEs
+        ? `Prueba incorporar en tu siguiente revisión: ${targetVocabMissed.slice(0, 2).join(', ')}.`
+        : `Try weaving in these target expressions on your next pass: ${targetVocabMissed.slice(0, 2).join(', ')}.`
+    );
+  }
+  if (improvementSuggestions.length === 0) {
+    improvementSuggestions.push(
+      isEs
+        ? 'Lee tu párrafo en voz alta en el Simulador de Voz 24/7 para afianzar la fluidez oral con estas mismas frases.'
+        : 'Read your paragraph aloud inside the 24/7 Voice Lab to turn these written structures into spoken reflexes.'
+    );
+  }
+
+  const summary = isEs
+    ? `Tu texto sobre "${req.topic}" alcanza una valoración estimada CEFR ${cefrAssessment} (${overallScore}/100) con ${wordCount} palabras. ${
+        corrections.length > 0
+          ? 'Revisa los ajustes de naturalidad abajo para sonar aún más fluido.'
+          : 'Mantienes una estructura clara y natural para tu nivel meta.'
+      }`
+    : `Your response on "${req.topic}" aligns with CEFR ${cefrAssessment} (${overallScore}/100) across ${wordCount} words. ${
+        corrections.length > 0
+          ? 'Review the naturalness upgrades below to refine your phrasing.'
+          : 'You maintained clear, natural control aligned with your target band.'
+      }`;
+
+  return {
+    overallScore,
+    cefrAssessment,
+    wordCount,
+    summary,
+    strengths,
+    corrections,
+    targetVocabUsed,
+    targetVocabMissed,
+    improvementSuggestions,
+    generatedBy: 'deterministic-fallback',
+  };
+}
+
+export async function evaluateLessonWriting(
+  req: WritingEvaluationRequest
+): Promise<WritingEvaluationResult> {
+  const cleanText = sanitizeInput(req.text || '', 3000);
+  const words = cleanText ? cleanText.split(/\s+/).filter(Boolean) : [];
+  const wordCount = words.length;
+  const band = normalizeCefrBand(req.cefrLevel || 'B1');
+  const isEs = req.lang !== 'en';
+  const targetVocab = (req.targetVocabulary || [])
+    .map((v) => sanitizeInput(v, 80))
+    .filter(Boolean);
+  const { used: detUsed, missed: detMissed } = reconcileTargetVocab(cleanText, targetVocab);
+
+  const rawApiKey = process.env.GEMINI_API_KEY;
+  const apiKey = rawApiKey ? rawApiKey.trim() : '';
+
+  if (!apiKey || apiKey === '' || apiKey === 'your_gemini_api_key_here') {
+    return getDeterministicWritingEvaluation({
+      ...req,
+      text: cleanText,
+      cefrLevel: band,
+      targetVocabulary: targetVocab,
+    });
+  }
+
+  const CANDIDATE_MODELS = ['gemini-3.1-flash-lite', 'gemini-2.5-flash'];
+  const ai = new GoogleGenAI({ apiKey });
+
+  const safeTopic = sanitizeInput(req.topic, 260) || 'English Communication';
+  const safePrompt = sanitizeInput(req.writingPrompt || '', 400);
+  const safeGoal = sanitizeInput(req.learningGoal || '', 140);
+
+  const wrappedSubmission = wrapStudentInput(
+    [
+      `- Target CEFR Band: ${band}`,
+      `- Lesson Topic: ${safeTopic}`,
+      safeGoal ? `- Learning Goal: ${safeGoal}` : '',
+      safePrompt ? `- Writing Prompt: ${safePrompt}` : '',
+      targetVocab.length > 0 ? `- Target Vocabulary: ${targetVocab.join(', ')}` : '',
+      `- Student Written Text (${wordCount} words):\n"""\n${cleanText}\n"""`,
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    'student_writing'
+  );
+
+  const feedbackLangRule = isEs
+    ? 'Write "summary", "strengths", "corrections[].explanation", and "improvementSuggestions" strictly in neutral Latin American Spanish (tuteo: tu, puedes, usa, evita — NEVER Argentine voseo like vos/tenes/podes, and NEVER use the word "recasting"; say "corrección natural"). Keep "corrections[].original" and "corrections[].improved" in English.'
+    : 'Write all feedback fields in clear, encouraging English.';
+
+  const prompt = `You are Teacher Ivan, an expert bilingual CEFR English tutor.
+Evaluate the student's written English response against the lesson topic, CEFR ${band} expectations, and target vocabulary.
+${feedbackLangRule}
+
+${SYSTEM_GUARDRAILS}
+
+SUBMISSION DATA:
+${wrappedSubmission}
+
+Return STRICT JSON ONLY (no markdown fences):
+{
+  "overallScore": 78,
+  "cefrAssessment": "${band}",
+  "summary": "2-3 sentence holistic evaluation mentioning strengths and main focus area",
+  "strengths": ["strength 1", "strength 2"],
+  "corrections": [
+    {
+      "original": "exact snippet from student text that needs improvement",
+      "improved": "natural English upgrade",
+      "explanation": "brief explanation in ${isEs ? 'neutral Spanish (tuteo)' : 'English'}"
+    }
+  ],
+  "improvementSuggestions": ["actionable next step 1", "actionable next step 2"]
+}
+Provide up to 4 high-value corrections (or [] if the text is already completely natural and error-free).`;
+
+  for (const model of CANDIDATE_MODELS) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          temperature: 0.3,
+          responseMimeType: 'application/json',
+          maxOutputTokens: 1600,
+        },
+      });
+
+      const raw = response.text?.trim() || '';
+      if (!raw) continue;
+
+      const cleanJson = raw
+        .replace(/^```json\s*/i, '')
+        .replace(/^```\s*/i, '')
+        .replace(/\s*```$/, '');
+      const parsed = JSON.parse(cleanJson);
+
+      if (parsed && typeof parsed.summary === 'string' && parsed.summary.trim()) {
+        const numericScore =
+          typeof parsed.overallScore === 'number' && !Number.isNaN(parsed.overallScore)
+            ? Math.min(100, Math.max(25, Math.round(parsed.overallScore)))
+            : 76;
+        const assessedBand = normalizeCefrBand(
+          typeof parsed.cefrAssessment === 'string' ? parsed.cefrAssessment : band
+        );
+        const corrections: WritingCorrectionItem[] = Array.isArray(parsed.corrections)
+          ? parsed.corrections
+              .filter(
+                (c: any) =>
+                  c &&
+                  typeof c.original === 'string' &&
+                  typeof c.improved === 'string' &&
+                  c.original.trim() &&
+                  c.improved.trim()
+              )
+              .slice(0, 5)
+              .map((c: any) => ({
+                original: c.original.trim(),
+                improved: c.improved.trim(),
+                explanation: typeof c.explanation === 'string' ? c.explanation.trim() : '',
+              }))
+          : [];
+
+        return {
+          overallScore: numericScore,
+          cefrAssessment: assessedBand,
+          wordCount,
+          summary: parsed.summary.trim(),
+          strengths: Array.isArray(parsed.strengths)
+            ? parsed.strengths.filter((s: unknown) => typeof s === 'string' && s.trim()).slice(0, 4)
+            : [],
+          corrections,
+          targetVocabUsed: detUsed,
+          targetVocabMissed: detMissed,
+          improvementSuggestions: Array.isArray(parsed.improvementSuggestions)
+            ? parsed.improvementSuggestions
+                .filter((s: unknown) => typeof s === 'string' && s.trim())
+                .slice(0, 4)
+            : [],
+          generatedBy: 'gemini',
+          modelUsed: model,
+        };
+      }
+    } catch (err) {
+      console.warn(
+        `[WritingEvaluator] Model ${model} failed:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
+  return getDeterministicWritingEvaluation({
+    ...req,
+    text: cleanText,
+    cefrLevel: band,
+    targetVocabulary: targetVocab,
+  });
+}

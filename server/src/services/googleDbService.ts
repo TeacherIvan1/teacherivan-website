@@ -33,22 +33,40 @@ export function isSyntheticTestUser(user: {
   email?: string;
   username?: string;
   fullName?: string;
+  dateOfBirth?: string;
 }): boolean {
   const email = (user.email || '').trim().toLowerCase();
   const username = (user.username || '').trim().toLowerCase();
   const fullName = (user.fullName || '').trim().toLowerCase();
+  const dob = (user.dateOfBirth || '').trim();
 
   if (/@example\.com$/i.test(email)) return true;
-  if (/^valeria_\d+/i.test(email) || /^valeria_\d+/i.test(username)) return true;
+  if (/^valeria_\d+/i.test(email) || email.includes('valeria_')) return true;
+  if (/^valeria_\d+/i.test(username) || username.startsWith('valeria_')) return true;
   if (/^student_\d+/i.test(email) || /^student_\d+/i.test(username)) return true;
-  if (fullName === 'valeria mendoza') return true;
+  if (fullName === 'valeria mendoza' || fullName.includes('valeria mendoza')) return true;
+  if (dob === '1999-05-14' && (fullName.includes('valeria') || email.includes('valeria') || email.endsWith('@example.com'))) {
+    return true;
+  }
   return false;
 }
 
 export function sanitizeSheetPhone(rawPhone: unknown): string {
   if (rawPhone === undefined || rawPhone === null) return '';
-  const trimmed = String(rawPhone).trim();
-  if (!trimmed || /^#(ERROR|NAME|VALUE|REF|N\/A|DIV\/0)[!?]?$/i.test(trimmed)) {
+  let trimmed = String(rawPhone).trim();
+  if (!trimmed || /^'?#(ERROR|NAME|VALUE|REF|N\/A|DIV\/0)[!?]?$/i.test(trimmed)) {
+    return '';
+  }
+  if (trimmed.startsWith('=')) {
+    trimmed = trimmed.slice(1).trim();
+  }
+  return trimmed;
+}
+
+export function sanitizeSheetText(rawValue: unknown): string {
+  if (rawValue === undefined || rawValue === null) return '';
+  const trimmed = String(rawValue).trim();
+  if (!trimmed || /^'?#(ERROR|NAME|VALUE|REF|N\/A|DIV\/0)[!?]?$/i.test(trimmed)) {
     return '';
   }
   return trimmed;
@@ -529,7 +547,9 @@ export class GoogleDbService {
       const parsedBookings: Booking[] = [];
       for (const row of bookingRows) {
         const b = this.rowToBooking(row);
-        if (b) parsedBookings.push(b);
+        if (b && !isSyntheticTestUser({ email: b.studentEmail, fullName: b.studentName })) {
+          parsedBookings.push(b);
+        }
       }
 
       if (parsedBookings.length > 0) {

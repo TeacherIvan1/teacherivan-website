@@ -3,9 +3,11 @@ import {
   generateWeeklySprint,
   generateCustomResource,
   generateCustomLesson,
+  evaluateLessonWriting,
   type LearningGoals,
   type CustomResourceRequest,
   type CustomLessonRequest,
+  type WritingEvaluationRequest,
 } from '../services/curriculumGenerator.js';
 import { CEFR_STANDARDS_MATRIX } from '../services/cefrStandards.js';
 import { optionalAuth, AuthenticatedRequest } from '../middleware/auth.js';
@@ -143,6 +145,54 @@ router.post('/generate-custom-resource', async (req: Request, res: Response) => 
     console.error('[POST /api/curriculum/generate-custom-resource Error]:', msg);
     return res.status(500).json({
       error: 'Failed to generate custom curriculum resource.',
+    });
+  }
+});
+
+/**
+ * POST /api/curriculum/evaluate-writing
+ * Evaluates a student's English written response from the Custom Lesson Generator
+ * against the lesson topic, CEFR level, and target vocabulary.
+ */
+router.post('/evaluate-writing', optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = req.body || {};
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    const words = text ? text.split(/\s+/).filter(Boolean) : [];
+
+    if (!text || text.length < 10 || words.length < 3) {
+      return res.status(400).json({
+        error: 'Please write at least 3 words (10 characters) before requesting AI evaluation.',
+        errorEs: 'Escribe al menos 3 palabras antes de solicitar la evaluación con IA.',
+        errorEn: 'Please write at least 3 words before requesting AI evaluation.',
+      });
+    }
+
+    const evalReq: WritingEvaluationRequest = {
+      text: text.slice(0, 3000),
+      topic: typeof body.topic === 'string' && body.topic.trim() ? body.topic.trim() : 'English Fluency',
+      cefrLevel: typeof body.cefrLevel === 'string' ? body.cefrLevel : req.user?.learningGoals?.targetLevel || 'B1',
+      writingPrompt: typeof body.writingPrompt === 'string' ? body.writingPrompt : '',
+      targetVocabulary: Array.isArray(body.targetVocabulary)
+        ? body.targetVocabulary.filter((v: unknown): v is string => typeof v === 'string')
+        : [],
+      learningGoal: typeof body.learningGoal === 'string' ? body.learningGoal : req.user?.learningGoals?.primaryGoal,
+      lang: body.lang === 'en' ? 'en' : 'es',
+    };
+
+    const evaluation = await evaluateLessonWriting(evalReq);
+
+    return res.status(200).json({
+      status: 'ok',
+      evaluation,
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[POST /api/curriculum/evaluate-writing Error]:', msg);
+    return res.status(500).json({
+      error: 'Failed to evaluate writing submission.',
+      errorEs: 'No se pudo evaluar tu texto en este momento. Intenta nuevamente.',
+      errorEn: 'Failed to evaluate writing submission. Please try again.',
     });
   }
 });

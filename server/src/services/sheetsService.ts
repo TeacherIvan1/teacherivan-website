@@ -18,7 +18,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import crypto from 'crypto';
-import { User, userStore } from './userStore.js';
+import { User } from './userStore.js';
+import { isSyntheticTestUser, sanitizeSheetPhone, sanitizeSheetText } from './googleDbService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -70,11 +71,26 @@ export class SheetsService {
         const raw = fs.readFileSync(this.logFilePath, 'utf8');
         const parsed = JSON.parse(raw);
         if (parsed) {
+          const cleanEmails = (Array.isArray(parsed.syncedEmails) ? parsed.syncedEmails : []).filter(
+            (email: unknown) => typeof email === 'string' && !isSyntheticTestUser({ email })
+          );
+          const cleanPending = (
+            Array.isArray(parsed.pendingRegistrations) ? parsed.pendingRegistrations : []
+          ).filter(
+            (r: SheetRowData) =>
+              r &&
+              !isSyntheticTestUser({
+                email: r.email,
+                username: r.username?.replace(/^@/, ''),
+                fullName: r.fullName,
+                dateOfBirth: r.dateOfBirth,
+              })
+          );
           this.syncLog = {
-            totalSynced: parsed.totalSynced || 0,
+            totalSynced: cleanEmails.length,
             lastSyncTime: parsed.lastSyncTime,
-            syncedEmails: Array.isArray(parsed.syncedEmails) ? parsed.syncedEmails : [],
-            pendingRegistrations: Array.isArray(parsed.pendingRegistrations) ? parsed.pendingRegistrations : [],
+            syncedEmails: cleanEmails,
+            pendingRegistrations: cleanPending,
           };
         }
       }
@@ -92,21 +108,30 @@ export class SheetsService {
   }
 
   /**
+   * Prefixes leading formula operators for Apps Script webhooks where cells are written via setValues()
+   * so '+591...' or '=...' never triggers formula evaluation (#ERROR!).
+   */
+  private escapeForWebhookCell(value: string): string {
+    if (!value) return '';
+    return /^[=+\-@]/.test(value) ? `'${value}` : value;
+  }
+
+  /**
    * Format User entity into standardized Google Sheets columns:
    * [Date, Full Name, Username, Email, Phone, DOB, Country, CEFR, Plan, Objective]
    */
   public userToRow(user: User): SheetRowData {
     return {
-      registrationDate: user.createdAt || new Date().toISOString(),
-      fullName: user.fullName || '',
+      registrationDate: sanitizeSheetText(user.createdAt) || new Date().toISOString(),
+      fullName: sanitizeSheetText(user.fullName),
       username: user.username ? `@${user.username}` : '',
-      email: user.email || '',
-      phoneNumber: user.phoneNumber || '',
-      dateOfBirth: user.dateOfBirth || '',
-      country: user.country || 'Bolivia',
-      cefrGoal: user.cefrLevel || user.learningGoals?.targetLevel || 'A2',
+      email: sanitizeSheetText(user.email),
+      phoneNumber: sanitizeSheetPhone(user.phoneNumber),
+      dateOfBirth: sanitizeSheetText(user.dateOfBirth),
+      country: sanitizeSheetText(user.country) || 'Bolivia',
+      cefrGoal: sanitizeSheetText(user.cefrLevel || user.learningGoals?.targetLevel) || 'A2',
       assignedPlan: (user.plan || 'free').toUpperCase(),
-      primaryObjective: user.learningGoals?.primaryGoal || 'Daily Conversational Fluency',
+      primaryObjective: sanitizeSheetText(user.learningGoals?.primaryGoal) || 'Daily Conversational Fluency',
     };
   }
 
@@ -222,6 +247,11 @@ export class SheetsService {
    * Appends a newly registered student record to Google Sheets
    */
   public async appendStudentRegistration(user: User): Promise<boolean> {
+    if (isSyntheticTestUser(user)) {
+      console.log(`[SheetsService] Skipping synthetic test user (${user.email}).`);
+      return false;
+    }
+
     const row = this.userToRow(user);
     const status = this.getStatus();
 
@@ -231,12 +261,16 @@ export class SheetsService {
     if (status.mode === 'webhook') {
       try {
         const webhookUrl = process.env.GOOGLE_SHEETS_WEBHOOK_URL!;
+        const webhookRow: SheetRowData = {
+          ...row,
+          phoneNumber: this.escapeForWebhookCell(row.phoneNumber),
+        };
         const res = await fetch(webhookUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             action: 'append',
-            student: row,
+            student: webhookRow,
             timestamp: new Date().toISOString(),
           }),
         });
@@ -251,7 +285,7 @@ export class SheetsService {
       }
     }
 
-    // 2. Official Google Sheets API v4 Service Account
+    // 2. Official Google Sheets API v4 Service Account (valueInputOption=RAW prevents +591 formula #ERROR!)
     if (status.mode === 'service_account') {
       try {
         const sheetId = process.env.GOOGLE_SHEET_ID!;
@@ -259,7 +293,7 @@ export class SheetsService {
 
         if (accessToken) {
           const values = [this.rowToValuesArray(row)];
-          const appendUrl = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/Sheet1!A:J:append?valueInputOption=USER_ENTERED`;
+          const appendUrl = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/Sheet1!A:J:append?valueInputOption=RAW`;
 
           const res = await fetch(appendUrl, {
             method: 'POST',
@@ -302,18 +336,23 @@ export class SheetsService {
     error?: string;
   }> {
     const status = this.getStatus();
-    const rows = users.map((u) => this.userToRow(u));
+    const realUsers = users.filter((u) => !isSyntheticTestUser(u));
+    const rows = realUsers.map((u) => this.userToRow(u));
 
     // Webhook batch sync
     if (status.mode === 'webhook') {
       try {
         const webhookUrl = process.env.GOOGLE_SHEETS_WEBHOOK_URL!;
+        const webhookRows = rows.map((r) => ({
+          ...r,
+          phoneNumber: this.escapeForWebhookCell(r.phoneNumber),
+        }));
         const res = await fetch(webhookUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             action: 'batch_sync',
-            students: rows,
+            students: webhookRows,
             timestamp: new Date().toISOString(),
           }),
         });
@@ -358,8 +397,8 @@ export class SheetsService {
           ...rows.map((r) => this.rowToValuesArray(r)),
         ];
 
-        // Write or overwrite header and rows starting at A1
-        const updateUrl = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/Sheet1!A1:J${values.length}?valueInputOption=USER_ENTERED`;
+        // Write or overwrite header and rows starting at A1 using RAW so '+591...' stays plain text
+        const updateUrl = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/Sheet1!A1:J${values.length}?valueInputOption=RAW`;
         const res = await fetch(updateUrl, {
           method: 'PUT',
           headers: {

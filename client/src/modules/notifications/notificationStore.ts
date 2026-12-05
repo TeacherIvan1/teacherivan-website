@@ -42,6 +42,7 @@ interface NotificationState {
   markAllRead: () => void;
   dismissNotification: (id: string) => void;
   toggleRemindersEnabled: () => void;
+  syncBrowserPermission: (granted: boolean) => void;
   requestBrowserNotifications: () => Promise<boolean>;
   refreshNotifications: (params: {
     user: UserProfile | null;
@@ -74,6 +75,20 @@ function saveJson(key: string, value: unknown): void {
   } catch {}
 }
 
+function getInitialPrefs(): NotificationPrefs {
+  const loaded = loadJson<NotificationPrefs>(PREFS_KEY, {
+    remindersEnabled: true,
+    browserPushEnabled: false,
+  });
+  if (typeof window !== 'undefined' && 'Notification' in window && window.Notification) {
+    return {
+      ...loaded,
+      browserPushEnabled: window.Notification.permission === 'granted',
+    };
+  }
+  return loaded;
+}
+
 export const useNotificationStore = create<NotificationState>((set, get) => ({
   notifications: [],
   readIds: loadJson<string[]>(READ_KEY, []),
@@ -82,10 +97,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
   activeToast: null,
   isCenterOpen: false,
   isLoading: false,
-  prefs: loadJson<NotificationPrefs>(PREFS_KEY, {
-    remindersEnabled: true,
-    browserPushEnabled: false,
-  }),
+  prefs: getInitialPrefs(),
 
   setCenterOpen: (open) => set({ isCenterOpen: open }),
   toggleCenter: () => set((s) => ({ isCenterOpen: !s.isCenterOpen })),
@@ -107,13 +119,24 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
   },
 
   markAllRead: () => {
-    const ids = get().notifications.map((n) => n.id);
+    const currentNotifications = get().notifications;
+    const ids = currentNotifications.map((n) => n.id);
     const nextRead = Array.from(new Set([...get().readIds, ...ids])).slice(-200);
     saveJson(READ_KEY, nextRead);
     set((s) => ({
       readIds: nextRead,
       notifications: s.notifications.map((n) => ({ ...n, read: true })),
     }));
+    if (typeof fetch === 'function') {
+      for (const n of currentNotifications) {
+        if (!n.read && n.id.startsWith('push_')) {
+          fetch(getApiUrl(`/api/notifications/${encodeURIComponent(n.id)}/read`), {
+            method: 'POST',
+            credentials: 'include',
+          }).catch(() => {});
+        }
+      }
+    }
   },
 
   dismissNotification: (id) => {
@@ -128,6 +151,13 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
 
   toggleRemindersEnabled: () => {
     const nextPrefs = { ...get().prefs, remindersEnabled: !get().prefs.remindersEnabled };
+    saveJson(PREFS_KEY, nextPrefs);
+    set({ prefs: nextPrefs });
+  },
+
+  syncBrowserPermission: (granted) => {
+    if (get().prefs.browserPushEnabled === granted) return;
+    const nextPrefs = { ...get().prefs, browserPushEnabled: granted };
     saveJson(PREFS_KEY, nextPrefs);
     set({ prefs: nextPrefs });
   },
@@ -251,7 +281,12 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
           window.Notification.permission === 'granted'
         ) {
           try {
-            new window.Notification(unseenAdminPush.titleEn, { body: unseenAdminPush.bodyEn });
+            const isEsLocale =
+              typeof document !== 'undefined' && document.documentElement.lang === 'es';
+            new window.Notification(
+              isEsLocale ? unseenAdminPush.titleEs : unseenAdminPush.titleEn,
+              { body: isEsLocale ? unseenAdminPush.bodyEs : unseenAdminPush.bodyEn }
+            );
           } catch {}
         }
         return;

@@ -222,8 +222,8 @@ export const LegalModal: React.FC = () => {
               </h3>
               <p>
                 {isEs
-                  ? 'Las comunicaciones se protegen con cifrado TLS/HTTPS y cookies HttpOnly (ti_session). Los perfiles académicos y reservas se almacenan en archivos seguros del servidor y en el registro privado de Google Sheets de Teacher Ivan exclusivamente para seguimiento pedagógico. También podemos enviarte avisos dentro de la app sobre rachas de estudio, lecciones pendientes, recordatorios de reserva de fin de semana o comunicados enviados por Teacher Ivan.'
-                  : 'All traffic is encrypted over TLS/HTTPS with HttpOnly cookies (ti_session). Student profiles and bookings are persisted in protected server storage and Teacher Ivan’s private Google Sheets coaching roster solely for educational delivery. We may also display in-app announcements from Teacher Ivan and automated reminders for study streaks, pending lessons, and weekend 1-on-1 booking windows.'}
+                  ? 'Las comunicaciones se protegen con cifrado TLS/HTTPS y cookies HttpOnly (ti_session). Los perfiles académicos y reservas se almacenan en archivos seguros del servidor y en el registro privado de Google Sheets de Teacher Ivan exclusivamente para seguimiento pedagógico. También podemos enviarte avisos dentro de la app sobre rachas de estudio, lecciones pendientes, recordatorios de reserva de fin de semana o comunicados enviados por Teacher Ivan; en dispositivos móviles, la app solicita automáticamente el permiso nativo de notificaciones del navegador para entregarte estas alertas (puedes revocarlo en cualquier momento desde tu navegador).'
+                  : 'All traffic is encrypted over TLS/HTTPS with HttpOnly cookies (ti_session). Student profiles and bookings are persisted in protected server storage and Teacher Ivan’s private Google Sheets coaching roster solely for educational delivery. We may also display in-app announcements from Teacher Ivan and automated reminders for study streaks, pending lessons, and weekend 1-on-1 booking windows; on mobile devices, the app automatically requests native browser notification permission to deliver these reminders, which you can revoke at any time in your browser or device settings.'}
               </p>
             </div>
 
@@ -266,10 +266,23 @@ export const LegalModal: React.FC = () => {
               </p>
             </div>
 
+            <div className="p-4 rounded-2xl bg-[#1A3153]/5 dark:bg-[#091326]/60 border border-[#1A3153]/15 dark:border-[#A7C7E7]/25 space-y-2">
+              <h3 className="font-montserrat font-bold text-sm text-[#1A3153] dark:text-[#FAFAFA]">
+                {isEs
+                  ? '3. Notificaciones Web del Navegador (Solicitud Automática en Móviles)'
+                  : '3. Browser Web Push Notifications (Automatic Mobile Prompt)'}
+              </h3>
+              <p>
+                {isEs
+                  ? 'En dispositivos móviles (< 768px) cuyo navegador soporte la API nativa de notificaciones y aún no tengan una decisión guardada, teacherivan.com solicita automáticamente el permiso nativo del navegador para enviarte recordatorios de estudio, alertas de racha o lecciones pendientes, y avisos de clases o comunicados de Teacher Ivan. Guardamos tus preferencias de recordatorios y estado de lectura en almacenamiento local (ti_notif_prefs, ti_notif_read_ids, ti_notif_dismissed_ids) sin rastreadores publicitarios de terceros. Puedes silenciar o revocar estos permisos en cualquier momento desde la configuración de sitio de tu navegador (icono de candado o ajustes junto a la barra de dirección → Notificaciones) o desde el Centro de Notificaciones dentro de la plataforma.'
+                  : 'On mobile devices (< 768px) whose browser supports the native Notification API and still has a "default" permission state, teacherivan.com automatically triggers the browser’s native notification permission request so we can deliver learning reminders, streak and pending-lesson alerts, and class or platform announcements from Teacher Ivan. Your reminder preferences and notification read/dismiss state are stored in local browser storage (ti_notif_prefs, ti_notif_read_ids, ti_notif_dismissed_ids) without third-party ad trackers. You can mute, manage, or revoke browser notification permissions at any time in your device or browser site settings (tap the lock/settings icon in the address bar → Notifications) or inside the in-app Notification Center.'}
+              </p>
+            </div>
+
             <div className="p-4 rounded-2xl bg-[#1A3153]/5 dark:bg-[#091326]/60 border border-[#1A3153]/15 dark:border-[#A7C7E7]/25 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div>
                 <h3 className="font-montserrat font-bold text-sm text-[#1A3153] dark:text-[#FAFAFA]">
-                  {isEs ? '3. Modificar o Revocar tu Consentimiento' : '3. Change or Revoke Your Consent'}
+                  {isEs ? '4. Modificar o Revocar tu Consentimiento' : '4. Change or Revoke Your Consent'}
                 </h3>
                 <p className="text-xs">
                   {isEs

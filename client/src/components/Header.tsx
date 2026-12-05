@@ -29,7 +29,7 @@ import { useScrollLock } from '../hooks/useScrollLock';
 import { useCookieConsent } from '../context/CookieConsentContext';
 import { getGeneralWhatsAppUrl } from '../utils/whatsapp';
 import { ShieldCheck, SlidersHorizontal, MessageCircle } from 'lucide-react';
-import { NotificationCenter } from './NotificationCenter';
+import { NotificationBellButton, NotificationCenterHost } from './NotificationCenter';
 
 export const Header: React.FC = () => {
   const [serverOk, setServerOk] = useState<boolean | null>(null);
@@ -141,7 +141,7 @@ export const Header: React.FC = () => {
 
           {/* Right: Notification Center + Controls */}
           <div className="flex items-center gap-1 shrink-0">
-            {isAuthenticated && <NotificationCenter />}
+            {isAuthenticated && <NotificationBellButton variant="mobile" />}
 
             {/* 1. Theme Toggle */}
             <button
@@ -398,7 +398,7 @@ export const Header: React.FC = () => {
             {/* Auth Badge or Sign In */}
             {isAuthenticated && user ? (
               <div className="flex items-center gap-1.5 shrink-0">
-                <NotificationCenter />
+                <NotificationBellButton variant="desktop" />
                 <div
                   id="student-profile-badge"
                   className="flex items-center gap-1.5 text-xs px-2.5 py-1 bg-[#1A3153] border border-[#A7C7E7]/40 rounded-lg text-[#FAFAFA] font-montserrat font-bold whitespace-nowrap shrink-0 shadow-sm"
@@ -456,6 +456,8 @@ export const Header: React.FC = () => {
           </div>
         </div>
       </header>
+
+      {isAuthenticated && <NotificationCenterHost />}
 
       {/* ========================================================================= */}
       {/* MOBILE SLIDE-OVER NAVIGATION DRAWER (< 1024px)                            */}

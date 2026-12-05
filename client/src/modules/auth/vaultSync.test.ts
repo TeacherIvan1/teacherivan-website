@@ -139,3 +139,38 @@ test('vaultSync - mergeBookingsAdditive preserves bookings and deduplicates slot
   assert.equal(merged[0].studentEmail, 'carlos@techcorp.com');
   assert.equal(merged[0].date, '2026-11-04');
 });
+
+test('vaultSync - filters out Valeria Mendoza synthetic records and #ERROR! phones', () => {
+  const dirtyLocal: UserProfile[] = [
+    {
+      id: 'usr_valeria_test',
+      username: 'valeria_01575',
+      fullName: 'Valeria Mendoza',
+      email: 'valeria_01575_1440_light@example.com',
+      phoneNumber: '#ERROR!',
+      dateOfBirth: '1999-05-14',
+      country: 'Bolivia',
+      authProvider: 'email',
+      role: 'student',
+      plan: 'free',
+      createdAt: '2026-11-24T00:00:00.000Z',
+    },
+    {
+      id: 'usr_real_1',
+      fullName: 'Lucia Perez',
+      email: 'lucia@gmail.com',
+      phoneNumber: '#ERROR!',
+      dateOfBirth: '1997-02-10',
+      country: 'Bolivia',
+      authProvider: 'email',
+      role: 'student',
+      plan: 'pro',
+      createdAt: '2026-11-25T00:00:00.000Z',
+    },
+  ];
+
+  const merged = mergeUsersAdditive(dirtyLocal, []);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].email, 'lucia@gmail.com');
+  assert.equal(merged[0].phoneNumber, '');
+});
