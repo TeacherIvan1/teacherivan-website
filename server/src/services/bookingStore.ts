@@ -3,13 +3,21 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import crypto from 'crypto';
-import { userStore } from './userStore.js';
+import { userStore, type StudentLearningStage } from './userStore.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export type BookingStartTime = '14:00' | '15:00' | '16:00' | '17:00' | '18:00' | '19:00';
 export type BookingEndTime = '15:00' | '16:00' | '17:00' | '18:00' | '19:00' | '20:00';
+
+export interface BookingFocusLesson {
+  id: string;
+  title: string;
+  cefrBand?: string;
+  unitLabel?: string;
+  source?: 'path' | 'custom';
+}
 
 export const VALID_SLOTS: { start: BookingStartTime; end: BookingEndTime }[] = [
   { start: '14:00', end: '15:00' },
@@ -31,6 +39,8 @@ export interface Booking {
   startTime: BookingStartTime;
   endTime: BookingEndTime;
   learningGoal: string;
+  focusLessons?: BookingFocusLesson[];
+  studentStageSnapshot?: StudentLearningStage;
   createdAt: string;
 }
 
@@ -195,6 +205,8 @@ export class BookingStore {
     startTime: BookingStartTime;
     learningGoal?: string;
     maxWeeklyClasses?: number;
+    focusLessons?: BookingFocusLesson[];
+    studentStageSnapshot?: StudentLearningStage;
   }): Booking {
     // 1. Verify Day of Week (Monday to Friday only)
     const dayOfWeek = this.getDayOfWeek(data.date);
@@ -286,12 +298,42 @@ export class BookingStore {
       startTime: slot.start,
       endTime: slot.end,
       learningGoal: data.learningGoal ? data.learningGoal.trim() : 'General Fluency & Pronunciation',
+      ...(Array.isArray(data.focusLessons) && data.focusLessons.length > 0 ? { focusLessons: data.focusLessons } : {}),
+      ...(data.studentStageSnapshot ? { studentStageSnapshot: data.studentStageSnapshot } : {}),
       createdAt: new Date().toISOString(),
     };
 
     this.bookings.set(newBooking.id, newBooking);
     this.saveToDisk();
     return newBooking;
+  }
+
+  public updateBookingFocusLessons(
+    id: string,
+    focusLessons: BookingFocusLesson[],
+    studentStageSnapshot?: StudentLearningStage
+  ): Booking | null {
+    const booking = this.bookings.get(id);
+    if (!booking) return null;
+
+    const sanitizedLessons: BookingFocusLesson[] = (Array.isArray(focusLessons) ? focusLessons : [])
+      .filter((item) => item && typeof item.id === 'string' && item.id.trim() && typeof item.title === 'string' && item.title.trim())
+      .map((item) => ({
+        id: item.id.trim(),
+        title: item.title.trim(),
+        cefrBand: item.cefrBand,
+        unitLabel: item.unitLabel,
+        source: item.source === 'custom' ? 'custom' : 'path',
+      }));
+
+    const updated: Booking = {
+      ...booking,
+      focusLessons: sanitizedLessons,
+      ...(studentStageSnapshot ? { studentStageSnapshot } : {}),
+    };
+    this.bookings.set(id, updated);
+    this.saveToDisk();
+    return updated;
   }
 
   public deleteBooking(id: string, studentIdOrEmail?: string): boolean {

@@ -14,17 +14,32 @@ import {
   ShieldCheck,
   ExternalLink,
   X,
+  BookOpen,
+  Play,
+  Target,
+  Pin,
 } from 'lucide-react';
 import { useAuthStore } from '../modules/auth/authStore';
+import type { StudentLearningStage } from '../modules/auth/types';
+import { authFetch } from '../modules/auth/authHeaders';
 import { useTranslation } from '../modules/i18n/languageStore';
 import { getApiUrl } from '../config/api';
 import { TEACHER_PHONE } from '../config/contact';
 import {
   getStudentBookingsCache,
+  saveStudentBookingsCache,
   addStudentBookingToCache,
   removeStudentBookingFromCache,
   mergeBookingsAdditive,
+  type BookingFocusLesson,
 } from '../modules/auth/vaultSync';
+import {
+  buildPersonalizedPathSections,
+  findPathLessonById,
+  getDefaultSectionIdForBand,
+} from '../modules/curriculum/pathCurriculum';
+import { usePathStore, computeStudentStageSnapshot } from '../modules/curriculum/pathStore';
+import { useSprintStore } from '../modules/sprint/sprintStore';
 import { Badge, Button, Card } from '../design-system/astryx';
 
 export const VALID_HOURS = [
@@ -47,6 +62,8 @@ export interface Booking {
   startTime: string;
   endTime: string;
   learningGoal: string;
+  focusLessons?: BookingFocusLesson[];
+  studentStageSnapshot?: StudentLearningStage;
   createdAt: string;
 }
 
@@ -71,8 +88,16 @@ export function formatIsoDate(d: Date): string {
 }
 
 export const ClassSchedulerView: React.FC = () => {
-  const { user, isAuthenticated, openAuthModal } = useAuthStore();
+  const { user, isAuthenticated, openAuthModal, ensureSessionToken, syncWithServer } = useAuthStore();
   const { t, isEs } = useTranslation();
+  const { profile, completedStages } = useSprintStore();
+  const {
+    selectedSectionId,
+    selectedUnitId,
+    completedLessonIds,
+    customPathLessons,
+    openLessonSimulator,
+  } = usePathStore();
 
   const [weekOffset, setWeekOffset] = useState<number>(0); // 0 = current, 1 = next
   const [selectedMobileDayIndex, setSelectedMobileDayIndex] = useState<number>(0);
@@ -80,6 +105,7 @@ export const ClassSchedulerView: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [savingFocusBookingId, setSavingFocusBookingId] = useState<string | null>(null);
 
   const mondayDate = getMondayOfWeek(weekOffset);
   const mondayIso = formatIsoDate(mondayDate);
@@ -105,9 +131,7 @@ export const ClassSchedulerView: React.FC = () => {
     setIsLoading(true);
     setActionError(null);
     try {
-      const res = await fetch(getApiUrl(`/api/bookings?weekStart=${mondayIso}`), {
-        credentials: 'include',
-      });
+      const res = await authFetch(getApiUrl(`/api/bookings?weekStart=${mondayIso}`));
       const data = res.ok ? await res.json() : { bookings: [] };
       const serverBookings: Booking[] = data.bookings || [];
 
@@ -129,9 +153,8 @@ export const ClassSchedulerView: React.FC = () => {
 
       if (missingOnServer.length > 0) {
         console.log(`[ClassSchedulerView] Rehydrating ${missingOnServer.length} student bookings to server...`);
-        fetch(getApiUrl('/api/users/rehydrate-roster'), {
+        authFetch(getApiUrl('/api/users/rehydrate-roster'), {
           method: 'POST',
-          credentials: 'include',
           headers: {
             'Content-Type': 'application/json',
           },
@@ -187,7 +210,7 @@ export const ClassSchedulerView: React.FC = () => {
   const userPlan = user.plan || (user.role === 'admin' ? 'executive' : 'free');
   const maxWeeklyClasses =
     user.role === 'admin'
-      ? 5
+      ? 99
       : user.maxWeeklyClasses !== undefined
       ? user.maxWeeklyClasses
       : userPlan === 'executive'
@@ -243,26 +266,41 @@ export const ClassSchedulerView: React.FC = () => {
 
     try {
       setIsLoading(true);
-      const res = await fetch(getApiUrl('/api/bookings'), {
+      await ensureSessionToken();
+      const payload = JSON.stringify({
+        studentId: user.id,
+        studentName: user.fullName,
+        studentEmail: user.email,
+        studentCountry: user.country || 'Bolivia',
+        date: dateStr,
+        startTime,
+        learningGoal: user.learningGoals?.primaryGoal || 'Tech & Job Interviews',
+        studentStageSnapshot: user.learningStage,
+      });
+      let res = await authFetch(getApiUrl('/api/bookings'), {
         method: 'POST',
-        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          studentId: user.id,
-          studentName: user.fullName,
-          studentEmail: user.email,
-          studentCountry: user.country || 'Bolivia',
-          date: dateStr,
-          startTime,
-          learningGoal: user.learningGoals?.primaryGoal || 'Tech & Job Interviews',
-        }),
+        body: payload,
       });
+
+      if (res.status === 401) {
+        await syncWithServer();
+        res = await authFetch(getApiUrl('/api/bookings'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: payload,
+        });
+      }
 
       const data = await res.json();
       if (!res.ok || data.error) {
-        throw new Error(data.error || 'Failed to book slot.');
+        throw new Error(
+          (isEs ? data.errorEs : data.errorEn) || data.error || 'Failed to book slot.'
+        );
       }
 
       if (data.booking) {
@@ -292,21 +330,35 @@ export const ClassSchedulerView: React.FC = () => {
 
     try {
       setIsLoading(true);
-      const res = await fetch(getApiUrl(`/api/bookings/${bookingId}`), {
+      await ensureSessionToken();
+      const payload = JSON.stringify({
+        studentId: user.id,
+        studentEmail: user.email,
+      });
+      let res = await authFetch(getApiUrl(`/api/bookings/${bookingId}`), {
         method: 'DELETE',
-        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          studentId: user.id,
-          studentEmail: user.email,
-        }),
+        body: payload,
       });
+
+      if (res.status === 401) {
+        await syncWithServer();
+        res = await authFetch(getApiUrl(`/api/bookings/${bookingId}`), {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: payload,
+        });
+      }
 
       const data = await res.json();
       if (!res.ok || data.error) {
-        throw new Error(data.error || 'Failed to cancel booking.');
+        throw new Error(
+          (isEs ? data.errorEs : data.errorEn) || data.error || 'Failed to cancel booking.'
+        );
       }
 
       removeStudentBookingFromCache(bookingId);
@@ -332,6 +384,109 @@ export const ClassSchedulerView: React.FC = () => {
 
   const selectedMobileDay = weekDays[selectedMobileDayIndex] || weekDays[0];
   const nextStudentBooking = myBookings[0] || null;
+
+  const targetLevel = user.learningGoals?.targetLevel || profile.cefrLevel || 'B1';
+  const primaryGoal = user.learningGoals?.primaryGoal || 'Daily Conversational Fluency';
+  const focusSkill = user.learningGoals?.focusSkill || 'Speaking Fluency & Pronunciation';
+  const personalObjective =
+    user.learningGoals?.personalObjective || 'Speak English confidently in live conversations';
+
+  const pathSections = buildPersonalizedPathSections({
+    targetLevel,
+    primaryGoal,
+    focusSkill,
+    personalObjective,
+    customLessons: customPathLessons,
+  });
+
+  const liveStage = computeStudentStageSnapshot({
+    sections: pathSections,
+    selectedSectionId,
+    selectedUnitId,
+    targetLevel,
+    completedLessonIds,
+    completedSprintStages: completedStages,
+    focusSkill,
+    weakCompetency: profile.weakCompetency,
+    isEs,
+  });
+
+  const activeSecObj =
+    pathSections.find((s) => s.id === (selectedSectionId || getDefaultSectionIdForBand(pathSections, targetLevel))) ||
+    pathSections[0];
+  const activeUnitObj =
+    activeSecObj.units.find((u) => u.id === selectedUnitId) || activeSecObj.units[0];
+  const selectableLessons = [
+    ...activeUnitObj.nodes,
+    ...customPathLessons.filter((c) => !activeUnitObj.nodes.some((n) => n.id === c.id)),
+  ];
+
+  const handleToggleFocusLesson = async (
+    booking: Booking,
+    lessonOption: { id: string; title: string; cefrBand?: string; unitLabel?: string; source?: 'path' | 'custom' }
+  ) => {
+    const current = booking.focusLessons || [];
+    const exists = current.some((item) => item.id === lessonOption.id);
+    const updatedFocus = exists
+      ? current.filter((item) => item.id !== lessonOption.id)
+      : [...current, lessonOption].slice(0, 5);
+
+    setSavingFocusBookingId(booking.id);
+    setActionError(null);
+
+    // Update UI & cache optimistically
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === booking.id
+          ? { ...b, focusLessons: updatedFocus, studentStageSnapshot: liveStage }
+          : b
+      )
+    );
+    saveStudentBookingsCache(
+      getStudentBookingsCache().map((b) =>
+        b.id === booking.id
+          ? { ...b, focusLessons: updatedFocus, studentStageSnapshot: liveStage }
+          : b
+      )
+    );
+
+    try {
+      await ensureSessionToken();
+      const res = await authFetch(getApiUrl(`/api/bookings/${booking.id}/focus-lessons`), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          focusLessons: updatedFocus,
+          studentStageSnapshot: liveStage,
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.booking) {
+          addStudentBookingToCache(json.booking);
+        }
+      }
+    } catch {
+      // Cache already holds latest selection
+    } finally {
+      setSavingFocusBookingId(null);
+    }
+  };
+
+  const handleLaunchPinnedClassLesson = (booking: Booking, lessonId?: string) => {
+    const targetId = lessonId || booking.focusLessons?.[0]?.id || liveStage.currentLessonId;
+    const found =
+      (targetId ? findPathLessonById(pathSections, targetId) : null) ||
+      customPathLessons.find((c) => c.id === targetId) ||
+      activeUnitObj.nodes[0];
+    if (found) {
+      openLessonSimulator(found, {
+        bookingId: booking.id,
+        studentName: booking.studentName,
+        isLiveClassMode: true,
+      });
+    }
+  };
 
   return (
     <div
@@ -556,6 +711,13 @@ export const ClassSchedulerView: React.FC = () => {
                 </span>
               </span>
               <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleLaunchPinnedClassLesson(nextStudentBooking)}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#1A3153] text-[#E09B30] font-montserrat font-extrabold text-[10px] uppercase cursor-pointer"
+                >
+                  {isEs ? 'Abrir Lección' : 'Open Lesson'}
+                </button>
                 <a
                   href={getWhatsAppConfirmationUrl(nextStudentBooking)}
                   target="_blank"
@@ -767,6 +929,54 @@ export const ClassSchedulerView: React.FC = () => {
         </div>
       )}
 
+      {/* Student Current Stage & Weekly Class Prep Summary Card */}
+      <div
+        id="class-prep-stage-card"
+        className="p-4 sm:p-5 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+      >
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2.5 py-0.5 rounded-full bg-[#1A3153] text-[#E09B30] text-[10px] font-montserrat font-black uppercase tracking-[0.15em] inline-flex items-center gap-1">
+              <Target size={12} aria-hidden="true" />
+              <span>{isEs ? 'Tu Etapa Actual en Mi Ruta' : 'Your Live Path Stage'}</span>
+            </span>
+            <span className="text-xs font-mono font-bold text-[#9A6515] dark:text-[#E09B30] tabular-nums">
+              S{liveStage.sectionNumber} · U{liveStage.unitNumber} · L{liveStage.lessonNumber}
+            </span>
+            <span className="text-xs font-inter text-[var(--text-secondary)] tabular-nums">
+              {liveStage.completedLessonsCount}/{liveStage.totalLessonsCount}{' '}
+              {isEs ? 'lecciones completadas' : 'lessons completed'} •{' '}
+              <strong>{liveStage.weeklyCompletionPct}%</strong>{' '}
+              {isEs ? 'progreso semanal' : 'weekly progress'}
+            </span>
+          </div>
+          <p className="font-montserrat font-bold text-sm text-[var(--text-primary)]">
+            {liveStage.sectionTitle} — {liveStage.unitTitle}
+          </p>
+          <p className="font-inter text-xs text-[var(--text-secondary)]">
+            <strong className="text-[var(--text-primary)]">
+              {isEs ? 'Enfoque actual:' : 'Current focus:'}
+            </strong>{' '}
+            {liveStage.currentFocus || focusSkill}
+            {liveStage.weakSpot ? ` • ${isEs ? 'Refuerzo' : 'Practice area'}: ${liveStage.weakSpot}` : ''}
+          </p>
+        </div>
+
+        {nextStudentBooking && (
+          <button
+            id="launch-next-class-prep-btn"
+            type="button"
+            onClick={() => handleLaunchPinnedClassLesson(nextStudentBooking)}
+            className="px-4 py-2.5 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-extrabold text-xs uppercase tracking-wider inline-flex items-center gap-2 shadow-sm cursor-pointer shrink-0"
+          >
+            <Play size={13} fill="currentColor" aria-hidden="true" />
+            <span>
+              {isEs ? 'Abrir Lección Seleccionada para Clase' : 'Launch Selected Lesson for Class'}
+            </span>
+          </button>
+        )}
+      </div>
+
       {/* Active Student Booking Highlight Cards */}
       {myBookings.length > 0 ? (
         <div className="space-y-3">
@@ -774,48 +984,113 @@ export const ClassSchedulerView: React.FC = () => {
             <div
               key={booking.id}
               id={`student-active-booking-${booking.id}`}
-              className="p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-[#E09B30]/20 via-[#1A3153] to-[#12223a] border-2 border-[#E09B30] shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
+              className="p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-[#E09B30]/20 via-[#1A3153] to-[#12223a] border-2 border-[#E09B30] shadow-xl space-y-4"
             >
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#E09B30] text-[#1A3153] font-montserrat font-bold text-xs uppercase tracking-wider">
-                    {t.scheduling.yourClass}
-                  </span>
-                  <span className="text-xs text-[#FAFAFA] font-bold">
-                    {booking.date} ({booking.dayOfWeek})
-                  </span>
+              <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#E09B30] text-[#1A3153] font-montserrat font-bold text-xs uppercase tracking-wider">
+                      {t.scheduling.yourClass}
+                    </span>
+                    <span className="text-xs text-[#FAFAFA] font-bold">
+                      {booking.date} ({booking.dayOfWeek})
+                    </span>
+                  </div>
+                  <p className="font-montserrat font-extrabold text-base sm:text-lg text-[#FAFAFA] flex items-center gap-2">
+                    <Clock size={18} className="text-[#E09B30]" />
+                    <span>{booking.startTime} – {booking.endTime} (Bolivia Time)</span>
+                  </p>
+                  <p className="text-xs text-[#A7C7E7]">
+                    Goal: <span className="text-[#FAFAFA] font-semibold">{booking.learningGoal}</span>
+                  </p>
                 </div>
-                <p className="font-montserrat font-extrabold text-base sm:text-lg text-[#FAFAFA] flex items-center gap-2">
-                  <Clock size={18} className="text-[#E09B30]" />
-                  <span>{booking.startTime} – {booking.endTime} (Bolivia Time)</span>
-                </p>
-                <p className="text-xs text-[#A7C7E7]">
-                  Goal: <span className="text-[#FAFAFA] font-semibold">{booking.learningGoal}</span>
-                </p>
+
+                <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
+                  <button
+                    id={`launch-class-lesson-btn-${booking.id}`}
+                    type="button"
+                    onClick={() => handleLaunchPinnedClassLesson(booking)}
+                    className="px-4 py-2.5 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-extrabold text-xs uppercase tracking-wider inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+                  >
+                    <Play size={13} fill="currentColor" aria-hidden="true" />
+                    <span>
+                      {isEs ? 'Practicar Lección en Clase' : 'Launch Lesson for Class'}
+                    </span>
+                  </button>
+
+                  <a
+                    id={`confirm-booking-whatsapp-btn-${booking.id}`}
+                    href={getWhatsAppConfirmationUrl(booking)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-5 py-2.5 rounded-full bg-[#10b981] hover:bg-[#059669] text-white font-montserrat font-bold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 cursor-pointer"
+                  >
+                    <MessageCircle size={15} />
+                    <span>{t.scheduling.confirmWhatsApp}</span>
+                    <ExternalLink size={12} />
+                  </a>
+
+                  <button
+                    id={`reschedule-booking-btn-${booking.id}`}
+                    type="button"
+                    onClick={() => handleCancelBooking(booking.id)}
+                    disabled={isLoading}
+                    className="px-4 py-2.5 rounded-full bg-[#FAFAFA]/10 hover:bg-red-500/20 text-red-300 border border-red-400/30 font-montserrat font-bold text-xs uppercase tracking-wider transition-all cursor-pointer"
+                  >
+                    {t.scheduling.reschedule}
+                  </button>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
-                <a
-                  id={`confirm-booking-whatsapp-btn-${booking.id}`}
-                  href={getWhatsAppConfirmationUrl(booking)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 md:flex-none px-5 py-2.5 rounded-full bg-[#10b981] hover:bg-[#059669] text-white font-montserrat font-bold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 cursor-pointer"
-                >
-                  <MessageCircle size={15} />
-                  <span>{t.scheduling.confirmWhatsApp}</span>
-                  <ExternalLink size={12} />
-                </a>
+              {/* Focus in Weekly Class Picker */}
+              <div className="pt-3 border-t border-[#A7C7E7]/20 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-montserrat font-bold text-[#E09B30] uppercase tracking-wider inline-flex items-center gap-1.5">
+                    <Pin size={12} aria-hidden="true" />
+                    <span>
+                      {isEs
+                        ? 'Enfoque para esta Clase 1-a-1 (Elige 1 o más lecciones):'
+                        : 'Focus in Weekly Class (Select 1 or more lessons):'}
+                    </span>
+                  </span>
+                  {savingFocusBookingId === booking.id && (
+                    <span className="text-[11px] text-[#A7C7E7]">
+                      {isEs ? 'Guardando...' : 'Saving...'}
+                    </span>
+                  )}
+                </div>
 
-                <button
-                  id={`reschedule-booking-btn-${booking.id}`}
-                  type="button"
-                  onClick={() => handleCancelBooking(booking.id)}
-                  disabled={isLoading}
-                  className="px-4 py-2.5 rounded-full bg-[#FAFAFA]/10 hover:bg-red-500/20 text-red-300 border border-red-400/30 font-montserrat font-bold text-xs uppercase tracking-wider transition-all cursor-pointer"
-                >
-                  {t.scheduling.reschedule}
-                </button>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectableLessons.slice(0, 8).map((lessonOpt) => {
+                    const isPinned = Boolean(
+                      booking.focusLessons?.some((f) => f.id === lessonOpt.id)
+                    );
+                    const label = isEs ? lessonOpt.titleEs : lessonOpt.titleEn;
+                    return (
+                      <button
+                        key={lessonOpt.id}
+                        type="button"
+                        onClick={() =>
+                          handleToggleFocusLesson(booking, {
+                            id: lessonOpt.id,
+                            title: label,
+                            cefrBand: lessonOpt.cefrBand,
+                            unitLabel: `S${lessonOpt.sectionNumber}·U${lessonOpt.unitNumber}`,
+                            source: lessonOpt.source || 'path',
+                          })
+                        }
+                        className={`px-3 py-1 rounded-full text-[11px] font-inter border inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                          isPinned
+                            ? 'bg-[#E09B30] text-[#091326] border-[#E09B30] font-bold shadow-xs'
+                            : 'bg-[#091326]/60 text-[#A7C7E7] border-[#A7C7E7]/30 hover:border-[#E09B30]'
+                        }`}
+                      >
+                        <BookOpen size={11} aria-hidden="true" />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           ))}

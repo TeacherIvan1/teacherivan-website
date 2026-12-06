@@ -16,6 +16,7 @@ import { WeeklyReportModal } from './components/WeeklyReportModal';
 import { WeeklySprintDashboard } from './components/WeeklySprintDashboard';
 import { CustomLessonGeneratorView } from './components/CustomLessonGeneratorView';
 import { ClassSchedulerView } from './components/ClassSchedulerView';
+import { LessonSimulatorModal } from './components/LessonSimulatorModal';
 import { RegisteredStudentsTable } from './components/RegisteredStudentsTable';
 import { AdminBookingsTable } from './components/AdminBookingsTable';
 import { AdminPushNotificationPanel } from './components/AdminPushNotificationPanel';
@@ -324,6 +325,9 @@ export const App: React.FC = () => {
 
         {/* End-of-Week Teacher Pedagogical Report Modal */}
         <WeeklyReportModal />
+
+        {/* Duolingo-Style Interactive Lesson Simulator Modal */}
+        <LessonSimulatorModal />
 
         {/* 4-Column Architectural Footer: Desktop Authenticated Portal ONLY (Hidden on Mobile < 768px to guarantee 0-scroll 100dvh app shell) */}
         {isAuthenticated && (

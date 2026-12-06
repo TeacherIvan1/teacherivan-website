@@ -17,12 +17,16 @@ import {
   PenLine,
   Lightbulb,
   Trash2,
+  Play,
+  PlusCircle,
 } from 'lucide-react';
 import { getApiUrl } from '../config/api';
 import { useAuthStore } from '../modules/auth/authStore';
 import { useNavigationStore } from '../modules/navigation/navigationStore';
 import { useTeachingStore } from '../modules/teaching/teachingStore';
 import { useTranslation } from '../modules/i18n/languageStore';
+import { usePathStore } from '../modules/curriculum/pathStore';
+import { convertCustomLessonToPathNode } from '../modules/curriculum/customLessonToPathNode';
 import {
   CEFR_LEVELS,
   PRIMARY_GOALS,
@@ -207,6 +211,7 @@ export const CustomLessonGeneratorView: React.FC = () => {
   const { user } = useAuthStore();
   const { lessonGeneratorPrefill, clearLessonGeneratorPrefill, setActiveView } = useNavigationStore();
   const selectScenario = useTeachingStore((s) => s.selectScenario);
+  const { customPathLessons, addCustomLessonToPath, openLessonSimulator } = usePathStore();
 
   const storageKey = user ? `ti_custom_lessons_${user.id}` : 'ti_custom_lessons_guest';
 
@@ -705,6 +710,51 @@ export const CustomLessonGeneratorView: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 print:hidden shrink-0">
+                {(() => {
+                  const isInPath = customPathLessons.some(
+                    (c) => c.id === `custom_${currentLesson.id}` || c.id === currentLesson.id
+                  );
+                  return (
+                    <>
+                      <button
+                        id="launch-custom-lesson-simulator-btn"
+                        type="button"
+                        onClick={() => openLessonSimulator(convertCustomLessonToPathNode(currentLesson))}
+                        className="px-4 py-2 rounded-xl bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
+                      >
+                        <Play size={14} fill="currentColor" aria-hidden="true" />
+                        <span>{isEs ? 'Practicar en Simulador' : 'Practice in Simulator'}</span>
+                      </button>
+
+                      <button
+                        id="add-custom-lesson-to-path-btn"
+                        type="button"
+                        onClick={() => addCustomLessonToPath(currentLesson)}
+                        className={`px-3.5 py-2 rounded-xl border font-montserrat font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer ${
+                          isInPath
+                            ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-[var(--bg-sunken)] border-[var(--border-hairline)] hover:border-[#E09B30] text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {isInPath ? (
+                          <CheckCircle2 size={14} aria-hidden="true" />
+                        ) : (
+                          <PlusCircle size={14} className="text-[#9A6515] dark:text-[#E09B30]" aria-hidden="true" />
+                        )}
+                        <span>
+                          {isInPath
+                            ? isEs
+                              ? 'En Mi Ruta ✓'
+                              : 'Added to Path ✓'
+                            : isEs
+                            ? 'Añadir a Mi Ruta'
+                            : 'Add to Path'}
+                        </span>
+                      </button>
+                    </>
+                  );
+                })()}
+
                 <button
                   id="print-worksheet-btn"
                   type="button"

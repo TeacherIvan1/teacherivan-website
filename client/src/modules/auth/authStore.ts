@@ -1,9 +1,14 @@
 import { create } from 'zustand';
-import { AuthState, UserProfile, LearningGoals, StudentPlan } from './types';
+import { AuthState, UserProfile, LearningGoals, StudentPlan, StudentLearningStage } from './types';
 import { getApiUrl } from '../../config/api';
 import { useDevModeStore } from '../dev/devModeStore';
 import { getStudentBookingsCache, saveStudentBookingsCache } from './vaultSync';
 import { trackEvent } from '../../utils/analytics';
+import {
+  authFetch,
+  getEphemeralSessionToken,
+  setEphemeralSessionToken,
+} from './authHeaders';
 
 const USER_STORAGE_KEY = 'teacherivan_auth_user';
 
@@ -107,9 +112,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
       set({ isLoading: true, error: null });
       try {
         purgeLegacyAuthTokens();
-        const res = await fetch(getApiUrl('/api/auth/register'), {
+        const res = await authFetch(getApiUrl('/api/auth/register'), {
           method: 'POST',
-          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(data),
         });
@@ -119,13 +123,16 @@ export const useAuthStore = create<AuthState>((set, get) => {
           throw new Error(json.error || 'Failed to complete registration');
         }
 
-        const { user } = json;
+        const { user, sessionToken } = json;
+        if (typeof sessionToken === 'string' && sessionToken.trim()) {
+          setEphemeralSessionToken(sessionToken);
+        }
         safeSetItem(USER_STORAGE_KEY, JSON.stringify(user));
         trackEvent('sign_up', { method: 'email' });
 
         set({
           user,
-          token: null,
+          token: sessionToken || null,
           isAuthenticated: true,
           isAuthModalOpen: false,
           isLoading: false,
@@ -142,9 +149,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
       set({ isLoading: true, error: null });
       try {
         purgeLegacyAuthTokens();
-        const res = await fetch(getApiUrl('/api/auth/google'), {
+        const res = await authFetch(getApiUrl('/api/auth/google'), {
           method: 'POST',
-          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(data),
         });
@@ -154,9 +160,14 @@ export const useAuthStore = create<AuthState>((set, get) => {
           throw new Error(json.error || 'Google authentication failed');
         }
 
+        if (typeof json.sessionToken === 'string' && json.sessionToken.trim()) {
+          setEphemeralSessionToken(json.sessionToken);
+        }
+
         if (json.needsProfileCompletion) {
           set({
             isLoading: false,
+            token: json.sessionToken || getEphemeralSessionToken(),
             authModalMode: 'complete_google_profile',
             pendingGoogleProfile: {
               email: json.user?.email || data.email || '',
@@ -167,13 +178,13 @@ export const useAuthStore = create<AuthState>((set, get) => {
           return { needsProfileCompletion: true, user: json.user };
         }
 
-        const { user } = json;
+        const { user, sessionToken } = json;
         safeSetItem(USER_STORAGE_KEY, JSON.stringify(user));
         trackEvent('sign_up', { method: 'google' });
 
         set({
           user,
-          token: null,
+          token: sessionToken || getEphemeralSessionToken(),
           isAuthenticated: true,
           isAuthModalOpen: false,
           isLoading: false,
@@ -203,9 +214,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
           password: data.password,
           phoneNumber: data.phoneNumber,
         };
-        const res = await fetch(getApiUrl('/api/auth/login'), {
+        const res = await authFetch(getApiUrl('/api/auth/login'), {
           method: 'POST',
-          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
@@ -215,12 +225,15 @@ export const useAuthStore = create<AuthState>((set, get) => {
           throw new Error(json.error || 'Login failed. Please check credentials.');
         }
 
-        const { user } = json;
+        const { user, sessionToken } = json;
+        if (typeof sessionToken === 'string' && sessionToken.trim()) {
+          setEphemeralSessionToken(sessionToken);
+        }
         safeSetItem(USER_STORAGE_KEY, JSON.stringify(user));
 
         set({
           user,
-          token: null,
+          token: sessionToken || getEphemeralSessionToken(),
           isAuthenticated: true,
           isAuthModalOpen: false,
           isLoading: false,
@@ -322,9 +335,9 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
       set({ isLoading: true, error: null });
       try {
-        const res = await fetch(getApiUrl('/api/auth/profile'), {
+        await get().ensureSessionToken();
+        const res = await authFetch(getApiUrl('/api/auth/profile'), {
           method: 'PUT',
-          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             id: user.id,
@@ -361,6 +374,43 @@ export const useAuthStore = create<AuthState>((set, get) => {
       }
     },
 
+    syncLearningStage: async (stage: StudentLearningStage) => {
+      const { user } = get();
+      if (!user) return;
+      const updatedUser: UserProfile = {
+        ...user,
+        learningStage: stage,
+      };
+      safeSetItem(USER_STORAGE_KEY, JSON.stringify(updatedUser));
+      set({ user: updatedUser });
+
+      if (typeof fetch !== 'function') return;
+      try {
+        await get().ensureSessionToken();
+        const res = await authFetch(getApiUrl('/api/auth/stage'), {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ learningStage: stage }),
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (json.user) {
+            safeSetItem(USER_STORAGE_KEY, JSON.stringify(json.user));
+            set({ user: json.user });
+          }
+        }
+      } catch {
+        // Non-blocking sync failure
+      }
+    },
+
+    ensureSessionToken: async () => {
+      const existing = getEphemeralSessionToken();
+      if (existing) return existing;
+      await get().syncWithServer();
+      return getEphemeralSessionToken();
+    },
+
     syncWithServer: async () => {
       purgeLegacyAuthTokens();
       const { user } = get();
@@ -371,40 +421,46 @@ export const useAuthStore = create<AuthState>((set, get) => {
           ? getApiUrl(`/api/auth/me?userId=${encodeURIComponent(user.id || user.email)}`)
           : getApiUrl('/api/auth/me');
 
-        const resMe = await fetch(meUrl, {
+        const resMe = await authFetch(meUrl, {
           method: 'GET',
-          credentials: 'include',
         });
         if (resMe.ok) {
           const jsonMe = await resMe.json();
           if (jsonMe.user) serverUser = jsonMe.user;
+          if (typeof jsonMe.sessionToken === 'string' && jsonMe.sessionToken.trim()) {
+            setEphemeralSessionToken(jsonMe.sessionToken);
+          }
         }
 
         const cachedBookings = getStudentBookingsCache();
         if (!serverUser && user && user.email) {
-          const resSync = await fetch(getApiUrl('/api/auth/sync'), {
+          const resSync = await authFetch(getApiUrl('/api/auth/sync'), {
             method: 'POST',
-            credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ user, bookings: cachedBookings }),
           });
           if (resSync.ok) {
             const jsonSync = await resSync.json();
             if (jsonSync.user) serverUser = jsonSync.user;
+            if (typeof jsonSync.sessionToken === 'string' && jsonSync.sessionToken.trim()) {
+              setEphemeralSessionToken(jsonSync.sessionToken);
+            }
             if (Array.isArray(jsonSync.bookings) && jsonSync.bookings.length > 0) {
               saveStudentBookingsCache(jsonSync.bookings);
             }
           }
         } else if (serverUser && cachedBookings.length > 0) {
-          fetch(getApiUrl('/api/auth/sync'), {
+          authFetch(getApiUrl('/api/auth/sync'), {
             method: 'POST',
-            credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ user: serverUser, bookings: cachedBookings }),
           })
             .then(async (r) => {
               if (r.ok) {
                 const j = await r.json();
+                if (typeof j.sessionToken === 'string' && j.sessionToken.trim()) {
+                  setEphemeralSessionToken(j.sessionToken);
+                }
                 if (Array.isArray(j.bookings)) saveStudentBookingsCache(j.bookings);
               }
             })
@@ -420,7 +476,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
           safeSetItem(USER_STORAGE_KEY, JSON.stringify(serverUser));
           set({
             user: serverUser,
-            token: null,
+            token: getEphemeralSessionToken(),
             isAuthenticated: true,
           });
 
@@ -451,9 +507,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
       set({ pendingPlanModal: null, user: updatedUser });
 
       try {
-        await fetch(getApiUrl('/api/auth/ack-plan-notification'), {
+        await authFetch(getApiUrl('/api/auth/ack-plan-notification'), {
           method: 'POST',
-          credentials: 'include',
           headers: {
             'Content-Type': 'application/json',
           },
@@ -490,9 +545,9 @@ export const useAuthStore = create<AuthState>((set, get) => {
     },
 
     updateUserPlan: async (userId: string, plan: StudentPlan) => {
-      const res = await fetch(getApiUrl(`/api/users/${userId}/plan`), {
+      await get().ensureSessionToken();
+      const res = await authFetch(getApiUrl(`/api/users/${userId}/plan`), {
         method: 'PUT',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ plan }),
       });
@@ -567,6 +622,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
     signOut: () => {
       safeRemoveItem(USER_STORAGE_KEY);
       purgeLegacyAuthTokens();
+      setEphemeralSessionToken(null);
       useDevModeStore.getState().setDeveloperMode(false);
       set({
         user: null,
@@ -579,9 +635,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
       try {
         if (typeof fetch === 'function') {
-          fetch(getApiUrl('/api/auth/logout'), {
+          authFetch(getApiUrl('/api/auth/logout'), {
             method: 'POST',
-            credentials: 'include',
           }).catch(() => {});
         }
       } catch {}

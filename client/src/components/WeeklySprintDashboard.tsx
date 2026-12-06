@@ -40,7 +40,10 @@ import { RemotionLoopVideo } from './RemotionLoopVideo';
 import { getStudentBookingsCache } from '../modules/auth/vaultSync';
 import { MandatoryGoalsModal } from './MandatoryGoalsModal';
 import { AutonomousLearningMap } from './AutonomousLearningMap';
+import { DuolingoPathView } from './DuolingoPathView';
 import { RiggedCharacter } from './RiggedCharacter';
+import { usePathStore, computeStudentStageSnapshot } from '../modules/curriculum/pathStore';
+import { buildPersonalizedPathSections } from '../modules/curriculum/pathCurriculum';
 
 export interface WeeklySprintDashboardProps {
   compact?: boolean;
@@ -73,6 +76,7 @@ export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
   const [isEditGoalsOpen, setIsEditGoalsOpen] = useState(false);
   const [isMobileActivityOpen, setIsMobileActivityOpen] = useState(false);
   const [isMobileMapOpen, setIsMobileMapOpen] = useState(false);
+  const [mobilePathMode, setMobilePathMode] = useState<'duolingo' | 'sprint'>('duolingo');
   const [localWriting, setLocalWriting] = useState(day4Writing || '');
   const [writingStatus, setWritingStatus] = useState<string | null>(null);
 
@@ -267,6 +271,42 @@ export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
     return getWhatsAppUrl(text);
   };
 
+  const { completedLessonIds, customPathLessons, selectedSectionId, selectedUnitId, totalPathXp } =
+    usePathStore();
+
+  const liveStageSnapshot = React.useMemo(() => {
+    const sections = buildPersonalizedPathSections({
+      targetLevel,
+      primaryGoal: primaryGoalRaw,
+      focusSkill: user?.learningGoals?.focusSkill,
+      personalObjective,
+      customLessons: customPathLessons,
+    });
+    return computeStudentStageSnapshot({
+      sections,
+      selectedSectionId,
+      selectedUnitId,
+      targetLevel,
+      completedLessonIds,
+      completedSprintStages: completedStages,
+      focusSkill: user?.learningGoals?.focusSkill,
+      weakCompetency: profile.weakCompetency,
+      isEs,
+    });
+  }, [
+    targetLevel,
+    primaryGoalRaw,
+    user?.learningGoals?.focusSkill,
+    personalObjective,
+    customPathLessons,
+    selectedSectionId,
+    selectedUnitId,
+    completedLessonIds,
+    completedStages,
+    profile.weakCompetency,
+    isEs,
+  ]);
+
   const progressPercentage = Math.round((completedStages.length / 5) * 100);
 
   const mobilePlanShortLabel =
@@ -338,7 +378,7 @@ export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
       {/* ========================================================================= */}
       <div
         id="mobile-path-view"
-        className="md:hidden flex-1 min-h-0 h-full flex flex-col justify-between gap-2.5 px-3.5 py-2.5 overflow-hidden"
+        className="md:hidden flex-1 min-h-0 h-full flex flex-col gap-2 px-3.5 py-2.5 overflow-hidden"
       >
         {/* 1. Compact 72px Student Summary Strip */}
         <div className="shrink-0 h-[72px] p-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] flex items-center justify-between gap-3 shadow-sm">
@@ -356,7 +396,7 @@ export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
                 {studentName}
               </h1>
               <p className="font-inter text-xs text-[#4A5568] dark:text-[#A7C7E7] truncate mt-0.5">
-                {targetLevel} • {mobilePlanShortLabel}
+                {targetLevel} • S{liveStageSnapshot.sectionNumber}·U{liveStageSnapshot.unitNumber}·L{liveStageSnapshot.lessonNumber} • {mobilePlanShortLabel}
               </p>
             </div>
           </div>
@@ -383,7 +423,39 @@ export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
           </div>
         </div>
 
-        {/* 2. Compact Weekly Progress Strip (~48px) */}
+        {/* 2. Mobile Sub-Mode Switcher (Interactive Path vs Daily D1–D5 Habit) */}
+        <div className="shrink-0 grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)]">
+          <button
+            type="button"
+            onClick={() => setMobilePathMode('duolingo')}
+            className={`min-h-[38px] rounded-xl font-montserrat font-bold text-[11px] uppercase tracking-wider cursor-pointer transition-all ${
+              mobilePathMode === 'duolingo'
+                ? 'bg-[#E09B30] text-[#091326] shadow-xs'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            {isEs ? 'Ruta Interactiva' : 'Interactive Path'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobilePathMode('sprint')}
+            className={`min-h-[38px] rounded-xl font-montserrat font-bold text-[11px] uppercase tracking-wider cursor-pointer transition-all ${
+              mobilePathMode === 'sprint'
+                ? 'bg-[#E09B30] text-[#091326] shadow-xs'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            {isEs ? 'Hábito D1–D5' : 'D1–D5 Habit'}
+          </button>
+        </div>
+
+        {mobilePathMode === 'duolingo' ? (
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pb-2">
+            <DuolingoPathView compactMobileOnly />
+          </div>
+        ) : (
+          <div className="flex-1 min-h-0 flex flex-col justify-between gap-2.5">
+        {/* Compact Weekly Progress Strip (~48px) */}
         <div className="shrink-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] space-y-1.5">
           <div className="flex items-center justify-between text-xs font-montserrat font-bold">
             <span className="text-[var(--text-primary)]">
@@ -395,7 +467,7 @@ export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
             <span className="text-[#4A5568] dark:text-[#A7C7E7] inline-flex items-center gap-1">
               <Flame size={12} className="text-[#9A6515] dark:text-[#E09B30]" aria-hidden="true" />
               <span>
-                {completedStages.length}d {isEs ? 'racha' : 'streak'} • {totalXp} XP
+                {completedStages.length}d {isEs ? 'racha' : 'streak'} • {totalXp + totalPathXp} XP
               </span>
             </span>
           </div>
@@ -489,6 +561,8 @@ export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
             </button>
           </div>
         </div>
+          </div>
+        )}
       </div>
 
       {/* MOBILE FULL-HEIGHT DISMISSIBLE DAY ACTIVITY SHEET */}
@@ -858,11 +932,15 @@ export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
               </span>
             </div>
 
-            {/* Clean WCAG AA Status Line */}
+            {/* Clean WCAG AA Status Line + Live Stage Indicator */}
             <div className="flex items-center gap-2 pt-0.5 flex-wrap">
               <span className="px-2.5 py-0.5 rounded-full bg-[#1A3153]/10 dark:bg-[#A7C7E7]/15 border border-[#1A3153]/25 dark:border-[#A7C7E7]/35 text-[10px] font-mono text-[#1A3153] dark:text-[#A7C7E7] font-bold flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#E09B30]" />
-                <span>{isEs ? 'Inmersión 24/7 Activa' : '24/7 Immersion Active'}</span>
+                <span>
+                  {isEs
+                    ? `Etapa: S${liveStageSnapshot.sectionNumber} · U${liveStageSnapshot.unitNumber} · L${liveStageSnapshot.lessonNumber} (${liveStageSnapshot.completedLessonsCount}/${liveStageSnapshot.totalLessonsCount})`
+                    : `Stage: S${liveStageSnapshot.sectionNumber} · U${liveStageSnapshot.unitNumber} · L${liveStageSnapshot.lessonNumber} (${liveStageSnapshot.completedLessonsCount}/${liveStageSnapshot.totalLessonsCount})`}
+                </span>
               </span>
               <span className="text-xs text-[var(--text-secondary)] dark:text-[#A7C7E7] font-medium">
                 <strong className="text-[var(--text-primary)] dark:text-[#FAFAFA]">{primaryGoal}</strong> • "{personalObjective}"
@@ -916,6 +994,9 @@ export const WeeklySprintDashboard: React.FC<WeeklySprintDashboardProps> = ({
           </div>
         </div>
       </div>
+
+      {/* DUOLINGO-STYLE WINDING PATH + WEEKLY PATH + GUIDEBOOK */}
+      <DuolingoPathView />
 
       {/* Mode Switcher for Pro & Executive Students */}
       {isHybrid && (

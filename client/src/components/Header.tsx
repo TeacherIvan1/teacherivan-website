@@ -418,6 +418,14 @@ export const Header: React.FC = () => {
                             : 'FREE'
                         }`}
                   </span>
+                  {user.learningStage && (
+                    <span
+                      id="header-live-stage-pill"
+                      className="ml-0.5 px-1.5 py-0.5 rounded bg-[#E09B30]/20 text-[#E09B30] font-mono text-[10px] font-bold"
+                    >
+                      S{user.learningStage.sectionNumber}·U{user.learningStage.unitNumber}·L{user.learningStage.lessonNumber}
+                    </span>
+                  )}
                 </div>
 
                 <button
@@ -521,6 +529,9 @@ export const Header: React.FC = () => {
                     </span>
                     <span className="text-[10px] text-[var(--text-secondary)] truncate">
                       {user.email}
+                      {user.learningStage
+                        ? ` • S${user.learningStage.sectionNumber}·U${user.learningStage.unitNumber}·L${user.learningStage.lessonNumber} (${user.learningStage.weeklyCompletionPct}%)`
+                        : ''}
                     </span>
                   </div>
                 </div>

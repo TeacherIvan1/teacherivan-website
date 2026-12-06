@@ -3,6 +3,7 @@ import { Users, RefreshCw, Mail, Calendar, Globe, Award, Download, CheckCircle2,
 import { getApiUrl } from '../config/api';
 import { UserProfile, StudentPlan, AuthState } from '../modules/auth/types';
 import { useAuthStore } from '../modules/auth/authStore';
+import { authFetch } from '../modules/auth/authHeaders';
 import { useTranslation } from '../modules/i18n/languageStore';
 import { translatePrimaryGoal } from '../modules/i18n/goalLabels';
 import { syncAndHealAdminData, saveAdminRosterVault, sanitizePhoneDisplay } from '../modules/auth/vaultSync';
@@ -29,7 +30,7 @@ export const RegisteredStudentsTable: React.FC = () => {
 
   const fetchSheetsStatus = async () => {
     try {
-      const res = await fetch(getApiUrl('/api/sheets/status'), { credentials: 'include' });
+      const res = await authFetch(getApiUrl('/api/sheets/status'));
       if (res.ok) {
         const data = await res.json();
         setSheetsStatus(data);
@@ -41,9 +42,8 @@ export const RegisteredStudentsTable: React.FC = () => {
     setIsSyncingSheets(true);
     setSheetsNotice(null);
     try {
-      const res = await fetch(getApiUrl('/api/sheets/sync'), {
+      const res = await authFetch(getApiUrl('/api/sheets/sync'), {
         method: 'POST',
-        credentials: 'include',
       });
       if (res.ok) {
         const data = await res.json();
@@ -71,9 +71,7 @@ export const RegisteredStudentsTable: React.FC = () => {
     setError(null);
     try {
       if (force) {
-        await fetch(getApiUrl('/api/users/export?force=true'), {
-          credentials: 'include',
-        }).catch(() => {});
+        await authFetch(getApiUrl('/api/users/export?force=true')).catch(() => {});
       }
       // Additive Union Sync: reads local vault, merges with server, self-heals server if needed
       const { users: merged } = await syncAndHealAdminData();
@@ -310,6 +308,7 @@ export const RegisteredStudentsTable: React.FC = () => {
               <TableHeaderCell className="py-2.5 px-3">Phone Number</TableHeaderCell>
               <TableHeaderCell className="py-2.5 px-3">Country</TableHeaderCell>
               <TableHeaderCell className="py-2.5 px-3">CEFR Goal</TableHeaderCell>
+              <TableHeaderCell className="py-2.5 px-3">{isEs ? 'Etapa Actual' : 'Current Stage'}</TableHeaderCell>
               <TableHeaderCell className="py-2.5 px-3">Current Plan</TableHeaderCell>
               <TableHeaderCell className="py-2.5 px-3">Assign Plan (Saves Instantly)</TableHeaderCell>
             </TableRow>
@@ -317,7 +316,7 @@ export const RegisteredStudentsTable: React.FC = () => {
           <TableBody>
             {users.length === 0 ? (
               <TableRow isHoverable={false}>
-                <TableCell colSpan={6} className="py-8 text-center text-xs text-[#A7C7E7]/70 italic">
+                <TableCell colSpan={7} className="py-8 text-center text-xs text-[#A7C7E7]/70 italic">
                   {isLoading ? 'Loading students from database...' : 'No registered students yet in database.'}
                 </TableCell>
               </TableRow>
@@ -383,6 +382,26 @@ export const RegisteredStudentsTable: React.FC = () => {
                           {translatePrimaryGoal(student.learningGoals?.primaryGoal, lang)}
                         </div>
                       </div>
+                    </TableCell>
+
+                    {/* Live Learning Stage */}
+                    <TableCell className="py-3 px-3">
+                      {student.learningStage ? (
+                        <div className="space-y-0.5 text-[11px]">
+                          <div className="font-mono font-bold text-[#E09B30] tabular-nums">
+                            S{student.learningStage.sectionNumber}·U{student.learningStage.unitNumber}·L{student.learningStage.lessonNumber}{' '}
+                            <span className="text-[#FAFAFA]">({student.learningStage.weeklyCompletionPct}%)</span>
+                          </div>
+                          <div className="text-[10px] text-[#A7C7E7] truncate max-w-[160px]">
+                            {student.learningStage.completedLessonsCount}/{student.learningStage.totalLessonsCount}{' '}
+                            {isEs ? 'lecciones' : 'lessons'}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-[#A7C7E7]/70">
+                          {student.cefrLevel || student.learningGoals?.targetLevel || 'B1'} • S1·U1·L1
+                        </span>
+                      )}
                     </TableCell>
 
                     {/* Current Plan Badge */}

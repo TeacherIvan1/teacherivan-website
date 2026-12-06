@@ -36,6 +36,22 @@ export function getPlanDefaults(plan: StudentPlan = 'free'): PlanDefaults {
   }
 }
 
+export interface StudentLearningStage {
+  sectionNumber: number;
+  sectionTitle: string;
+  unitNumber: number;
+  unitTitle: string;
+  lessonNumber: number;
+  currentLessonId?: string;
+  currentLessonTitle?: string;
+  completedLessonsCount: number;
+  totalLessonsCount: number;
+  weeklyCompletionPct: number;
+  currentFocus?: string;
+  weakSpot?: string;
+  updatedAt?: string;
+}
+
 export interface User {
   id: string;
   username: string; // unique, lowercased
@@ -56,6 +72,7 @@ export interface User {
   lastSessionDate?: string; // YYYY-MM-DD
   profileCompleted?: boolean;
   learningGoals?: LearningGoals;
+  learningStage?: StudentLearningStage;
   cefrLevel?: string;
   lastScore?: number;
   createdAt: string;
@@ -727,6 +744,7 @@ export class UserStore {
         dateOfBirth: clientUser.dateOfBirth ? clientUser.dateOfBirth.trim() : existing.dateOfBirth,
         country: clientUser.country ? clientUser.country.trim() : existing.country,
         learningGoals: clientUser.learningGoals || existing.learningGoals,
+        learningStage: clientUser.learningStage || existing.learningStage,
         profileCompleted: clientUser.profileCompleted !== undefined ? clientUser.profileCompleted : existing.profileCompleted,
         cefrLevel: clientUser.cefrLevel !== undefined ? clientUser.cefrLevel : existing.cefrLevel,
         lastScore: clientUser.lastScore !== undefined ? clientUser.lastScore : existing.lastScore,
@@ -772,6 +790,7 @@ export class UserStore {
       lastSessionDate: clientUser.lastSessionDate || todayIso,
       profileCompleted: clientUser.profileCompleted !== undefined ? clientUser.profileCompleted : Boolean(clientUser.learningGoals),
       learningGoals: clientUser.learningGoals,
+      learningStage: clientUser.learningStage,
       cefrLevel: clientUser.cefrLevel,
       lastScore: clientUser.lastScore,
       createdAt: clientUser.createdAt || new Date().toISOString(),
@@ -837,6 +856,7 @@ export class UserStore {
           dateOfBirth: existing.dateOfBirth || incoming.dateOfBirth,
           country: existing.country || incoming.country,
           learningGoals: existing.learningGoals || incoming.learningGoals,
+          learningStage: existing.learningStage || incoming.learningStage,
           profileCompleted: existing.profileCompleted || incoming.profileCompleted,
           cefrLevel: existing.cefrLevel || incoming.cefrLevel,
           lastScore: existing.lastScore !== undefined ? existing.lastScore : incoming.lastScore,
@@ -966,12 +986,39 @@ export class UserStore {
     return updated;
   }
 
+  public updateUserLearningStage(
+    userIdOrEmail: string,
+    learningStage: StudentLearningStage
+  ): User | null {
+    let user: User | undefined = this.findById(userIdOrEmail);
+    if (!user) {
+      user = this.findByEmail(userIdOrEmail);
+    }
+    if (!user) return null;
+
+    const normEmail = this.normalizeEmail(user.email);
+    const updated: User = {
+      ...user,
+      learningStage: {
+        ...learningStage,
+        updatedAt: learningStage.updatedAt || new Date().toISOString(),
+      },
+    };
+    this.users.set(normEmail, updated);
+    this.saveToDisk();
+    return updated;
+  }
+
   /**
    * Generates a signed JWT session token.
    */
-  public createSessionToken(userId: string, role: 'student' | 'admin' = 'student'): string {
+  public createSessionToken(
+    userId: string,
+    role: 'student' | 'admin' = 'student',
+    expiresIn: '12h' | '7d' = '7d'
+  ): string {
     const secret = JWT_SECRET || 'ti-jwt-fallback-secret-key-32chars!';
-    return jwt.sign({ userId, role }, secret, { expiresIn: '7d' });
+    return jwt.sign({ userId, role }, secret, { expiresIn });
   }
 
   /**

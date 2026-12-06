@@ -1,15 +1,18 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
+import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import type { Request } from 'express';
 import { PasswordResetService } from './passwordResetService.js';
 import { NotificationStore } from './notificationStore.js';
 import { getDayCefrStandard, buildMultiWeekLearningMap, CEFR_STANDARDS_MATRIX } from './cefrStandards.js';
 import { getDeterministicSprint, getDeterministicCustomLesson, getDeterministicWritingEvaluation } from './curriculumGenerator.js';
 import { sanitizeTranscriptText } from '../utils/transcriptSanitizer.js';
 import { evaluateServerReminders } from './reminderEvaluator.js';
+import { extractSessionToken, isHttpsCrossOrigin } from '../middleware/auth.js';
+import { BookingStore, type Booking } from './bookingStore.js';
 import type { User } from './userStore.js';
-import type { Booking } from './bookingStore.js';
 
 describe('Workstream 1: PasswordResetService (single-use & expiration)', () => {
   it('generates SHA-256 hashed tokens, consumes once, and rejects replay or expired tokens', () => {
@@ -195,5 +198,108 @@ describe('Workstream 4 Upgrade: AI Lesson Writing Evaluator Fallback', () => {
     assert.ok(result.corrections.length >= 2);
     assert.ok(result.summary.includes('CEFR'));
     assert.strictEqual(/\b(hablá|probá|tenés|podés|vos)\b/i.test(result.summary), false);
+  });
+});
+
+describe('Workstream 1 & 4 Upgrade: Resilient Auth Token Extraction & Booking Focus Lessons', () => {
+  it('extracts Bearer token fallback when ti_session cookie is missing and detects HTTPS cross-origin headers', () => {
+    const reqWithCookieAndBearer = {
+      cookies: { ti_session: 'cookie_jwt_abc' },
+      headers: { authorization: 'Bearer bearer_jwt_xyz', origin: 'https://teacherivan.com' },
+      secure: false,
+    } as unknown as Request;
+
+    assert.strictEqual(extractSessionToken(reqWithCookieAndBearer), 'cookie_jwt_abc');
+    assert.strictEqual(isHttpsCrossOrigin(reqWithCookieAndBearer), true);
+
+    const reqWithBearerOnly = {
+      cookies: {},
+      headers: { authorization: 'Bearer bearer_jwt_xyz', 'x-forwarded-proto': 'https' },
+      secure: false,
+    } as unknown as Request;
+
+    assert.strictEqual(extractSessionToken(reqWithBearerOnly), 'bearer_jwt_xyz');
+    assert.strictEqual(isHttpsCrossOrigin(reqWithBearerOnly), true);
+  });
+
+  it('persists focusLessons and studentStageSnapshot in BookingStore and updates pinned focus lessons', () => {
+    const tmpPath = path.join(os.tmpdir(), `ti_test_bookings_stage_${Date.now()}.json`);
+    const store = new BookingStore(tmpPath);
+
+    try {
+      const stageSnapshot = {
+        sectionNumber: 2,
+        sectionTitle: 'Section 2 • B1 Intermediate Fluency',
+        unitNumber: 1,
+        unitTitle: 'Storytelling & Career Updates',
+        lessonNumber: 3,
+        currentLessonId: 'sec-2-u-1-l-3',
+        currentLessonTitle: 'Unit 1 Milestone Chest',
+        completedLessonsCount: 2,
+        totalLessonsCount: 60,
+        weeklyCompletionPct: 40,
+        currentFocus: 'Speaking Fluency & Pronunciation',
+        weakSpot: 'Past Tense Transitions',
+        updatedAt: '2026-12-06T12:00:00.000Z',
+      };
+
+      const booking = store.createBooking({
+        studentId: 'usr_stage_test_1',
+        studentName: 'Carlos Rojas',
+        studentEmail: 'carlos.rojas@teacherivan.local',
+        studentCountry: 'Bolivia',
+        date: '2026-12-07', // Monday
+        startTime: '15:00',
+        learningGoal: 'Career Fluency',
+        maxWeeklyClasses: 3,
+        focusLessons: [
+          {
+            id: 'sec-2-u-1-l-1',
+            title: 'Structured Past Storytelling',
+            source: 'path',
+            cefrBand: 'B1',
+            unitLabel: 'Section 2 • Unit 1',
+          },
+        ],
+        studentStageSnapshot: stageSnapshot,
+      });
+
+      assert.strictEqual(booking.focusLessons?.length, 1);
+      assert.strictEqual(booking.focusLessons?.[0].source, 'path');
+      assert.strictEqual(booking.focusLessons?.[0].unitLabel, 'Section 2 • Unit 1');
+      assert.strictEqual(booking.studentStageSnapshot?.sectionNumber, 2);
+      assert.strictEqual(booking.studentStageSnapshot?.weeklyCompletionPct, 40);
+
+      const updated = store.updateBookingFocusLessons(
+        booking.id,
+        [
+          ...(booking.focusLessons || []),
+          {
+            id: 'custom_101',
+            title: 'Client Escalation Roleplay',
+            source: 'custom',
+            cefrBand: 'B1',
+            unitLabel: 'Custom AI Lesson',
+          },
+        ],
+        { ...stageSnapshot, lessonNumber: 4, weeklyCompletionPct: 60 }
+      );
+
+      assert.ok(updated);
+      assert.strictEqual(updated?.focusLessons?.length, 2);
+      assert.strictEqual(updated?.focusLessons?.[1].source, 'custom');
+      assert.strictEqual(updated?.focusLessons?.[1].unitLabel, 'Custom AI Lesson');
+      assert.strictEqual(updated?.studentStageSnapshot?.weeklyCompletionPct, 60);
+
+      // Re-instantiate store from disk to verify persistence
+      const reloaded = new BookingStore(tmpPath);
+      const persisted = reloaded.getBookingById(booking.id);
+      assert.strictEqual(persisted?.focusLessons?.length, 2);
+      assert.strictEqual(persisted?.studentStageSnapshot?.lessonNumber, 4);
+    } finally {
+      if (fs.existsSync(tmpPath)) {
+        fs.unlinkSync(tmpPath);
+      }
+    }
   });
 });

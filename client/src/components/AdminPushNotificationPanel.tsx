@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { BellRing, Send, Users, CheckCircle2, AlertCircle, Loader2, Clock } from 'lucide-react';
 import { getApiUrl } from '../config/api';
 import { useAuthStore } from '../modules/auth/authStore';
+import { authFetch } from '../modules/auth/authHeaders';
 import { useTranslation } from '../modules/i18n/languageStore';
 import type { UserProfile } from '../modules/auth/types';
 import type { NotificationActionView } from '../modules/notifications/notificationStore';
@@ -35,8 +36,8 @@ export const AdminPushNotificationPanel: React.FC = () => {
   const fetchHistoryAndStudents = async () => {
     try {
       const [histRes, usersRes] = await Promise.all([
-        fetch(getApiUrl('/api/admin/notifications'), { credentials: 'include' }),
-        fetch(getApiUrl('/api/users/export'), { credentials: 'include' }),
+        authFetch(getApiUrl('/api/admin/notifications')),
+        authFetch(getApiUrl('/api/users/export')),
       ]);
       if (histRes.ok) {
         const histJson = await histRes.json();
@@ -81,9 +82,8 @@ export const AdminPushNotificationPanel: React.FC = () => {
     const selectedStudent = students.find((s) => s.id === targetUserId);
     setIsSending(true);
     try {
-      const res = await fetch(getApiUrl('/api/admin/notifications/push'), {
+      const res = await authFetch(getApiUrl('/api/admin/notifications/push'), {
         method: 'POST',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: title.trim(),

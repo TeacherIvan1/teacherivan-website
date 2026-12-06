@@ -40,7 +40,7 @@ router.get('/', optionalAuth, async (req: AuthenticatedRequest, res: Response) =
 router.post('/', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   try {
     const user = req.user!;
-    const { date, startTime, learningGoal } = req.body || {};
+    const { date, startTime, learningGoal, focusLessons, studentStageSnapshot } = req.body || {};
 
     if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       return res.status(400).json({
@@ -91,6 +91,8 @@ router.post('/', requireAuth, (req: AuthenticatedRequest, res: Response) => {
       startTime: startTime as BookingStartTime,
       learningGoal: learningGoal || user.learningGoals?.primaryGoal || 'Daily Conversational Fluency',
       maxWeeklyClasses,
+      focusLessons: Array.isArray(focusLessons) ? focusLessons : undefined,
+      studentStageSnapshot: studentStageSnapshot || user.learningStage,
     });
 
     googleDbService.upsertBookingInGoogleDb(booking).catch((dbErr) => {
@@ -162,6 +164,55 @@ router.delete('/:id', requireAuth, (req: AuthenticatedRequest, res: Response) =>
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error('[DELETE /api/bookings/:id Error]:', msg);
+    return res.status(400).json({ error: msg });
+  }
+});
+
+/**
+ * PATCH /api/bookings/:id/focus-lessons
+ * Allows the booking student or Teacher Ivan (admin) to pin/update specific
+ * lessons ("Focus in Weekly Class") and attach live stage telemetry.
+ */
+router.patch('/:id/focus-lessons', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    const rawId = req.params.id;
+    const id = Array.isArray(rawId) ? rawId[0] : rawId;
+    const { focusLessons, studentStageSnapshot } = req.body || {};
+
+    const booking = bookingStore.getBookingById(id);
+    if (!booking) {
+      return res.status(404).json({ error: 'Booking not found.' });
+    }
+
+    const isOwner =
+      booking.studentId === user.id ||
+      booking.studentEmail.toLowerCase() === user.email.toLowerCase();
+    const isAdmin = user.role === 'admin';
+
+    if (!isOwner && !isAdmin) {
+      return res.status(403).json({
+        error: 'Forbidden: You cannot modify another student class focus.',
+        errorEs: 'Acceso denegado: No puedes modificar los temas de clase de otro estudiante.',
+      });
+    }
+
+    if (!Array.isArray(focusLessons)) {
+      return res.status(400).json({ error: 'focusLessons array is required.' });
+    }
+
+    const updated = bookingStore.updateBookingFocusLessons(id, focusLessons, studentStageSnapshot);
+    if (!updated) {
+      return res.status(404).json({ error: 'Booking not found.' });
+    }
+
+    return res.status(200).json({
+      status: 'ok',
+      booking: updated,
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[PATCH /api/bookings/:id/focus-lessons Error]:', msg);
     return res.status(400).json({ error: msg });
   }
 });

@@ -7,6 +7,22 @@ export interface LearningGoals {
 
 export type StudentPlan = 'free' | 'essential' | 'pro' | 'executive';
 
+export interface StudentLearningStage {
+  sectionNumber: number;
+  sectionTitle: string;
+  unitNumber: number;
+  unitTitle: string;
+  lessonNumber: number;
+  currentLessonId?: string;
+  currentLessonTitle?: string;
+  completedLessonsCount: number;
+  totalLessonsCount: number;
+  weeklyCompletionPct: number;
+  currentFocus?: string;
+  weakSpot?: string;
+  updatedAt?: string;
+}
+
 export interface UserProfile {
   id: string;
   username?: string;
@@ -26,6 +42,7 @@ export interface UserProfile {
   lastSessionDate?: string;
   profileCompleted?: boolean;
   learningGoals?: LearningGoals;
+  learningStage?: StudentLearningStage;
   cefrLevel?: string;
   lastScore?: number;
   createdAt: string;
@@ -100,6 +117,8 @@ export interface AuthState {
   requestPasswordReset: (email: string) => Promise<{ message: string; devResetToken?: string }>;
   confirmPasswordReset: (token: string, newPassword: string) => Promise<string>;
   saveProfileGoals: (goals: LearningGoals) => Promise<UserProfile>;
+  syncLearningStage: (stage: StudentLearningStage) => Promise<void>;
+  ensureSessionToken: () => Promise<string | null>;
   updateUserPlan: (userId: string, plan: StudentPlan) => Promise<UserProfile>;
   checkAndIncrementSessionQuota: () => { allowed: boolean; remaining: number | 'unlimited'; used: number; max: number };
   syncWithServer: () => Promise<void>;

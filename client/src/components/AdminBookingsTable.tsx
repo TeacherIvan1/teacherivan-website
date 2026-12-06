@@ -1,10 +1,21 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { CalendarDays, RefreshCw, Download, MessageCircle, Clock, Trash2, CheckCircle2, FileSpreadsheet } from 'lucide-react';
+import { CalendarDays, RefreshCw, Download, MessageCircle, Clock, Trash2, CheckCircle2, FileSpreadsheet, Play, BookOpen } from 'lucide-react';
 import { getApiUrl } from '../config/api';
 import { useTranslation } from '../modules/i18n/languageStore';
 import { TEACHER_PHONE } from '../config/contact';
 import { useAuthStore } from '../modules/auth/authStore';
-import { syncAndHealAdminData, saveAdminBookingsVault, BookingRecord } from '../modules/auth/vaultSync';
+import { authFetch } from '../modules/auth/authHeaders';
+import {
+  syncAndHealAdminData,
+  saveAdminBookingsVault,
+  getAdminRosterVault,
+  type BookingRecord,
+} from '../modules/auth/vaultSync';
+import {
+  buildPersonalizedPathSections,
+  findPathLessonById,
+} from '../modules/curriculum/pathCurriculum';
+import { usePathStore } from '../modules/curriculum/pathStore';
 import { Table, TableHeader, TableBody, TableRow, TableCell, TableHeaderCell, Button } from '../design-system/astryx';
 
 export const AdminBookingsTable: React.FC = () => {
@@ -19,10 +30,14 @@ export const AdminBookingsTable: React.FC = () => {
     lastSyncTime?: string;
   } | null>(null);
   const { isEs } = useTranslation();
+  const openLessonSimulator = usePathStore((s) => s.openLessonSimulator);
+  const customPathLessons = usePathStore((s) => s.customPathLessons);
+  const ensureSessionToken = useAuthStore((s) => s.ensureSessionToken);
+  const rosterUsers = getAdminRosterVault();
 
   const fetchSheetsStatus = async () => {
     try {
-      const res = await fetch(getApiUrl('/api/sheets/status'), { credentials: 'include' });
+      const res = await authFetch(getApiUrl('/api/sheets/status'));
       if (res.ok) {
         const data = await res.json();
         setSheetsStatus(data);
@@ -35,7 +50,7 @@ export const AdminBookingsTable: React.FC = () => {
     setError(null);
     try {
       if (force) {
-        await fetch(getApiUrl('/api/bookings?force=true'), { credentials: 'include' }).catch(() => {});
+        await authFetch(getApiUrl('/api/bookings?force=true')).catch(() => {});
       }
       // Additive Union Sync: reads local vault, merges with server, self-heals server if needed
       const { bookings: merged } = await syncAndHealAdminData();
@@ -81,9 +96,9 @@ export const AdminBookingsTable: React.FC = () => {
   const handleCancel = async (id: string) => {
     if (!window.confirm('Cancel this class booking from database?')) return;
     try {
-      const res = await fetch(getApiUrl(`/api/bookings/${id}`), {
+      await ensureSessionToken();
+      const res = await authFetch(getApiUrl(`/api/bookings/${id}`), {
         method: 'DELETE',
-        credentials: 'include',
       });
       if (res.ok) {
         const updated = bookings.filter((b) => b.id !== id);
@@ -91,6 +106,83 @@ export const AdminBookingsTable: React.FC = () => {
         saveAdminBookingsVault(updated);
         await fetchBookings();
       }
+    } catch {}
+  };
+
+  const handleLaunchBookingLesson = (b: BookingRecord, specificLessonId?: string) => {
+    const matchedStudent = rosterUsers.find(
+      (u) => u.id === b.studentId || u.email.toLowerCase() === b.studentEmail.toLowerCase()
+    );
+    const sections = buildPersonalizedPathSections({
+      targetLevel: matchedStudent?.learningGoals?.targetLevel || matchedStudent?.cefrLevel || 'B1',
+      primaryGoal: matchedStudent?.learningGoals?.primaryGoal || b.learningGoal,
+      focusSkill: matchedStudent?.learningGoals?.focusSkill,
+      personalObjective: matchedStudent?.learningGoals?.personalObjective,
+      customLessons: customPathLessons,
+    });
+    const stage = b.studentStageSnapshot || matchedStudent?.learningStage;
+    const lessonId =
+      specificLessonId || b.focusLessons?.[0]?.id || stage?.currentLessonId || 'sec-2-u-1-l-1';
+    const found =
+      findPathLessonById(sections, lessonId) ||
+      customPathLessons.find((c) => c.id === lessonId) ||
+      sections[0].units[0].nodes[0];
+
+    if (found) {
+      openLessonSimulator(found, {
+        bookingId: b.id,
+        studentName: b.studentName,
+        isLiveClassMode: true,
+      });
+    }
+  };
+
+  const handleAdminAssignFocusLesson = async (
+    b: BookingRecord,
+    lessonId: string
+  ) => {
+    if (!lessonId) return;
+    const matchedStudent = rosterUsers.find(
+      (u) => u.id === b.studentId || u.email.toLowerCase() === b.studentEmail.toLowerCase()
+    );
+    const sections = buildPersonalizedPathSections({
+      targetLevel: matchedStudent?.learningGoals?.targetLevel || matchedStudent?.cefrLevel || 'B1',
+      primaryGoal: matchedStudent?.learningGoals?.primaryGoal || b.learningGoal,
+      focusSkill: matchedStudent?.learningGoals?.focusSkill,
+      personalObjective: matchedStudent?.learningGoals?.personalObjective,
+      customLessons: customPathLessons,
+    });
+    const found = findPathLessonById(sections, lessonId);
+    if (!found) return;
+
+    const existing = b.focusLessons || [];
+    const nextItem = {
+      id: found.id,
+      title: isEs ? found.titleEs : found.titleEn,
+      cefrBand: found.cefrBand,
+      unitLabel: `S${found.sectionNumber}·U${found.unitNumber}`,
+      source: found.source || 'path',
+    };
+    const merged = existing.some((f) => f.id === found.id)
+      ? existing
+      : [...existing, nextItem].slice(0, 5);
+
+    const updatedList = bookings.map((item) =>
+      item.id === b.id ? { ...item, focusLessons: merged } : item
+    );
+    setBookings(updatedList);
+    saveAdminBookingsVault(updatedList);
+
+    try {
+      await ensureSessionToken();
+      await authFetch(getApiUrl(`/api/bookings/${b.id}/focus-lessons`), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          focusLessons: merged,
+          studentStageSnapshot: b.studentStageSnapshot || matchedStudent?.learningStage,
+        }),
+      });
     } catch {}
   };
 
@@ -178,14 +270,15 @@ export const AdminBookingsTable: React.FC = () => {
               <TableHeaderCell className="py-2.5 px-3">Time Slot</TableHeaderCell>
               <TableHeaderCell className="py-2.5 px-3">Student</TableHeaderCell>
               <TableHeaderCell className="py-2.5 px-3">Country</TableHeaderCell>
-              <TableHeaderCell className="py-2.5 px-3">Goal</TableHeaderCell>
+              <TableHeaderCell className="py-2.5 px-3">Goal &amp; Stage</TableHeaderCell>
+              <TableHeaderCell className="py-2.5 px-3">{isEs ? 'Lecciones de Clase' : 'Class Focus'}</TableHeaderCell>
               <TableHeaderCell className="py-2.5 px-3 text-right">Actions</TableHeaderCell>
             </TableRow>
           </TableHeader>
           <TableBody>
             {bookings.length === 0 ? (
               <TableRow isHoverable={false}>
-                <TableCell colSpan={6} className="py-8 text-center text-xs text-[#A7C7E7]/70 italic">
+                <TableCell colSpan={7} className="py-8 text-center text-xs text-[#A7C7E7]/70 italic">
                   {isLoading ? 'Loading bookings from server...' : 'No booked classes yet in calendar.'}
                 </TableCell>
               </TableRow>
@@ -210,12 +303,91 @@ export const AdminBookingsTable: React.FC = () => {
                     {b.studentCountry || 'Bolivia'}
                   </TableCell>
                   <TableCell className="py-3 px-3 text-[#A7C7E7]">
-                    <span className="truncate max-w-[180px] inline-block" title={b.learningGoal}>
-                      {b.learningGoal}
-                    </span>
+                    {(() => {
+                      const matchedStudent = rosterUsers.find(
+                        (u) =>
+                          u.id === b.studentId ||
+                          u.email.toLowerCase() === b.studentEmail.toLowerCase()
+                      );
+                      const stage = b.studentStageSnapshot || matchedStudent?.learningStage;
+                      return (
+                        <div className="space-y-0.5">
+                          <span className="truncate max-w-[180px] inline-block" title={b.learningGoal}>
+                            {b.learningGoal}
+                          </span>
+                          {stage && (
+                            <div className="text-[10px] font-mono text-[#E09B30]">
+                              S{stage.sectionNumber}·U{stage.unitNumber}·L{stage.lessonNumber} ({stage.weeklyCompletionPct}%)
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </TableCell>
+                  <TableCell className="py-3 px-3">
+                    {(() => {
+                      const matchedStudent = rosterUsers.find(
+                        (u) =>
+                          u.id === b.studentId ||
+                          u.email.toLowerCase() === b.studentEmail.toLowerCase()
+                      );
+                      const sections = buildPersonalizedPathSections({
+                        targetLevel:
+                          matchedStudent?.learningGoals?.targetLevel ||
+                          matchedStudent?.cefrLevel ||
+                          'B1',
+                        primaryGoal: matchedStudent?.learningGoals?.primaryGoal || b.learningGoal,
+                        customLessons: customPathLessons,
+                      });
+                      const allUnitNodes = sections[0]?.units[0]?.nodes || [];
+                      return (
+                        <div className="space-y-1.5 min-w-[160px]">
+                          {b.focusLessons && b.focusLessons.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {b.focusLessons.map((fl) => (
+                                <button
+                                  key={fl.id}
+                                  type="button"
+                                  onClick={() => handleLaunchBookingLesson(b, fl.id)}
+                                  className="px-2 py-0.5 rounded-full bg-[#E09B30]/20 border border-[#E09B30]/50 text-[#E09B30] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer hover:bg-[#E09B30] hover:text-[#091326]"
+                                  title={isEs ? 'Abrir esta lección' : 'Launch this lesson'}
+                                >
+                                  <BookOpen size={10} />
+                                  <span className="truncate max-w-[120px]">{fl.title}</span>
+                                </button>
+                              ))}
+                            </div>
+                          ) : (
+                            <select
+                              aria-label={isEs ? 'Asignar lección' : 'Assign lesson'}
+                              defaultValue=""
+                              onChange={(e) => handleAdminAssignFocusLesson(b, e.target.value)}
+                              className="bg-[#1A3153] text-[#A7C7E7] text-[10px] rounded-lg border border-[#A7C7E7]/30 px-2 py-1 cursor-pointer max-w-[155px]"
+                            >
+                              <option value="">{isEs ? '+ Fijar lección' : '+ Pin lesson'}</option>
+                              {allUnitNodes.map((n) => (
+                                <option key={n.id} value={n.id}>
+                                  {isEs ? n.titleEs : n.titleEn}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </TableCell>
                   <TableCell className="py-3 px-3 text-right">
                     <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        id={`admin-launch-lesson-btn-${b.id}`}
+                        type="button"
+                        onClick={() => handleLaunchBookingLesson(b)}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-bold text-[10px] inline-flex items-center gap-1 cursor-pointer"
+                        title={isEs ? 'Abrir Lección en Vivo' : 'Launch Selected Lesson for Class'}
+                      >
+                        <Play size={11} fill="currentColor" />
+                        <span>{isEs ? 'Lección' : 'Lesson'}</span>
+                      </button>
                       <a
                         href={`https://wa.me/${TEACHER_PHONE.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
                           `Hola Teacher Ivan, sobre la clase del ${b.date} a las ${b.startTime} con ${b.studentName}:`

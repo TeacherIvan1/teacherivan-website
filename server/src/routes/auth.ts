@@ -114,8 +114,9 @@ router.post('/register', (req: Request, res: Response) => {
       cefrLevel: learningGoals?.targetLevel,
     });
 
-    const jwtToken = userStore.createSessionToken(user.id, user.role || 'student');
-    setAuthCookie(res, jwtToken);
+    const jwtToken = userStore.createSessionToken(user.id, user.role || 'student', '7d');
+    const sessionToken = userStore.createSessionToken(user.id, user.role || 'student', '12h');
+    setAuthCookie(res, jwtToken, req);
 
     googleDbService.upsertUserInGoogleDb(user).catch((dbErr) => {
       console.warn('[Google DB] Async upsert registration notice:', dbErr);
@@ -128,6 +129,7 @@ router.post('/register', (req: Request, res: Response) => {
     return res.status(200).json({
       status: 'ok',
       user,
+      sessionToken,
       needsProfileCompletion: !user.profileCompleted,
     });
   } catch (err: unknown) {
@@ -172,12 +174,14 @@ router.post('/login', (req: Request, res: Response) => {
     }
 
     const user = authResult.user;
-    const jwtToken = userStore.createSessionToken(user.id, user.role || 'student');
-    setAuthCookie(res, jwtToken);
+    const jwtToken = userStore.createSessionToken(user.id, user.role || 'student', '7d');
+    const sessionToken = userStore.createSessionToken(user.id, user.role || 'student', '12h');
+    setAuthCookie(res, jwtToken, req);
 
     return res.status(200).json({
       status: 'ok',
       user,
+      sessionToken,
       needsProfileCompletion: false,
     });
   } catch (err: unknown) {
@@ -191,8 +195,8 @@ router.post('/login', (req: Request, res: Response) => {
  * POST /api/auth/logout
  * Clears the HttpOnly `ti_session` cookie.
  */
-router.post('/logout', (_req: Request, res: Response) => {
-  clearAuthCookie(res);
+router.post('/logout', (req: Request, res: Response) => {
+  clearAuthCookie(res, req);
   return res.status(200).json({ ok: true, status: 'ok' });
 });
 
@@ -486,12 +490,14 @@ router.post('/google', optionalAuth, async (req: AuthenticatedRequest, res: Resp
       googleDbService.upsertUserInGoogleDb(updatedUser).catch((dbErr) => {
         console.warn('[Google DB] Async user upsert notice:', dbErr);
       });
-      const jwtToken = userStore.createSessionToken(updatedUser.id, updatedUser.role || 'student');
-      setAuthCookie(res, jwtToken);
+      const jwtToken = userStore.createSessionToken(updatedUser.id, updatedUser.role || 'student', '7d');
+      const sessionToken = userStore.createSessionToken(updatedUser.id, updatedUser.role || 'student', '12h');
+      setAuthCookie(res, jwtToken, req);
 
       return res.status(200).json({
         status: 'ok',
         user: updatedUser,
+        sessionToken,
         needsProfileCompletion: false,
       });
     }
@@ -511,12 +517,14 @@ router.post('/google', optionalAuth, async (req: AuthenticatedRequest, res: Resp
       googleDbService.upsertUserInGoogleDb(user).catch((dbErr) => {
         console.warn('[Google DB] Async user upsert notice:', dbErr);
       });
-      const jwtToken = userStore.createSessionToken(user.id, user.role || 'student');
-      setAuthCookie(res, jwtToken);
+      const jwtToken = userStore.createSessionToken(user.id, user.role || 'student', '7d');
+      const sessionToken = userStore.createSessionToken(user.id, user.role || 'student', '12h');
+      setAuthCookie(res, jwtToken, req);
 
       return res.status(200).json({
         status: 'ok',
         user,
+        sessionToken,
         needsProfileCompletion: false,
       });
     }
@@ -530,12 +538,14 @@ router.post('/google', optionalAuth, async (req: AuthenticatedRequest, res: Resp
     googleDbService.upsertUserInGoogleDb(tempUser).catch((dbErr) => {
       console.warn('[Google DB] Async user upsert notice:', dbErr);
     });
-    const jwtToken = userStore.createSessionToken(tempUser.id, tempUser.role || 'student');
-    setAuthCookie(res, jwtToken);
+    const jwtToken = userStore.createSessionToken(tempUser.id, tempUser.role || 'student', '7d');
+    const sessionToken = userStore.createSessionToken(tempUser.id, tempUser.role || 'student', '12h');
+    setAuthCookie(res, jwtToken, req);
 
     return res.status(200).json({
       status: 'ok',
       user: tempUser,
+      sessionToken,
       needsProfileCompletion: true,
     });
   } catch (err: unknown) {
@@ -564,9 +574,14 @@ router.get('/me', optionalAuth, (req: AuthenticatedRequest, res: Response) => {
       return res.status(401).json({ error: 'Unauthorized / User not found' });
     }
 
+    const jwtToken = userStore.createSessionToken(user.id, user.role || 'student', '7d');
+    const sessionToken = userStore.createSessionToken(user.id, user.role || 'student', '12h');
+    setAuthCookie(res, jwtToken, req);
+
     return res.status(200).json({
       status: 'ok',
       user,
+      sessionToken,
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -621,8 +636,9 @@ router.post('/sync', optionalAuth, (req: AuthenticatedRequest, res: Response) =>
     }
 
     const user = userStore.syncClientUser(safePayload);
-    const jwtToken = userStore.createSessionToken(user.id, user.role || 'student');
-    setAuthCookie(res, jwtToken);
+    const jwtToken = userStore.createSessionToken(user.id, user.role || 'student', '7d');
+    const sessionToken = userStore.createSessionToken(user.id, user.role || 'student', '12h');
+    setAuthCookie(res, jwtToken, req);
 
     if (Array.isArray(incomingBookings) && incomingBookings.length > 0) {
       const studentBookings = incomingBookings.filter(
@@ -638,6 +654,7 @@ router.post('/sync', optionalAuth, (req: AuthenticatedRequest, res: Response) =>
     return res.status(200).json({
       status: 'ok',
       user,
+      sessionToken,
       bookings: userBookings,
     });
   } catch (err: unknown) {
@@ -691,6 +708,34 @@ router.get('/export', requireAdmin, (_req: AuthenticatedRequest, res: Response) 
     const msg = err instanceof Error ? err.message : String(err);
     console.error('[GET /api/auth/export Error]:', msg);
     return res.status(500).json({ error: 'Internal server error during export' });
+  }
+});
+
+/**
+ * PUT /api/auth/stage
+ * Persists the student's live Duolingo-style path stage (section, unit, lesson #, focus, weekly %)
+ * so Teacher Ivan & weekly class prep stay synced across sessions.
+ */
+router.put('/stage', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { learningStage } = req.body || {};
+    if (!learningStage || typeof learningStage !== 'object') {
+      return res.status(400).json({ error: 'Valid learningStage object is required' });
+    }
+
+    const updated = userStore.updateUserLearningStage(req.user!.id, learningStage);
+    if (!updated) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    return res.status(200).json({
+      status: 'ok',
+      user: updated,
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[PUT /api/auth/stage Error]:', msg);
+    return res.status(500).json({ error: 'Internal server error updating learning stage' });
   }
 });
 

@@ -12,12 +12,21 @@
  * ==============================================================================
  */
 
-import { UserProfile, StudentPlan } from './types';
+import { UserProfile, StudentPlan, StudentLearningStage } from './types';
 import { getApiUrl } from '../../config/api';
+import { authFetch } from './authHeaders';
 
 export const ROSTER_VAULT_KEY = 'ti_admin_roster_vault';
 export const BOOKINGS_VAULT_KEY = 'ti_admin_bookings_vault';
 export const STUDENT_BOOKINGS_CACHE_KEY = 'ti_student_bookings_cache';
+
+export interface BookingFocusLesson {
+  id: string;
+  title: string;
+  cefrBand?: string;
+  unitLabel?: string;
+  source?: 'path' | 'custom';
+}
 
 export interface BookingRecord {
   id: string;
@@ -30,6 +39,8 @@ export interface BookingRecord {
   startTime: string;
   endTime: string;
   learningGoal: string;
+  focusLessons?: BookingFocusLesson[];
+  studentStageSnapshot?: StudentLearningStage;
   createdAt: string;
 }
 
@@ -278,8 +289,8 @@ export async function syncAndHealAdminData(): Promise<{
   // Step 2: Fetch current server data in parallel using HttpOnly session cookie
   try {
     const [usersRes, bookingsRes] = await Promise.all([
-      fetch(getApiUrl('/api/users/export'), { credentials: 'include' }),
-      fetch(getApiUrl('/api/bookings/export'), { credentials: 'include' }),
+      authFetch(getApiUrl('/api/users/export')),
+      authFetch(getApiUrl('/api/bookings/export')),
     ]);
 
     if (usersRes.ok) {
@@ -311,9 +322,8 @@ export async function syncAndHealAdminData(): Promise<{
       `[VaultSync] Self-Healing Server: Restoring ${serverMissingUsers.length} missing students and ${serverMissingBookings.length} missing bookings to server...`
     );
     try {
-      await fetch(getApiUrl('/api/users/rehydrate-roster'), {
+      await authFetch(getApiUrl('/api/users/rehydrate-roster'), {
         method: 'POST',
-        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
         },

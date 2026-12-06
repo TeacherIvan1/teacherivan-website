@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { getApiUrl } from '../../config/api';
+import { authFetch } from '../auth/authHeaders';
 import type { UserProfile } from '../auth/types';
 import { getStudentBookingsCache } from '../auth/vaultSync';
 import { evaluateAutomatedReminders, type EvaluatedReminder } from './reminderEngine';
@@ -111,9 +112,8 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       notifications: s.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
     }));
     if (id.startsWith('push_') && typeof fetch === 'function') {
-      fetch(getApiUrl(`/api/notifications/${encodeURIComponent(id)}/read`), {
+      authFetch(getApiUrl(`/api/notifications/${encodeURIComponent(id)}/read`), {
         method: 'POST',
-        credentials: 'include',
       }).catch(() => {});
     }
   },
@@ -130,9 +130,8 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     if (typeof fetch === 'function') {
       for (const n of currentNotifications) {
         if (!n.read && n.id.startsWith('push_')) {
-          fetch(getApiUrl(`/api/notifications/${encodeURIComponent(n.id)}/read`), {
+          authFetch(getApiUrl(`/api/notifications/${encodeURIComponent(n.id)}/read`), {
             method: 'POST',
-            credentials: 'include',
           }).catch(() => {});
         }
       }
@@ -189,9 +188,8 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     // 1. Fetch persisted Admin Push announcements & server reminders
     let serverPushes: AppNotification[] = [];
     try {
-      const res = await fetch(getApiUrl('/api/notifications/me'), {
+      const res = await authFetch(getApiUrl('/api/notifications/me'), {
         method: 'GET',
-        credentials: 'include',
       });
       if (res.ok) {
         const data = await res.json();
