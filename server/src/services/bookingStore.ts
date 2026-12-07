@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import crypto from 'crypto';
 import { userStore, type StudentLearningStage } from './userStore.js';
+import { generateDeterministicMeetCode, extractMeetingCode, type MeetProvisionStatus } from './googleMeetService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -39,14 +40,23 @@ export interface Booking {
   startTime: BookingStartTime;
   endTime: BookingEndTime;
   learningGoal: string;
+  status?: 'confirmed' | 'cancelled';
+  meetLink?: string;
+  meetUrl?: string;
+  meetingCode?: string;
+  meetStatus?: MeetProvisionStatus;
+  calendarEventId?: string;
   focusLessons?: BookingFocusLesson[];
   studentStageSnapshot?: StudentLearningStage;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export class BookingStore {
   private dataFilePath: string;
+  private cancelledFilePath: string;
   private bookings: Map<string, Booking> = new Map(); // key = id
+  private cancelledBookingIds: Set<string> = new Set();
 
   constructor(customPath?: string) {
     const isTestEnv =
@@ -75,20 +85,40 @@ export class BookingStore {
       }
       this.dataFilePath = path.join(dataDir, 'bookings.json');
     }
+    this.cancelledFilePath = `${this.dataFilePath}.cancelled.json`;
     this.loadFromDisk();
   }
 
   public loadFromDisk(): void {
     try {
+      this.cancelledBookingIds.clear();
+      if (fs.existsSync(this.cancelledFilePath)) {
+        const rawCancelled = fs.readFileSync(this.cancelledFilePath, 'utf8');
+        if (rawCancelled.trim()) {
+          const cancelledList: unknown = JSON.parse(rawCancelled);
+          if (Array.isArray(cancelledList)) {
+            for (const cid of cancelledList) {
+              if (typeof cid === 'string' && cid.trim()) {
+                this.cancelledBookingIds.add(cid.trim());
+              }
+            }
+          }
+        }
+      }
+
       if (fs.existsSync(this.dataFilePath)) {
         const raw = fs.readFileSync(this.dataFilePath, 'utf8');
         if (raw.trim()) {
           const list: Booking[] = JSON.parse(raw);
           this.bookings.clear();
           for (const b of list) {
-            if (b && b.id) {
-              this.bookings.set(b.id, b);
+            if (!b || !b.id) continue;
+            if (b.status === 'cancelled') {
+              this.cancelledBookingIds.add(b.id);
+              continue;
             }
+            if (this.cancelledBookingIds.has(b.id)) continue;
+            this.bookings.set(b.id, { ...b, status: 'confirmed' });
           }
         }
       } else {
@@ -97,6 +127,19 @@ export class BookingStore {
     } catch (err) {
       console.error('[BookingStore] Error loading bookings from disk:', err);
       this.bookings = new Map();
+    }
+  }
+
+  public saveCancelledToDisk(): void {
+    try {
+      const dir = path.dirname(this.cancelledFilePath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      const list = Array.from(this.cancelledBookingIds).slice(-500);
+      fs.writeFileSync(this.cancelledFilePath, JSON.stringify(list, null, 2), 'utf8');
+    } catch (err) {
+      console.error('[BookingStore] Error writing cancelled booking IDs to disk:', err);
     }
   }
 
@@ -124,27 +167,62 @@ export class BookingStore {
     }
   }
 
-  public rehydrateBookings(incomingBookings: Booking[]): Booking[] {
-    if (!Array.isArray(incomingBookings) || incomingBookings.length === 0) {
-      return this.getAllBookings();
+  public getCancelledBookingIds(): string[] {
+    return Array.from(this.cancelledBookingIds);
+  }
+
+  public isCancelled(id: string): boolean {
+    return this.cancelledBookingIds.has(id);
+  }
+
+  public markCancelled(id: string): void {
+    if (!id) return;
+    this.cancelledBookingIds.add(id);
+    const hadActive = this.bookings.delete(id);
+    if (hadActive) {
+      this.saveToDisk();
+    }
+    this.saveCancelledToDisk();
+  }
+
+  public rehydrateBookings(incomingBookings: Booking[], incomingCancelledIds?: string[]): Booking[] {
+    if (Array.isArray(incomingCancelledIds)) {
+      for (const cid of incomingCancelledIds) {
+        if (typeof cid === 'string' && cid.trim()) {
+          this.cancelledBookingIds.add(cid.trim());
+          this.bookings.delete(cid.trim());
+        }
+      }
     }
 
-    for (const b of incomingBookings) {
-      if (b && b.id && !this.bookings.has(b.id)) {
-        this.bookings.set(b.id, b);
+    if (Array.isArray(incomingBookings)) {
+      for (const b of incomingBookings) {
+        if (!b || !b.id) continue;
+        if (b.status === 'cancelled') {
+          this.cancelledBookingIds.add(b.id);
+          this.bookings.delete(b.id);
+          continue;
+        }
+        if (this.cancelledBookingIds.has(b.id)) continue;
+        if (!this.bookings.has(b.id)) {
+          this.bookings.set(b.id, { ...b, status: 'confirmed' });
+        }
       }
     }
 
     this.saveToDisk();
+    this.saveCancelledToDisk();
     return this.getAllBookings();
   }
 
   public getAllBookings(): Booking[] {
-    return Array.from(this.bookings.values()).sort((a, b) => {
-      const cmpDate = a.date.localeCompare(b.date);
-      if (cmpDate !== 0) return cmpDate;
-      return a.startTime.localeCompare(b.startTime);
-    });
+    return Array.from(this.bookings.values())
+      .filter((b) => b.status !== 'cancelled' && !this.cancelledBookingIds.has(b.id))
+      .sort((a, b) => {
+        const cmpDate = a.date.localeCompare(b.date);
+        if (cmpDate !== 0) return cmpDate;
+        return a.startTime.localeCompare(b.startTime);
+      });
   }
 
   public getBookingsForStudent(studentIdOrEmail: string): Booking[] {
@@ -207,6 +285,11 @@ export class BookingStore {
     maxWeeklyClasses?: number;
     focusLessons?: BookingFocusLesson[];
     studentStageSnapshot?: StudentLearningStage;
+    meetLink?: string;
+    meetUrl?: string;
+    meetingCode?: string;
+    meetStatus?: MeetProvisionStatus;
+    calendarEventId?: string;
   }): Booking {
     // 1. Verify Day of Week (Monday to Friday only)
     const dayOfWeek = this.getDayOfWeek(data.date);
@@ -287,8 +370,15 @@ export class BookingStore {
       }
     }
 
+    const id = `bkg_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+    const fallbackCode = generateDeterministicMeetCode(
+      `${id}:${data.studentEmail.toLowerCase()}:${data.date}:${slot.start}`
+    );
+    const resolvedMeetLink = (data.meetLink || data.meetUrl || `https://meet.google.com/${fallbackCode}`).trim();
+    const resolvedCode = (data.meetingCode || extractMeetingCode(resolvedMeetLink)).trim();
+
     const newBooking: Booking = {
-      id: `bkg_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+      id,
       studentId: data.studentId,
       studentName: data.studentName.trim(),
       studentEmail: data.studentEmail.trim().toLowerCase(),
@@ -298,6 +388,12 @@ export class BookingStore {
       startTime: slot.start,
       endTime: slot.end,
       learningGoal: data.learningGoal ? data.learningGoal.trim() : 'General Fluency & Pronunciation',
+      status: 'confirmed',
+      meetLink: resolvedMeetLink,
+      meetUrl: resolvedMeetLink,
+      meetingCode: resolvedCode,
+      meetStatus: data.meetStatus || 'auto_generated',
+      ...(data.calendarEventId ? { calendarEventId: data.calendarEventId } : {}),
       ...(Array.isArray(data.focusLessons) && data.focusLessons.length > 0 ? { focusLessons: data.focusLessons } : {}),
       ...(data.studentStageSnapshot ? { studentStageSnapshot: data.studentStageSnapshot } : {}),
       createdAt: new Date().toISOString(),
@@ -306,6 +402,70 @@ export class BookingStore {
     this.bookings.set(newBooking.id, newBooking);
     this.saveToDisk();
     return newBooking;
+  }
+
+  public rescheduleBooking(
+    id: string,
+    updates: {
+      date: string;
+      startTime: BookingStartTime;
+      meetLink?: string;
+      meetUrl?: string;
+      meetingCode?: string;
+      meetStatus?: MeetProvisionStatus;
+      calendarEventId?: string;
+    }
+  ): Booking {
+    const existing = this.bookings.get(id);
+    if (!existing || existing.status === 'cancelled' || this.cancelledBookingIds.has(id)) {
+      throw new Error('Booking not found or already cancelled.');
+    }
+
+    const dayOfWeek = this.getDayOfWeek(updates.date);
+    if (!dayOfWeek) {
+      throw new Error('Classes can only be scheduled Monday through Friday.');
+    }
+
+    const slot = VALID_SLOTS.find((s) => s.start === updates.startTime);
+    if (!slot) {
+      throw new Error('Invalid class time slot. Available hours are 14:00 to 20:00.');
+    }
+
+    for (const b of this.bookings.values()) {
+      if (b.id !== id && b.status !== 'cancelled' && b.date === updates.date && b.startTime === updates.startTime) {
+        throw new Error(`The slot on ${updates.date} at ${updates.startTime} is already booked.`);
+      }
+    }
+
+    const resolvedMeetLink = (
+      updates.meetLink ||
+      updates.meetUrl ||
+      existing.meetLink ||
+      existing.meetUrl ||
+      `https://meet.google.com/${generateDeterministicMeetCode(`${id}:${updates.date}:${slot.start}`)}`
+    ).trim();
+    const resolvedCode = (updates.meetingCode || existing.meetingCode || extractMeetingCode(resolvedMeetLink)).trim();
+
+    const updated: Booking = {
+      ...existing,
+      date: updates.date,
+      dayOfWeek,
+      startTime: slot.start,
+      endTime: slot.end,
+      status: 'confirmed',
+      meetLink: resolvedMeetLink,
+      meetUrl: resolvedMeetLink,
+      meetingCode: resolvedCode,
+      meetStatus: updates.meetStatus || existing.meetStatus || 'auto_generated',
+      ...(updates.calendarEventId || existing.calendarEventId
+        ? { calendarEventId: updates.calendarEventId || existing.calendarEventId }
+        : {}),
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.bookings.set(id, updated);
+    this.saveToDisk();
+    return updated;
   }
 
   public updateBookingFocusLessons(
@@ -351,7 +511,9 @@ export class BookingStore {
     }
 
     this.bookings.delete(id);
+    this.cancelledBookingIds.add(id);
     this.saveToDisk();
+    this.saveCancelledToDisk();
     return true;
   }
 }

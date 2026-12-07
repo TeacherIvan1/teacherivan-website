@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   BookOpen,
@@ -25,6 +25,7 @@ import { useAuthStore } from '../modules/auth/authStore';
 import { authFetch } from '../modules/auth/authHeaders';
 import { getApiUrl } from '../config/api';
 import {
+  BOOKINGS_UPDATED_EVENT,
   getStudentBookingsCache,
   saveStudentBookingsCache,
   type BookingRecord,
@@ -95,6 +96,13 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
   const [isGoalPickerOpen, setIsGoalPickerOpen] = useState(false);
   const [isSavingGoal, setIsSavingGoal] = useState(false);
   const [pinSuccessMsg, setPinSuccessMsg] = useState<string | null>(null);
+  const [, setBookingsSyncTick] = useState(0);
+
+  useEffect(() => {
+    const bump = () => setBookingsSyncTick((v) => v + 1);
+    window.addEventListener(BOOKINGS_UPDATED_EVENT, bump);
+    return () => window.removeEventListener(BOOKINGS_UPDATED_EVENT, bump);
+  }, []);
 
   const targetLevel = user?.learningGoals?.targetLevel || profile.cefrLevel || 'B1';
   const registeredGoal = user?.learningGoals?.primaryGoal || 'Daily Conversational Fluency';
@@ -1058,15 +1066,29 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
           </div>
         </div>
 
-        <button
-          id="map-go-schedule-btn"
-          type="button"
-          onClick={() => setActiveView('schedule')}
-          className="min-h-[42px] px-5 py-2 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-extrabold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 shadow-sm"
-        >
-          <Calendar size={14} aria-hidden="true" />
-          <span>{isEs ? 'Agendar Clases' : 'Class Booking'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {myBookings[0] && (myBookings[0].meetLink || myBookings[0].meetUrl) && (
+            <a
+              id="map-join-meet-btn"
+              href={myBookings[0].meetLink || myBookings[0].meetUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[42px] px-4 py-2 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[#091326] font-montserrat font-extrabold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shadow-sm"
+            >
+              <Video size={14} aria-hidden="true" />
+              <span>{isEs ? 'Unirse a Meet' : 'Join Meet'}</span>
+            </a>
+          )}
+          <button
+            id="map-go-schedule-btn"
+            type="button"
+            onClick={() => setActiveView('schedule')}
+            className="min-h-[42px] px-5 py-2 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-extrabold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 shadow-sm"
+          >
+            <Calendar size={14} aria-hidden="true" />
+            <span>{isEs ? 'Agendar Clases' : 'Class Booking'}</span>
+          </button>
+        </div>
       </div>
     </div>
   );

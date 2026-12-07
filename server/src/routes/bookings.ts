@@ -1,13 +1,18 @@
 import { Router, Request, Response } from 'express';
-import { bookingStore, BookingStartTime } from '../services/bookingStore.js';
+import { bookingStore, BookingStartTime, VALID_SLOTS } from '../services/bookingStore.js';
 import { googleDbService } from '../services/googleDbService.js';
+import {
+  provisionGoogleMeetForBooking,
+  updateGoogleMeetForReschedule,
+  cancelGoogleMeetEvent,
+} from '../services/googleMeetService.js';
 import { requireAuth, requireAdmin, optionalAuth, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
 
 /**
  * GET /api/bookings?weekStart=YYYY-MM-DD&force=true
- * Returns bookings for the specified week (or all if not specified)
+ * Returns active bookings for the specified week (or all if not specified) plus authoritative cancelled IDs
  */
 router.get('/', optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -23,6 +28,7 @@ router.get('/', optionalAuth, async (req: AuthenticatedRequest, res: Response) =
       status: 'ok',
       total: bookings.length,
       bookings,
+      cancelledBookingIds: bookingStore.getCancelledBookingIds(),
       googleDbStatus: googleDbService.getStatus(),
     });
   } catch (err: unknown) {
@@ -35,9 +41,9 @@ router.get('/', optionalAuth, async (req: AuthenticatedRequest, res: Response) =
 /**
  * POST /api/bookings
  * Body: { date, startTime, learningGoal }
- * Strictly authenticated; authoritatively binds to the logged-in student.
+ * Strictly authenticated; provisions Google Meet access automatically.
  */
-router.post('/', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+router.post('/', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const user = req.user!;
     const { date, startTime, learningGoal, focusLessons, studentStageSnapshot } = req.body || {};
@@ -57,7 +63,15 @@ router.post('/', requireAuth, (req: AuthenticatedRequest, res: Response) => {
       });
     }
 
-    // Determine weekly quota authoritatively from user record (ignore untrusted client body parameters)
+    const slot = VALID_SLOTS.find((s) => s.start === startTime);
+    if (!slot) {
+      return res.status(400).json({
+        error: 'Invalid class time slot. Available hours are 14:00 to 20:00.',
+        errorEs: 'Horario no válido. Las clases son de 14:00 a 20:00 BOT.',
+        errorEn: 'Invalid class time slot. Available hours are 14:00 to 20:00.',
+      });
+    }
+
     const plan = user.plan || (user.role === 'admin' ? 'executive' : 'free');
     let maxWeeklyClasses = 0;
     if (user.role === 'admin') {
@@ -82,17 +96,32 @@ router.post('/', requireAuth, (req: AuthenticatedRequest, res: Response) => {
       });
     }
 
+    const resolvedGoal = learningGoal || user.learningGoals?.primaryGoal || 'Daily Conversational Fluency';
+    const meetAccess = await provisionGoogleMeetForBooking({
+      studentName: user.fullName,
+      studentEmail: user.email,
+      date,
+      startTime: slot.start,
+      endTime: slot.end,
+      learningGoal: resolvedGoal,
+    });
+
     const booking = bookingStore.createBooking({
       studentId: user.id,
       studentName: user.fullName,
       studentEmail: user.email,
       studentCountry: user.country || 'Bolivia',
       date,
-      startTime: startTime as BookingStartTime,
-      learningGoal: learningGoal || user.learningGoals?.primaryGoal || 'Daily Conversational Fluency',
+      startTime: slot.start as BookingStartTime,
+      learningGoal: resolvedGoal,
       maxWeeklyClasses,
       focusLessons: Array.isArray(focusLessons) ? focusLessons : undefined,
       studentStageSnapshot: studentStageSnapshot || user.learningStage,
+      meetLink: meetAccess.meetLink,
+      meetUrl: meetAccess.meetUrl,
+      meetingCode: meetAccess.meetingCode,
+      meetStatus: meetAccess.meetStatus,
+      calendarEventId: meetAccess.calendarEventId,
     });
 
     googleDbService.upsertBookingInGoogleDb(booking).catch((dbErr) => {
@@ -102,16 +131,16 @@ router.post('/', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     return res.status(201).json({
       status: 'ok',
       booking,
+      bookings: bookingStore.getAllBookings(),
+      cancelledBookingIds: bookingStore.getCancelledBookingIds(),
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error('[POST /api/bookings Error]:', msg);
 
-    // Conflict if double booked
     if (msg.includes('already booked')) {
       return res.status(409).json({ error: msg });
     }
-    // Limit reached
     if (msg.includes('límite') || msg.includes('limit') || msg.includes('already have a class')) {
       return res.status(403).json({ error: msg });
     }
@@ -120,11 +149,107 @@ router.post('/', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   }
 });
 
+async function handleRescheduleBooking(req: AuthenticatedRequest, res: Response) {
+  try {
+    const user = req.user!;
+    const rawId = req.params.id;
+    const id = Array.isArray(rawId) ? rawId[0] : rawId;
+    const { date, startTime } = req.body || {};
+
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      return res.status(400).json({
+        error: 'Valid new date (YYYY-MM-DD) is required.',
+        errorEs: 'Se requiere una nueva fecha válida (AAAA-MM-DD).',
+        errorEn: 'Valid new date (YYYY-MM-DD) is required.',
+      });
+    }
+    if (!startTime) {
+      return res.status(400).json({
+        error: 'New class start time is required.',
+        errorEs: 'La nueva hora de inicio es obligatoria.',
+        errorEn: 'New class start time is required.',
+      });
+    }
+
+    const slot = VALID_SLOTS.find((s) => s.start === startTime);
+    if (!slot) {
+      return res.status(400).json({
+        error: 'Invalid class time slot. Available hours are 14:00 to 20:00.',
+        errorEs: 'Horario no válido. Las clases son de 14:00 a 20:00 BOT.',
+        errorEn: 'Invalid class time slot. Available hours are 14:00 to 20:00.',
+      });
+    }
+
+    const existing = bookingStore.getBookingById(id);
+    if (!existing || existing.status === 'cancelled' || bookingStore.isCancelled(id)) {
+      return res.status(404).json({
+        error: 'Booking not found or already cancelled.',
+        errorEs: 'No se encontró la reserva o ya fue cancelada.',
+        errorEn: 'Booking not found or already cancelled.',
+      });
+    }
+
+    const isOwner =
+      existing.studentId === user.id ||
+      existing.studentEmail.toLowerCase() === user.email.toLowerCase();
+    const isAdmin = user.role === 'admin';
+
+    if (!isOwner && !isAdmin) {
+      return res.status(403).json({
+        error: 'Forbidden: You cannot reschedule another student booking.',
+        errorEs: 'Acceso denegado: No puedes reprogramar la clase de otro estudiante.',
+        errorEn: 'Forbidden: You cannot reschedule another student booking.',
+      });
+    }
+
+    const meetAccess = await updateGoogleMeetForReschedule(existing, {
+      bookingId: existing.id,
+      studentName: existing.studentName,
+      studentEmail: existing.studentEmail,
+      date,
+      startTime: slot.start,
+      endTime: slot.end,
+      learningGoal: existing.learningGoal,
+    });
+
+    const updated = bookingStore.rescheduleBooking(id, {
+      date,
+      startTime: slot.start as BookingStartTime,
+      meetLink: meetAccess.meetLink,
+      meetUrl: meetAccess.meetUrl,
+      meetingCode: meetAccess.meetingCode,
+      meetStatus: meetAccess.meetStatus,
+      calendarEventId: meetAccess.calendarEventId,
+    });
+
+    googleDbService.upsertBookingInGoogleDb(updated).catch((dbErr) => {
+      console.warn('[Google DB] Async reschedule upsert notice:', dbErr);
+    });
+
+    return res.status(200).json({
+      status: 'ok',
+      booking: updated,
+      bookings: bookingStore.getAllBookings(),
+      cancelledBookingIds: bookingStore.getCancelledBookingIds(),
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[Reschedule Booking Error]:', msg);
+    if (msg.includes('already booked')) {
+      return res.status(409).json({ error: msg });
+    }
+    return res.status(400).json({ error: msg });
+  }
+}
+
+router.put('/:id', requireAuth, handleRescheduleBooking);
+router.patch('/:id/reschedule', requireAuth, handleRescheduleBooking);
+
 /**
  * DELETE /api/bookings/:id
- * Enforces ownership: only the student who owns the booking or an admin can delete.
+ * Enforces ownership; authoritatively removes booking and records tombstone so caches never resurrect it.
  */
-router.delete('/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+router.delete('/:id', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const user = req.user!;
     const rawId = req.params.id;
@@ -132,6 +257,17 @@ router.delete('/:id', requireAuth, (req: AuthenticatedRequest, res: Response) =>
 
     const booking = bookingStore.getBookingById(id);
     if (!booking) {
+      // Idempotent cancellation for already-deleted or stale client bookings
+      if (bookingStore.isCancelled(id) || user.role === 'admin') {
+        bookingStore.markCancelled(id);
+        await googleDbService.deleteBookingInGoogleDb(id).catch(() => {});
+        return res.status(200).json({
+          status: 'ok',
+          deletedId: id,
+          bookings: bookingStore.getAllBookings(),
+          cancelledBookingIds: bookingStore.getCancelledBookingIds(),
+        });
+      }
       return res.status(404).json({ error: 'Booking not found.' });
     }
 
@@ -153,6 +289,8 @@ router.delete('/:id', requireAuth, (req: AuthenticatedRequest, res: Response) =>
       return res.status(404).json({ error: 'Booking not found.' });
     }
 
+    cancelGoogleMeetEvent(booking.calendarEventId).catch(() => {});
+
     googleDbService.deleteBookingInGoogleDb(id).catch((dbErr) => {
       console.warn('[Google DB] Async cancel booking notice:', dbErr);
     });
@@ -160,6 +298,8 @@ router.delete('/:id', requireAuth, (req: AuthenticatedRequest, res: Response) =>
     return res.status(200).json({
       status: 'ok',
       deletedId: id,
+      bookings: bookingStore.getAllBookings(),
+      cancelledBookingIds: bookingStore.getCancelledBookingIds(),
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -219,7 +359,7 @@ router.patch('/:id/focus-lessons', requireAuth, (req: AuthenticatedRequest, res:
 
 /**
  * GET /api/bookings/export
- * Admin overview of all booked classes
+ * Admin overview of all active booked classes + cancelled tombstones
  */
 router.get('/export', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
   try {
@@ -228,6 +368,7 @@ router.get('/export', requireAdmin, (_req: AuthenticatedRequest, res: Response) 
       status: 'ok',
       total: all.length,
       bookings: all,
+      cancelledBookingIds: bookingStore.getCancelledBookingIds(),
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

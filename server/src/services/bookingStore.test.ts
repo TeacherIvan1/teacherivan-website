@@ -13,6 +13,10 @@ test('BookingStore - slot validation, booking creation, double booking preventio
     if (fs.existsSync(tmpPath)) {
       fs.unlinkSync(tmpPath);
     }
+    const cancelledPath = `${tmpPath}.cancelled.json`;
+    if (fs.existsSync(cancelledPath)) {
+      fs.unlinkSync(cancelledPath);
+    }
   });
 
   // 1. Initial State
@@ -62,6 +66,9 @@ test('BookingStore - slot validation, booking creation, double booking preventio
   assert.equal(booking1.dayOfWeek, 'Monday');
   assert.equal(booking1.startTime, '15:00');
   assert.equal(booking1.endTime, '16:00');
+  assert.equal(booking1.status, 'confirmed');
+  assert.ok(booking1.meetLink?.startsWith('https://meet.google.com/'));
+  assert.ok(booking1.meetingCode && /^[a-z]+-[a-z]+-[a-z]+$/i.test(booking1.meetingCode));
   assert.equal(store.getAllBookings().length, 1);
 
   // 6. Prevent another student from double booking the exact same slot
@@ -108,8 +115,31 @@ test('BookingStore - slot validation, booking creation, double booking preventio
     date: '2026-10-28',
     startTime: '17:00',
   });
-  assert.equal(rescheduled.startTime, '17:00');
+  // 10. In-place reschedule frees old slot, preserves Meet access, and tombstone prevents zombie resurrection
+  const moved = store.rescheduleBooking(rescheduled.id, {
+    date: '2026-10-29', // Thursday
+    startTime: '18:00',
+  });
+  assert.equal(moved.date, '2026-10-29');
+  assert.equal(moved.dayOfWeek, 'Thursday');
+  assert.equal(moved.startTime, '18:00');
+  assert.equal(moved.endTime, '19:00');
+  assert.equal(moved.meetLink, rescheduled.meetLink);
   assert.equal(store.getAllBookings().length, 1);
+
+  const cancelledOk = store.deleteBooking(moved.id, 'usr_1');
+  assert.equal(cancelledOk, true);
+  assert.equal(store.isCancelled(moved.id), true);
+  assert.equal(store.getAllBookings().length, 0);
+
+  // Attempting to rehydrate a cancelled booking must NEVER resurrect it
+  const afterStaleRehydrate = store.rehydrateBookings([moved]);
+  assert.equal(afterStaleRehydrate.length, 0);
+
+  // Even after disk reload, tombstone persists cleanly
+  const reloadedStore = new BookingStore(tmpPath);
+  assert.equal(reloadedStore.isCancelled(moved.id), true);
+  assert.equal(reloadedStore.rehydrateBookings([moved]).length, 0);
 });
 
 test('CurriculumGenerator - deterministic goal-based sprint returns 5 structured days matching objectives', () => {

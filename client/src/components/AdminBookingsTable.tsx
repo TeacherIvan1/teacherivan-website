@@ -1,11 +1,30 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { CalendarDays, RefreshCw, Download, MessageCircle, Clock, Trash2, CheckCircle2, FileSpreadsheet, Play, BookOpen } from 'lucide-react';
+import {
+  CalendarDays,
+  RefreshCw,
+  Download,
+  MessageCircle,
+  Clock,
+  Trash2,
+  FileSpreadsheet,
+  Play,
+  BookOpen,
+  Video,
+  Copy,
+  Check,
+  ExternalLink,
+} from 'lucide-react';
 import { getApiUrl } from '../config/api';
 import { useTranslation } from '../modules/i18n/languageStore';
 import { TEACHER_PHONE } from '../config/contact';
 import { useAuthStore } from '../modules/auth/authStore';
 import { authFetch } from '../modules/auth/authHeaders';
 import {
+  BOOKINGS_UPDATED_EVENT,
+  getCancelledBookingIds,
+  recordCancelledBookingIds,
+  isBookingActive,
+  purgeBookingFromAllLocalCaches,
   syncAndHealAdminData,
   saveAdminBookingsVault,
   getAdminRosterVault,
@@ -23,6 +42,7 @@ export const AdminBookingsTable: React.FC = () => {
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [sheetsStatus, setSheetsStatus] = useState<{
     configured: boolean;
     sheetId?: string;
@@ -52,9 +72,10 @@ export const AdminBookingsTable: React.FC = () => {
       if (force) {
         await authFetch(getApiUrl('/api/bookings?force=true')).catch(() => {});
       }
-      // Additive Union Sync: reads local vault, merges with server, self-heals server if needed
+      // Authoritative Union Sync: filters out all cancelled / tombstoned IDs
       const { bookings: merged } = await syncAndHealAdminData();
-      setBookings(merged);
+      const cancelledSet = new Set(getCancelledBookingIds());
+      setBookings(merged.filter((b) => isBookingActive(b, cancelledSet)));
       fetchSheetsStatus();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -68,9 +89,34 @@ export const AdminBookingsTable: React.FC = () => {
     fetchBookings();
   }, [fetchBookings]);
 
+  // Real-time live update whenever a booking is added, rescheduled, or cancelled anywhere in the app
+  useEffect(() => {
+    const handleBookingsChanged = () => {
+      const cancelledSet = new Set(getCancelledBookingIds());
+      fetchBookings(false).catch(() => {
+        setBookings((prev) => prev.filter((b) => isBookingActive(b, cancelledSet)));
+      });
+    };
+    window.addEventListener(BOOKINGS_UPDATED_EVENT, handleBookingsChanged);
+    return () => window.removeEventListener(BOOKINGS_UPDATED_EVENT, handleBookingsChanged);
+  }, [fetchBookings]);
+
   const handleExportCsv = () => {
     if (bookings.length === 0) return;
-    const headers = ['ID', 'Date', 'Day', 'Start Time', 'End Time', 'Student Name', 'Student Email', 'Country', 'Learning Goal', 'Created At'];
+    const headers = [
+      'ID',
+      'Date',
+      'Day',
+      'Start Time',
+      'End Time',
+      'Student Name',
+      'Student Email',
+      'Country',
+      'Learning Goal',
+      'Meet Link',
+      'Meeting Code',
+      'Created At',
+    ];
     const rows = bookings.map((b) => [
       b.id,
       b.date,
@@ -81,6 +127,8 @@ export const AdminBookingsTable: React.FC = () => {
       b.studentEmail,
       `"${b.studentCountry}"`,
       `"${b.learningGoal.replace(/"/g, '""')}"`,
+      b.meetLink || b.meetUrl || '',
+      b.meetingCode || '',
       b.createdAt,
     ]);
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
@@ -93,18 +141,35 @@ export const AdminBookingsTable: React.FC = () => {
     document.body.removeChild(link);
   };
 
+  const handleCopyMeet = async (b: BookingRecord) => {
+    const url = b.meetLink || b.meetUrl;
+    if (!url || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId(b.id);
+      setTimeout(() => setCopiedId((curr) => (curr === b.id ? null : curr)), 2000);
+    } catch {}
+  };
+
   const handleCancel = async (id: string) => {
-    if (!window.confirm('Cancel this class booking from database?')) return;
+    if (!window.confirm(isEs ? '¿Cancelar y eliminar esta clase agendada?' : 'Cancel this class booking from database?')) return;
+
+    // Immediately remove from Dev Mode screen, local vaults, and record tombstone
+    const remaining = bookings.filter((b) => b.id !== id);
+    setBookings(remaining);
+    purgeBookingFromAllLocalCaches(id);
+
     try {
       await ensureSessionToken();
       const res = await authFetch(getApiUrl(`/api/bookings/${id}`), {
         method: 'DELETE',
       });
-      if (res.ok) {
-        const updated = bookings.filter((b) => b.id !== id);
-        setBookings(updated);
-        saveAdminBookingsVault(updated);
-        await fetchBookings();
+      const data = await res.json().catch(() => ({}));
+      if (Array.isArray(data.cancelledBookingIds)) {
+        recordCancelledBookingIds(data.cancelledBookingIds);
+      }
+      if (res.ok || res.status === 404) {
+        await fetchBookings(true);
       }
     } catch {}
   };
@@ -293,6 +358,34 @@ export const AdminBookingsTable: React.FC = () => {
                       <Clock size={11} />
                       <span>{b.startTime}–{b.endTime}</span>
                     </span>
+                    {(b.meetLink || b.meetUrl) && (
+                      <div className="mt-1 flex items-center gap-1">
+                        <a
+                          id={`admin-meet-link-${b.id}`}
+                          href={b.meetLink || b.meetUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500 hover:text-[#091326] font-mono text-[10px] font-bold transition-colors"
+                          title={b.meetLink || b.meetUrl}
+                        >
+                          <Video size={10} aria-hidden="true" />
+                          <span>Meet</span>
+                          <ExternalLink size={9} aria-hidden="true" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyMeet(b)}
+                          className="p-1 rounded bg-[#1A3153] border border-[#A7C7E7]/25 text-[#A7C7E7] hover:text-[#FAFAFA] cursor-pointer"
+                          title={isEs ? 'Copiar enlace Meet' : 'Copy Meet link'}
+                        >
+                          {copiedId === b.id ? (
+                            <Check size={10} className="text-emerald-400" />
+                          ) : (
+                            <Copy size={10} />
+                          )}
+                        </button>
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell className="py-3 px-3">
                     <div className="font-semibold text-[#FAFAFA]">{b.studentName}</div>

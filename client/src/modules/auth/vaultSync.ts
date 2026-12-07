@@ -19,6 +19,10 @@ import { authFetch } from './authHeaders';
 export const ROSTER_VAULT_KEY = 'ti_admin_roster_vault';
 export const BOOKINGS_VAULT_KEY = 'ti_admin_bookings_vault';
 export const STUDENT_BOOKINGS_CACHE_KEY = 'ti_student_bookings_cache';
+export const CANCELLED_BOOKINGS_KEY = 'ti_cancelled_booking_ids';
+export const BOOKINGS_UPDATED_EVENT = 'ti:bookings-updated';
+
+export type MeetProvisionStatus = 'calendar_created' | 'configured_room' | 'auto_generated';
 
 export interface BookingFocusLesson {
   id: string;
@@ -39,9 +43,16 @@ export interface BookingRecord {
   startTime: string;
   endTime: string;
   learningGoal: string;
+  status?: 'confirmed' | 'cancelled';
+  meetLink?: string;
+  meetUrl?: string;
+  meetingCode?: string;
+  meetStatus?: MeetProvisionStatus;
+  calendarEventId?: string;
   focusLessons?: BookingFocusLesson[];
   studentStageSnapshot?: StudentLearningStage;
   createdAt: string;
+  updatedAt?: string;
 }
 
 function safeGetJson<T>(key: string, defaultValue: T): T {
@@ -121,25 +132,75 @@ export function saveAdminRosterVault(users: UserProfile[]): void {
   safeSetJson(ROSTER_VAULT_KEY, cleanUsers);
 }
 
+export function getCancelledBookingIds(): string[] {
+  const list = safeGetJson<unknown[]>(CANCELLED_BOOKINGS_KEY, []);
+  if (!Array.isArray(list)) return [];
+  return list.filter((id): id is string => typeof id === 'string' && id.trim().length > 0);
+}
+
+export function recordCancelledBookingIds(ids: string[]): string[] {
+  const validIncoming = (Array.isArray(ids) ? ids : [])
+    .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+    .map((id) => id.trim());
+  const existing = getCancelledBookingIds();
+  const merged = Array.from(new Set([...existing, ...validIncoming])).slice(-500);
+  if (validIncoming.length > 0) {
+    safeSetJson(CANCELLED_BOOKINGS_KEY, merged);
+  }
+  return merged;
+}
+
+export function isBookingActive(
+  b: BookingRecord | null | undefined,
+  cancelledSet?: Set<string>
+): b is BookingRecord {
+  if (!b || !b.id) return false;
+  if (b.status === 'cancelled') return false;
+  if (cancelledSet && cancelledSet.has(b.id)) return false;
+  return !isSyntheticFixtureUser({ email: b.studentEmail, fullName: b.studentName });
+}
+
+export function notifyBookingsUpdated(detail?: {
+  cancelledId?: string;
+  booking?: BookingRecord;
+}): void {
+  if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(BOOKINGS_UPDATED_EVENT, { detail }));
+  }
+}
+
 export function getAdminBookingsVault(): BookingRecord[] {
   const bookings = safeGetJson<BookingRecord[]>(BOOKINGS_VAULT_KEY, []);
-  return Array.isArray(bookings) ? bookings : [];
+  if (!Array.isArray(bookings)) return [];
+  const cancelledSet = new Set(getCancelledBookingIds());
+  return bookings.filter((b) => isBookingActive(b, cancelledSet));
 }
 
 export function saveAdminBookingsVault(bookings: BookingRecord[]): void {
-  safeSetJson(BOOKINGS_VAULT_KEY, bookings);
+  const cancelledSet = new Set(getCancelledBookingIds());
+  const clean = (Array.isArray(bookings) ? bookings : []).filter((b) =>
+    isBookingActive(b, cancelledSet)
+  );
+  safeSetJson(BOOKINGS_VAULT_KEY, clean);
 }
 
 export function getStudentBookingsCache(): BookingRecord[] {
   const bookings = safeGetJson<BookingRecord[]>(STUDENT_BOOKINGS_CACHE_KEY, []);
-  return Array.isArray(bookings) ? bookings : [];
+  if (!Array.isArray(bookings)) return [];
+  const cancelledSet = new Set(getCancelledBookingIds());
+  return bookings.filter((b) => isBookingActive(b, cancelledSet));
 }
 
 export function saveStudentBookingsCache(bookings: BookingRecord[]): void {
-  safeSetJson(STUDENT_BOOKINGS_CACHE_KEY, bookings);
+  const cancelledSet = new Set(getCancelledBookingIds());
+  const clean = (Array.isArray(bookings) ? bookings : []).filter((b) =>
+    isBookingActive(b, cancelledSet)
+  );
+  safeSetJson(STUDENT_BOOKINGS_CACHE_KEY, clean);
 }
 
 export function addStudentBookingToCache(booking: BookingRecord): void {
+  if (!isBookingActive(booking)) return;
   const current = getStudentBookingsCache();
   const filtered = current.filter((b) => b.id !== booking.id);
   const updated = [...filtered, booking];
@@ -147,9 +208,26 @@ export function addStudentBookingToCache(booking: BookingRecord): void {
 }
 
 export function removeStudentBookingFromCache(bookingId: string): void {
+  recordCancelledBookingIds([bookingId]);
   const current = getStudentBookingsCache();
   const updated = current.filter((b) => b.id !== bookingId);
   saveStudentBookingsCache(updated);
+}
+
+export function purgeBookingFromAllLocalCaches(bookingId: string): void {
+  if (!bookingId) return;
+  recordCancelledBookingIds([bookingId]);
+  saveStudentBookingsCache(getStudentBookingsCache().filter((b) => b.id !== bookingId));
+  saveAdminBookingsVault(getAdminBookingsVault().filter((b) => b.id !== bookingId));
+  notifyBookingsUpdated({ cancelledId: bookingId });
+}
+
+export function upsertBookingInAllLocalCaches(booking: BookingRecord): void {
+  if (!isBookingActive(booking)) return;
+  addStudentBookingToCache(booking);
+  const adminCurrent = getAdminBookingsVault().filter((b) => b.id !== booking.id);
+  saveAdminBookingsVault([...adminCurrent, booking]);
+  notifyBookingsUpdated({ booking });
 }
 
 // -----------------------------------------------------------------------------
@@ -235,25 +313,35 @@ export function mergeUsersAdditive(
 }
 
 /**
- * Merges local vault bookings and server bookings without losing appointments.
+ * Merges local vault bookings and server bookings without losing appointments,
+ * while strictly excluding any cancelled/tombstoned bookings.
  */
 export function mergeBookingsAdditive(
   localBookings: BookingRecord[],
-  serverBookings: BookingRecord[]
+  serverBookings: BookingRecord[],
+  extraCancelledIds: string[] = []
 ): BookingRecord[] {
-  const bookingMap = new Map<string, BookingRecord>();
+  const cancelledSet = new Set<string>([
+    ...getCancelledBookingIds(),
+    ...(Array.isArray(extraCancelledIds) ? extraCancelledIds : []),
+  ]);
+  for (const b of [...localBookings, ...serverBookings]) {
+    if (b && b.id && b.status === 'cancelled') {
+      cancelledSet.add(b.id);
+    }
+  }
 
-  // Use ID or composite key (date + startTime + studentEmail)
+  const bookingMap = new Map<string, BookingRecord>();
   const getSlotKey = (b: BookingRecord) => `${b.date}_${b.startTime}_${normalizeEmail(b.studentEmail)}`;
 
   for (const b of localBookings) {
-    if (!b || !b.id || isSyntheticFixtureUser({ email: b.studentEmail, fullName: b.studentName })) continue;
+    if (!isBookingActive(b, cancelledSet)) continue;
     bookingMap.set(b.id, b);
   }
 
   for (const s of serverBookings) {
-    if (!s || !s.id || isSyntheticFixtureUser({ email: s.studentEmail, fullName: s.studentName })) continue;
-    // Overwrite with server version if ID matches (server is authoritative on modifications)
+    if (!isBookingActive(s, cancelledSet)) continue;
+    // Server is authoritative for modifications, reschedules, and Meet URLs
     bookingMap.set(s.id, s);
   }
 
@@ -279,12 +367,13 @@ export async function syncAndHealAdminData(): Promise<{
   users: UserProfile[];
   bookings: BookingRecord[];
 }> {
-  // Step 1: Read local vaults
+  // Step 1: Read local vaults & known cancelled tombstones
   const localVaultUsers = getAdminRosterVault();
   const localVaultBookings = getAdminBookingsVault();
 
   let serverUsers: UserProfile[] = [];
   let serverBookings: BookingRecord[] = [];
+  let serverCancelledIds: string[] = [];
 
   // Step 2: Fetch current server data in parallel using HttpOnly session cookie
   try {
@@ -300,16 +389,21 @@ export async function syncAndHealAdminData(): Promise<{
     if (bookingsRes.ok) {
       const data = await bookingsRes.json();
       serverBookings = data.bookings || [];
+      if (Array.isArray(data.cancelledBookingIds)) {
+        serverCancelledIds = data.cancelledBookingIds;
+        recordCancelledBookingIds(serverCancelledIds);
+      }
     }
   } catch (fetchErr) {
     console.warn('[VaultSync] Server fetch notice (offline or waking up):', fetchErr);
   }
 
-  // Step 3: Perform additive union merge
+  // Step 3: Perform additive union merge while excluding any cancelled IDs
+  const allCancelledIds = Array.from(new Set([...getCancelledBookingIds(), ...serverCancelledIds]));
   const mergedUsers = mergeUsersAdditive(localVaultUsers, serverUsers);
-  const mergedBookings = mergeBookingsAdditive(localVaultBookings, serverBookings);
+  const mergedBookings = mergeBookingsAdditive(localVaultBookings, serverBookings, allCancelledIds);
 
-  // Step 4: Detect if server is missing records present in local vault
+  // Step 4: Detect if server is missing active records present in local vault
   const serverMissingUsers = mergedUsers.filter(
     (mu) => !serverUsers.some((su) => normalizeEmail(su.email) === normalizeEmail(mu.email))
   );
@@ -330,6 +424,7 @@ export async function syncAndHealAdminData(): Promise<{
         body: JSON.stringify({
           users: mergedUsers,
           bookings: mergedBookings,
+          cancelledBookingIds: allCancelledIds,
         }),
       });
       console.log('[VaultSync] Server successfully rehydrated.');
@@ -338,13 +433,11 @@ export async function syncAndHealAdminData(): Promise<{
     }
   }
 
-  // Step 5: Save merged union back to localStorage
+  // Step 5: Persist cleaned vaults (always write bookings vault so cancelling the last class clears storage cleanly)
   if (mergedUsers.length > 0) {
     saveAdminRosterVault(mergedUsers);
   }
-  if (mergedBookings.length > 0) {
-    saveAdminBookingsVault(mergedBookings);
-  }
+  saveAdminBookingsVault(mergedBookings);
 
   return { users: mergedUsers, bookings: mergedBookings };
 }

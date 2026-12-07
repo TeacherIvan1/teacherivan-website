@@ -26,10 +26,13 @@ test('GoogleDbService - headers and schema validation', () => {
   assert.equal(USER_SHEET_HEADERS[19], 'Personal Objective / Notes');
   assert.equal(USER_SHEET_HEADERS[20], 'Password Hash');
 
-  assert.equal(BOOKING_SHEET_HEADERS.length, 12);
+  assert.equal(BOOKING_SHEET_HEADERS.length, 15);
   assert.equal(BOOKING_SHEET_HEADERS[0], 'Booking ID');
   assert.equal(BOOKING_SHEET_HEADERS[1], 'Date');
   assert.equal(BOOKING_SHEET_HEADERS[10], 'Status');
+  assert.equal(BOOKING_SHEET_HEADERS[12], 'Meet Link');
+  assert.equal(BOOKING_SHEET_HEADERS[13], 'Meeting Code');
+  assert.equal(BOOKING_SHEET_HEADERS[14], 'Meet Status');
 });
 
 test('GoogleDbService - User row serialization and deserialization', () => {
@@ -109,17 +112,23 @@ test('GoogleDbService - Booking row serialization and deserialization', () => {
     startTime: '16:00',
     endTime: '17:00',
     learningGoal: 'Tech & Job Interviews',
+    meetLink: 'https://meet.google.com/abc-defg-hij',
+    meetingCode: 'abc-defg-hij',
+    meetStatus: 'auto_generated',
     createdAt: '2026-11-20T10:00:00.000Z',
   };
 
   const row = service.bookingToRow(mockBooking);
-  assert.equal(row.length, 12);
+  assert.equal(row.length, 15);
   assert.equal(row[0], 'bkg_2026_test');
   assert.equal(row[1], '2026-11-23');
   assert.equal(row[2], 'Monday');
   assert.equal(row[3], '16:00');
   assert.equal(row[4], '17:00');
   assert.equal(row[10], 'CONFIRMED');
+  assert.equal(row[12], 'https://meet.google.com/abc-defg-hij');
+  assert.equal(row[13], 'abc-defg-hij');
+  assert.equal(row[14], 'auto_generated');
 
   const parsed = service.rowToBooking(row);
   assert.ok(parsed);
@@ -128,6 +137,14 @@ test('GoogleDbService - Booking row serialization and deserialization', () => {
   assert.equal(parsed.startTime, '16:00');
   assert.equal(parsed.endTime, '17:00');
   assert.equal(parsed.studentEmail, 'test@example.com');
+  assert.equal(parsed.meetLink, 'https://meet.google.com/abc-defg-hij');
+  assert.equal(parsed.meetingCode, 'abc-defg-hij');
+
+  // Legacy 12-col row compatibility
+  const parsedLegacy12 = service.rowToBooking(row.slice(0, 12));
+  assert.ok(parsedLegacy12);
+  assert.equal(parsedLegacy12.id, 'bkg_2026_test');
+  assert.equal(parsedLegacy12.meetLink, undefined);
 
   // Cancelled booking should be skipped
   const cancelledRow = [...row];

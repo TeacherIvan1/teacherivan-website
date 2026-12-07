@@ -155,6 +155,9 @@ export const BOOKING_SHEET_HEADERS = [
   'Learning Goal',
   'Status',
   'Created At',
+  'Meet Link',
+  'Meeting Code',
+  'Meet Status',
 ];
 
 export interface GoogleDbStatus {
@@ -283,7 +286,7 @@ export class GoogleDbService {
           addSheet: {
             properties: {
               title: 'Bookings',
-              gridProperties: { rowCount: 1000, columnCount: 12 },
+              gridProperties: { rowCount: 1000, columnCount: 15 },
             },
           },
         });
@@ -319,13 +322,18 @@ export class GoogleDbService {
 
       const bookingHeaderRes = await this.sheetsClient.spreadsheets.values.get({
         spreadsheetId: this.spreadsheetId,
-        range: 'Bookings!A1:L1',
+        range: 'Bookings!A1:O1',
       });
 
-      if (!bookingHeaderRes.data.values || bookingHeaderRes.data.values.length === 0 || !bookingHeaderRes.data.values[0]?.length) {
+      const currentBookingHeaders = bookingHeaderRes.data.values?.[0] || [];
+      if (
+        !bookingHeaderRes.data.values ||
+        bookingHeaderRes.data.values.length === 0 ||
+        currentBookingHeaders.length < BOOKING_SHEET_HEADERS.length
+      ) {
         await this.sheetsClient.spreadsheets.values.update({
           spreadsheetId: this.spreadsheetId,
-          range: 'Bookings!A1:L1',
+          range: 'Bookings!A1:O1',
           valueInputOption: 'RAW',
           requestBody: { values: [BOOKING_SHEET_HEADERS] },
         });
@@ -441,7 +449,7 @@ export class GoogleDbService {
   }
 
   /**
-   * Convert a Booking entity to a 12-column array
+   * Convert a Booking entity to a 15-column array
    */
   public bookingToRow(b: Booking): (string | number)[] {
     return [
@@ -455,8 +463,11 @@ export class GoogleDbService {
       b.studentEmail || '',
       b.studentCountry || '',
       b.learningGoal || '',
-      'CONFIRMED',
+      b.status === 'cancelled' ? 'CANCELLED' : 'CONFIRMED',
       b.createdAt || '',
+      b.meetLink || b.meetUrl || '',
+      b.meetingCode || '',
+      b.meetStatus || '',
     ];
   }
 
@@ -477,6 +488,9 @@ export class GoogleDbService {
     const learningGoal = row[9] ? String(row[9]).trim() : 'Daily Conversational Fluency';
     const status = row[10] ? String(row[10]).trim().toUpperCase() : 'CONFIRMED';
     const createdAt = row[11] ? String(row[11]).trim() : new Date().toISOString();
+    const meetLink = row[12] ? String(row[12]).trim() : undefined;
+    const meetingCode = row[13] ? String(row[13]).trim() : undefined;
+    const meetStatus = (row[14] ? String(row[14]).trim() : undefined) as Booking['meetStatus'];
 
     if (!id || !date || !startTime || status === 'CANCELLED') {
       return null;
@@ -493,6 +507,10 @@ export class GoogleDbService {
       startTime,
       endTime: endTime || '15:00',
       learningGoal,
+      status: 'confirmed',
+      ...(meetLink ? { meetLink, meetUrl: meetLink } : {}),
+      ...(meetingCode ? { meetingCode } : {}),
+      ...(meetStatus ? { meetStatus } : {}),
       createdAt,
     };
   }
@@ -549,20 +567,27 @@ export class GoogleDbService {
       // 2. Sync Bookings Tab
       const bookingsRes = await this.sheetsClient.spreadsheets.values.get({
         spreadsheetId: this.spreadsheetId,
-        range: 'Bookings!A2:L',
+        range: 'Bookings!A2:O',
       });
 
       const bookingRows = bookingsRes.data.values || [];
       const parsedBookings: Booking[] = [];
+      const sheetCancelledIds: string[] = [];
       for (const row of bookingRows) {
+        const rawId = row?.[0] ? String(row[0]).trim() : '';
+        const rawStatus = row?.[10] ? String(row[10]).trim().toUpperCase() : '';
+        if (rawId && rawStatus === 'CANCELLED') {
+          sheetCancelledIds.push(rawId);
+          continue;
+        }
         const b = this.rowToBooking(row);
         if (b && !isSyntheticTestUser({ email: b.studentEmail, fullName: b.studentName })) {
           parsedBookings.push(b);
         }
       }
 
-      if (parsedBookings.length > 0) {
-        bookingStore.rehydrateBookings(parsedBookings);
+      if (parsedBookings.length > 0 || sheetCancelledIds.length > 0) {
+        bookingStore.rehydrateBookings(parsedBookings, sheetCancelledIds);
       }
 
       this.lastSyncTimestamp = Date.now();
@@ -708,7 +733,7 @@ export class GoogleDbService {
       if (targetRowIndex > 0) {
         await this.sheetsClient.spreadsheets.values.update({
           spreadsheetId: this.spreadsheetId,
-          range: `Bookings!A${targetRowIndex}:L${targetRowIndex}`,
+          range: `Bookings!A${targetRowIndex}:O${targetRowIndex}`,
           valueInputOption: 'RAW',
           requestBody: { values: [rowValues] },
         });
@@ -716,7 +741,7 @@ export class GoogleDbService {
       } else {
         await this.sheetsClient.spreadsheets.values.append({
           spreadsheetId: this.spreadsheetId,
-          range: 'Bookings!A:L',
+          range: 'Bookings!A:O',
           valueInputOption: 'RAW',
           insertDataOption: 'INSERT_ROWS',
           requestBody: { values: [rowValues] },

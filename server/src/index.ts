@@ -227,7 +227,7 @@ app.get('/api/users/export', requireAdmin, async (req: AuthenticatedRequest, res
 // POST /api/users/rehydrate-roster
 app.post('/api/users/rehydrate-roster', optionalAuth, (req: AuthenticatedRequest, res) => {
   try {
-    const { users, bookings } = req.body || {};
+    const { users, bookings, cancelledBookingIds } = req.body || {};
     const callingUser = req.user;
 
     if (Array.isArray(users) && users.length > 0) {
@@ -238,24 +238,32 @@ app.post('/api/users/rehydrate-roster', optionalAuth, (req: AuthenticatedRequest
       }
     }
 
-    let safeBookings = bookings || [];
+    let safeBookings = Array.isArray(bookings) ? bookings : [];
+    const safeCancelledIds = Array.isArray(cancelledBookingIds)
+      ? cancelledBookingIds.filter((cid: unknown): cid is string => typeof cid === 'string' && cid.trim().length > 0)
+      : [];
+
     if (callingUser && callingUser.role !== 'admin') {
       safeBookings = safeBookings.filter(
         (b: any) =>
           b &&
+          b.status !== 'cancelled' &&
           (b.studentId === callingUser.id ||
             userStore.normalizeEmail(b.studentEmail) === userStore.normalizeEmail(callingUser.email))
       );
     } else if (!callingUser) {
       safeBookings = [];
+    } else {
+      safeBookings = safeBookings.filter((b: any) => b && b.status !== 'cancelled');
     }
 
     const mergedUsers = (callingUser && callingUser.role === 'admin' && users)
       ? userStore.rehydrateRoster(users)
       : userStore.getAllUsers();
-    const mergedBookings = safeBookings.length > 0
-      ? bookingStore.rehydrateBookings(safeBookings)
-      : bookingStore.getAllBookings();
+    const mergedBookings =
+      safeBookings.length > 0 || safeCancelledIds.length > 0
+        ? bookingStore.rehydrateBookings(safeBookings, safeCancelledIds)
+        : bookingStore.getAllBookings();
 
     return res.status(200).json({
       status: 'ok',
@@ -263,6 +271,7 @@ app.post('/api/users/rehydrate-roster', optionalAuth, (req: AuthenticatedRequest
       totalBookings: mergedBookings.length,
       users: mergedUsers,
       bookings: mergedBookings,
+      cancelledBookingIds: bookingStore.getCancelledBookingIds(),
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

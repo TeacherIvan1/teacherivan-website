@@ -174,3 +174,54 @@ test('vaultSync - filters out Valeria Mendoza synthetic records and #ERROR! phon
   assert.equal(merged[0].email, 'lucia@gmail.com');
   assert.equal(merged[0].phoneNumber, '');
 });
+
+test('vaultSync - excludes cancelled bookings and tombstoned IDs so deleted slots never resurface', () => {
+  const staleLocal: BookingRecord[] = [
+    {
+      id: 'bkg_cancelled_1',
+      studentId: 'usr_carlos',
+      studentName: 'Carlos Mendoza',
+      studentEmail: 'carlos@techcorp.com',
+      studentCountry: 'Bolivia',
+      date: '2026-12-08',
+      dayOfWeek: 'Tuesday',
+      startTime: '15:00',
+      endTime: '16:00',
+      learningGoal: 'Career',
+      createdAt: '2026-12-01T10:00:00.000Z',
+    },
+    {
+      id: 'bkg_status_cancelled_2',
+      studentId: 'usr_ana',
+      studentName: 'Ana Gomez',
+      studentEmail: 'ana@gmail.com',
+      studentCountry: 'Bolivia',
+      date: '2026-12-09',
+      dayOfWeek: 'Wednesday',
+      startTime: '16:00',
+      endTime: '17:00',
+      learningGoal: 'Fluency',
+      status: 'cancelled',
+      createdAt: '2026-12-01T10:00:00.000Z',
+    },
+    {
+      id: 'bkg_active_3',
+      studentId: 'usr_luis',
+      studentName: 'Luis Arce',
+      studentEmail: 'luis@gmail.com',
+      studentCountry: 'Bolivia',
+      date: '2026-12-10',
+      dayOfWeek: 'Thursday',
+      startTime: '17:00',
+      endTime: '18:00',
+      learningGoal: 'Travel',
+      meetLink: 'https://meet.google.com/abc-defg-hij',
+      createdAt: '2026-12-01T10:00:00.000Z',
+    },
+  ];
+
+  const merged = mergeBookingsAdditive(staleLocal, [], ['bkg_cancelled_1']);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].id, 'bkg_active_3');
+  assert.equal(merged[0].meetLink, 'https://meet.google.com/abc-defg-hij');
+});

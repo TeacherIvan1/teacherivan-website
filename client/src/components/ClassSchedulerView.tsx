@@ -18,6 +18,10 @@ import {
   Play,
   Target,
   Pin,
+  Video,
+  Copy,
+  Check,
+  CalendarPlus,
 } from 'lucide-react';
 import { useAuthStore } from '../modules/auth/authStore';
 import type { StudentLearningStage } from '../modules/auth/types';
@@ -26,12 +30,18 @@ import { useTranslation } from '../modules/i18n/languageStore';
 import { getApiUrl } from '../config/api';
 import { TEACHER_PHONE } from '../config/contact';
 import {
+  BOOKINGS_UPDATED_EVENT,
+  getCancelledBookingIds,
+  recordCancelledBookingIds,
+  isBookingActive,
   getStudentBookingsCache,
   saveStudentBookingsCache,
-  addStudentBookingToCache,
-  removeStudentBookingFromCache,
+  purgeBookingFromAllLocalCaches,
+  upsertBookingInAllLocalCaches,
   mergeBookingsAdditive,
   type BookingFocusLesson,
+  type BookingRecord,
+  type MeetProvisionStatus,
 } from '../modules/auth/vaultSync';
 import {
   buildPersonalizedPathSections,
@@ -63,9 +73,57 @@ export interface Booking {
   startTime: string;
   endTime: string;
   learningGoal: string;
+  status?: 'confirmed' | 'cancelled';
+  meetLink?: string;
+  meetUrl?: string;
+  meetingCode?: string;
+  meetStatus?: MeetProvisionStatus;
+  calendarEventId?: string;
   focusLessons?: BookingFocusLesson[];
   studentStageSnapshot?: StudentLearningStage;
   createdAt: string;
+  updatedAt?: string;
+}
+
+function downloadBookingIcs(booking: Booking): void {
+  const compactDate = booking.date.replace(/-/g, '');
+  const startCompact = `${booking.startTime.replace(':', '')}00`;
+  const endCompact = `${booking.endTime.replace(':', '')}00`;
+  const meetUrl = booking.meetLink || booking.meetUrl || '';
+  const summary = `Teacher Ivan 1-on-1 English Class (${booking.startTime} BOT)`;
+  const description = [
+    `Goal: ${booking.learningGoal}`,
+    meetUrl ? `Google Meet: ${meetUrl}` : '',
+    'Platform: https://teacherivan.com',
+  ]
+    .filter(Boolean)
+    .join('\\n');
+
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Teacher Ivan//Class Scheduler//EN',
+    'BEGIN:VEVENT',
+    `UID:${booking.id}@teacherivan.com`,
+    `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').split('.')[0]}Z`,
+    `DTSTART;TZID=America/La_Paz:${compactDate}T${startCompact}`,
+    `DTEND;TZID=America/La_Paz:${compactDate}T${endCompact}`,
+    `SUMMARY:${summary}`,
+    `DESCRIPTION:${description}`,
+    meetUrl ? `LOCATION:${meetUrl}` : 'LOCATION:Online (Teacher Ivan)',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+
+  const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `teacher-ivan-${booking.date}-${booking.startTime.replace(':', '')}.ics`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function getMondayOfWeek(offsetWeeks = 0): Date {
@@ -107,6 +165,8 @@ export const ClassSchedulerView: React.FC = () => {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [savingFocusBookingId, setSavingFocusBookingId] = useState<string | null>(null);
+  const [reschedulingBooking, setReschedulingBooking] = useState<Booking | null>(null);
+  const [copiedMeetId, setCopiedMeetId] = useState<string | null>(null);
 
   const mondayDate = getMondayOfWeek(weekOffset);
   const mondayIso = formatIsoDate(mondayDate);
@@ -128,18 +188,29 @@ export const ClassSchedulerView: React.FC = () => {
     };
   });
 
-  const fetchBookings = useCallback(async () => {
+  const fetchBookings = useCallback(async (force = false) => {
     setIsLoading(true);
     setActionError(null);
     try {
-      const res = await authFetch(getApiUrl(`/api/bookings?weekStart=${mondayIso}`));
-      const data = res.ok ? await res.json() : { bookings: [] };
-      const serverBookings: Booking[] = data.bookings || [];
+      const res = await authFetch(
+        getApiUrl(`/api/bookings?weekStart=${mondayIso}${force ? '&force=true' : ''}`)
+      );
+      const data = res.ok ? await res.json() : { bookings: [], cancelledBookingIds: [] };
+      const serverCancelledIds: string[] = Array.isArray(data.cancelledBookingIds)
+        ? data.cancelledBookingIds
+        : [];
+      if (serverCancelledIds.length > 0) {
+        recordCancelledBookingIds(serverCancelledIds);
+      }
 
-      // Student-Side Booking Self-Healing:
-      // If student has cached bookings for this week missing from server, rehydrate them
-      const cached = getStudentBookingsCache();
-      const startDate = new Date(mondayIso);
+      const cancelledSet = new Set(getCancelledBookingIds());
+      const serverBookings: Booking[] = (data.bookings || []).filter((b: Booking) =>
+        isBookingActive(b, cancelledSet)
+      );
+
+      // Clean student cache against authoritative cancelled IDs before considering rehydration
+      const cached = getStudentBookingsCache().filter((b) => isBookingActive(b, cancelledSet));
+      const startDate = new Date(`${mondayIso}T00:00:00`);
       const endDate = new Date(startDate);
       endDate.setDate(startDate.getDate() + 7);
 
@@ -149,22 +220,26 @@ export const ClassSchedulerView: React.FC = () => {
       });
 
       const missingOnServer = myCachedThisWeek.filter(
-        (mb) => !serverBookings.some((sb) => sb.id === mb.id)
+        (mb) => !cancelledSet.has(mb.id) && !serverBookings.some((sb) => sb.id === mb.id)
       );
 
       if (missingOnServer.length > 0) {
-        console.log(`[ClassSchedulerView] Rehydrating ${missingOnServer.length} student bookings to server...`);
         authFetch(getApiUrl('/api/users/rehydrate-roster'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ bookings: missingOnServer }),
+          body: JSON.stringify({
+            bookings: missingOnServer,
+            cancelledBookingIds: Array.from(cancelledSet),
+          }),
         }).catch(() => {});
       }
 
-      const merged = mergeBookingsAdditive(cached, serverBookings);
-      const weekMerged = merged.filter((b) => {
+      const mergedAll = mergeBookingsAdditive(cached, serverBookings, Array.from(cancelledSet));
+      saveStudentBookingsCache(mergedAll);
+
+      const weekMerged = mergedAll.filter((b) => {
         const bDate = new Date(`${b.date}T00:00:00`);
         return bDate >= startDate && bDate < endDate;
       });
@@ -172,8 +247,15 @@ export const ClassSchedulerView: React.FC = () => {
       setBookings(weekMerged);
     } catch (err: unknown) {
       console.error('[ClassSchedulerView] Error fetching bookings:', err);
-      // Fallback to local cache so user sees their bookings even offline
-      const cached = getStudentBookingsCache();
+      const cancelledSet = new Set(getCancelledBookingIds());
+      const startDate = new Date(`${mondayIso}T00:00:00`);
+      const endDate = new Date(startDate);
+      endDate.setDate(startDate.getDate() + 7);
+      const cached = getStudentBookingsCache().filter((b) => {
+        if (!isBookingActive(b, cancelledSet)) return false;
+        const bDate = new Date(`${b.date}T00:00:00`);
+        return bDate >= startDate && bDate < endDate;
+      });
       setBookings(cached);
     } finally {
       setIsLoading(false);
@@ -183,6 +265,25 @@ export const ClassSchedulerView: React.FC = () => {
   useEffect(() => {
     fetchBookings();
   }, [fetchBookings]);
+
+  // Synchronize immediately if Admin Dev Mode or another tab cancels/modifies a booking
+  useEffect(() => {
+    const handleExternalUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<{ cancelledId?: string; booking?: BookingRecord }>)?.detail;
+      if (detail?.cancelledId) {
+        setBookings((prev) => prev.filter((b) => b.id !== detail.cancelledId));
+        setReschedulingBooking((curr) => (curr?.id === detail.cancelledId ? null : curr));
+      } else if (detail?.booking) {
+        const nextB = detail.booking;
+        setBookings((prev) => {
+          const exists = prev.some((b) => b.id === nextB.id);
+          return exists ? prev.map((b) => (b.id === nextB.id ? nextB : b)) : prev;
+        });
+      }
+    };
+    window.addEventListener(BOOKINGS_UPDATED_EVENT, handleExternalUpdate);
+    return () => window.removeEventListener(BOOKINGS_UPDATED_EVENT, handleExternalUpdate);
+  }, []);
 
   if (!isAuthenticated || !user) {
     return (
@@ -305,11 +406,11 @@ export const ClassSchedulerView: React.FC = () => {
       }
 
       if (data.booking) {
-        addStudentBookingToCache(data.booking);
+        upsertBookingInAllLocalCaches(data.booking);
       }
 
       setActionSuccess(t.scheduling.bookedSuccess);
-      await fetchBookings();
+      await fetchBookings(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setActionError(msg);
@@ -318,16 +419,103 @@ export const ClassSchedulerView: React.FC = () => {
     }
   };
 
+  const handleRescheduleToSlot = async (
+    targetBooking: Booking,
+    newDateStr: string,
+    newStartTime: string
+  ) => {
+    setActionError(null);
+    setActionSuccess(null);
+
+    const endHour = VALID_HOURS.find((h) => h.start === newStartTime)?.end || targetBooking.endTime;
+    const optimisticUpdated: Booking = {
+      ...targetBooking,
+      date: newDateStr,
+      startTime: newStartTime,
+      endTime: endHour,
+      updatedAt: new Date().toISOString(),
+    };
+
+    // Immediately replace old slot with the rescheduled slot in local state & caches
+    setBookings((prev) => prev.map((b) => (b.id === targetBooking.id ? optimisticUpdated : b)));
+    upsertBookingInAllLocalCaches(optimisticUpdated);
+
+    try {
+      setIsLoading(true);
+      await ensureSessionToken();
+      const payload = JSON.stringify({
+        date: newDateStr,
+        startTime: newStartTime,
+      });
+
+      let res = await authFetch(getApiUrl(`/api/bookings/${targetBooking.id}`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      });
+
+      if (res.status === 401) {
+        await syncWithServer();
+        res = await authFetch(getApiUrl(`/api/bookings/${targetBooking.id}`), {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+        });
+      }
+
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        throw new Error(
+          (isEs ? data.errorEs : data.errorEn) || data.error || 'Failed to reschedule class.'
+        );
+      }
+
+      if (data.booking) {
+        upsertBookingInAllLocalCaches(data.booking);
+      }
+      setReschedulingBooking(null);
+      setActionSuccess(
+        isEs
+          ? `Clase reprogramada con éxito para el ${newDateStr} a las ${newStartTime} BOT.`
+          : `Class rescheduled successfully to ${newDateStr} at ${newStartTime} BOT.`
+      );
+      await fetchBookings(true);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setActionError(msg);
+      await fetchBookings(true);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleCopyMeetLink = async (booking: Booking) => {
+    const url = booking.meetLink || booking.meetUrl;
+    if (!url || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedMeetId(booking.id);
+      setTimeout(() => {
+        setCopiedMeetId((curr) => (curr === booking.id ? null : curr));
+      }, 2200);
+    } catch {}
+  };
+
   const handleCancelBooking = async (bookingId: string) => {
     setActionError(null);
     setActionSuccess(null);
 
     const confirmCancel = window.confirm(
       isEs
-        ? '¿Estás seguro de que deseas cancelar o reprogramar tu clase?'
-        : 'Are you sure you want to cancel or reschedule your class?'
+        ? '¿Estás seguro de que deseas cancelar esta clase? El horario quedará disponible de inmediato.'
+        : 'Are you sure you want to cancel this class? This slot will become available immediately.'
     );
     if (!confirmCancel) return;
+
+    // Immediately clear cancelled booking from UI, student cache, admin vault & record tombstone
+    setBookings((prev) => prev.filter((b) => b.id !== bookingId));
+    setReschedulingBooking((curr) => (curr?.id === bookingId ? null : curr));
+    purgeBookingFromAllLocalCaches(bookingId);
 
     try {
       setIsLoading(true);
@@ -355,30 +543,34 @@ export const ClassSchedulerView: React.FC = () => {
         });
       }
 
-      const data = await res.json();
-      if (!res.ok || data.error) {
+      const data = await res.json().catch(() => ({}));
+      if (Array.isArray(data.cancelledBookingIds)) {
+        recordCancelledBookingIds(data.cancelledBookingIds);
+      }
+
+      if (!res.ok && res.status !== 404) {
         throw new Error(
           (isEs ? data.errorEs : data.errorEn) || data.error || 'Failed to cancel booking.'
         );
       }
 
-      removeStudentBookingFromCache(bookingId);
-
       setActionSuccess(t.scheduling.cancelSuccess);
-      await fetchBookings();
+      await fetchBookings(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setActionError(msg);
+      await fetchBookings(true);
     } finally {
       setIsLoading(false);
     }
   };
 
-  // WhatsApp confirmation url builder
+  // WhatsApp confirmation url builder (includes Google Meet access link)
   const getWhatsAppConfirmationUrl = (booking: Booking): string => {
+    const meetUrl = booking.meetLink || booking.meetUrl;
     const rawMsg = isEs
-      ? `Hola Teacher Ivan! Confirmo mi clase semanal 1 a 1 de inglés para el ${booking.date} (${booking.dayOfWeek}) de ${booking.startTime} a ${booking.endTime} (Hora Bolivia). Mi meta de aprendizaje es: "${booking.learningGoal}". Estudiante: ${booking.studentName}. ¡Nos vemos!`
-      : `Hello Teacher Ivan! I confirm my 1-on-1 English class scheduled for ${booking.date} (${booking.dayOfWeek}) from ${booking.startTime} to ${booking.endTime} (Bolivia Time). My learning goal is: "${booking.learningGoal}". Student: ${booking.studentName}. See you then!`;
+      ? `Hola Teacher Ivan! Confirmo mi clase semanal 1 a 1 de inglés para el ${booking.date} (${booking.dayOfWeek}) de ${booking.startTime} a ${booking.endTime} (Hora Bolivia). Mi meta de aprendizaje es: "${booking.learningGoal}". Estudiante: ${booking.studentName}.${meetUrl ? ` Enlace Google Meet: ${meetUrl}` : ''} ¡Nos vemos!`
+      : `Hello Teacher Ivan! I confirm my 1-on-1 English class scheduled for ${booking.date} (${booking.dayOfWeek}) from ${booking.startTime} to ${booking.endTime} (Bolivia Time). My learning goal is: "${booking.learningGoal}". Student: ${booking.studentName}.${meetUrl ? ` Google Meet Link: ${meetUrl}` : ''} See you then!`;
     const cleanPhone = TEACHER_PHONE.replace(/[^0-9]/g, '');
     return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(rawMsg)}`;
   };
@@ -464,7 +656,7 @@ export const ClassSchedulerView: React.FC = () => {
       if (res.ok) {
         const json = await res.json();
         if (json.booking) {
-          addStudentBookingToCache(json.booking);
+          upsertBookingInAllLocalCaches(json.booking);
         }
       }
     } catch {
@@ -551,7 +743,7 @@ export const ClassSchedulerView: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={fetchBookings}
+                onClick={() => fetchBookings(true)}
                 disabled={isLoading}
                 aria-label={isEs ? 'Actualizar horarios' : 'Refresh schedule'}
                 className="w-7 h-[34px] rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
@@ -656,14 +848,28 @@ export const ClassSchedulerView: React.FC = () => {
                 id={`mobile-slot-${selectedMobileDay.dateStr}-${hour.start.replace(':', '')}`}
                 type="button"
                 disabled={isLoading}
-                onClick={() => handleBookSlot(selectedMobileDay.dateStr, hour.start)}
-                className="min-h-[56px] p-2.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[#1A3153] hover:text-[#FAFAFA] text-[var(--text-primary)] border border-[var(--border-hairline)] hover:border-[#E09B30] transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer shadow-sm active:scale-[0.98]"
+                onClick={() =>
+                  reschedulingBooking
+                    ? handleRescheduleToSlot(reschedulingBooking, selectedMobileDay.dateStr, hour.start)
+                    : handleBookSlot(selectedMobileDay.dateStr, hour.start)
+                }
+                className={`min-h-[56px] p-2.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[#1A3153] hover:text-[#FAFAFA] text-[var(--text-primary)] border transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer shadow-sm active:scale-[0.98] ${
+                  reschedulingBooking
+                    ? 'border-[#E09B30] ring-1 ring-[#E09B30]/40'
+                    : 'border-[var(--border-hairline)] hover:border-[#E09B30]'
+                }`}
               >
                 <span className="font-montserrat font-extrabold text-sm leading-none">
                   {hour.start} BOT
                 </span>
                 <span className="text-[10px] font-montserrat font-bold uppercase tracking-wider text-[#9A6515] dark:text-[#E09B30]">
-                  {isEs ? 'Disponible' : 'Available'}
+                  {reschedulingBooking
+                    ? isEs
+                      ? 'Mover Aquí'
+                      : 'Move Here'
+                    : isEs
+                    ? 'Disponible'
+                    : 'Available'}
                 </span>
               </button>
             );
@@ -706,27 +912,41 @@ export const ClassSchedulerView: React.FC = () => {
           ) : nextStudentBooking ? (
             <>
               <span className="font-montserrat font-bold text-[var(--text-primary)] truncate">
-                {isEs ? 'Próxima clase:' : 'Next class:'}{' '}
+                {isEs ? 'Clase:' : 'Class:'}{' '}
                 <span className="text-[#9A6515] dark:text-[#E09B30]">
-                  {nextStudentBooking.dayOfWeek.slice(0, 3)} {nextStudentBooking.startTime} ✓
+                  {nextStudentBooking.dayOfWeek.slice(0, 3)} {nextStudentBooking.startTime}
                 </span>
               </span>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
+                {(nextStudentBooking.meetLink || nextStudentBooking.meetUrl) && (
+                  <a
+                    id={`mobile-join-meet-btn-${nextStudentBooking.id}`}
+                    href={nextStudentBooking.meetLink || nextStudentBooking.meetUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2 py-1.5 rounded-lg bg-[#1A3153] text-[#E09B30] font-montserrat font-extrabold text-[10px] uppercase inline-flex items-center gap-1"
+                  >
+                    <Video size={11} aria-hidden="true" />
+                    <span>Meet</span>
+                  </a>
+                )}
                 <button
                   type="button"
-                  onClick={() => handleLaunchPinnedClassLesson(nextStudentBooking)}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#1A3153] text-[#E09B30] font-montserrat font-extrabold text-[10px] uppercase cursor-pointer"
+                  onClick={() =>
+                    setReschedulingBooking(
+                      reschedulingBooking?.id === nextStudentBooking.id ? null : nextStudentBooking
+                    )
+                  }
+                  className="px-2 py-1.5 rounded-lg border border-[#E09B30]/50 text-[#9A6515] dark:text-[#E09B30] font-montserrat font-bold text-[10px] cursor-pointer"
                 >
-                  {isEs ? 'Abrir Lección' : 'Open Lesson'}
+                  {reschedulingBooking?.id === nextStudentBooking.id
+                    ? isEs
+                      ? 'Listo'
+                      : 'Done'
+                    : isEs
+                    ? 'Mover'
+                    : 'Move'}
                 </button>
-                <a
-                  href={getWhatsAppConfirmationUrl(nextStudentBooking)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-2.5 py-1.5 rounded-lg bg-[#E09B30] text-[#091326] font-montserrat font-extrabold text-[10px] uppercase"
-                >
-                  WhatsApp
-                </a>
                 <button
                   type="button"
                   onClick={() => handleCancelBooking(nextStudentBooking.id)}
@@ -825,7 +1045,7 @@ export const ClassSchedulerView: React.FC = () => {
 
           <button
             type="button"
-            onClick={fetchBookings}
+            onClick={() => fetchBookings(true)}
             disabled={isLoading}
             className="p-2 rounded-xl text-[var(--text-secondary)] dark:text-[#A7C7E7] hover:text-[var(--text-primary)] dark:hover:text-[#FAFAFA] hover:bg-black/5 dark:hover:bg-[#FAFAFA]/10 transition-colors cursor-pointer"
             title="Refresh schedule"
@@ -1006,6 +1226,52 @@ export const ClassSchedulerView: React.FC = () => {
                   <p className="text-xs text-[#A7C7E7]">
                     Goal: <span className="text-[#FAFAFA] font-semibold">{booking.learningGoal}</span>
                   </p>
+                  {(booking.meetLink || booking.meetUrl) && (
+                    <div
+                      id={`booking-meet-access-${booking.id}`}
+                      className="flex flex-wrap items-center gap-2 pt-1.5"
+                    >
+                      <a
+                        id={`join-meet-btn-${booking.id}`}
+                        href={booking.meetLink || booking.meetUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3.5 py-1.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[#091326] font-montserrat font-extrabold text-xs inline-flex items-center gap-1.5 shadow-sm transition-colors"
+                      >
+                        <Video size={14} aria-hidden="true" />
+                        <span>{isEs ? 'Unirse a Google Meet' : 'Join Google Meet'}</span>
+                        <ExternalLink size={11} aria-hidden="true" />
+                      </a>
+                      <button
+                        id={`copy-meet-btn-${booking.id}`}
+                        type="button"
+                        onClick={() => handleCopyMeetLink(booking)}
+                        className="px-3 py-1.5 rounded-full bg-[#091326]/75 hover:bg-[#091326] border border-[#A7C7E7]/35 text-[#A7C7E7] hover:text-[#FAFAFA] font-mono text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedMeetId === booking.id ? (
+                          <Check size={12} className="text-emerald-400" aria-hidden="true" />
+                        ) : (
+                          <Copy size={12} aria-hidden="true" />
+                        )}
+                        <span>
+                          {copiedMeetId === booking.id
+                            ? isEs
+                              ? 'Enlace copiado ✓'
+                              : 'Link copied ✓'
+                            : booking.meetingCode || 'Google Meet'}
+                        </span>
+                      </button>
+                      <button
+                        id={`download-ics-btn-${booking.id}`}
+                        type="button"
+                        onClick={() => downloadBookingIcs(booking)}
+                        className="px-3 py-1.5 rounded-full bg-[#091326]/65 hover:bg-[#091326] border border-[#A7C7E7]/25 text-[#A7C7E7] hover:text-[#FAFAFA] font-montserrat font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <CalendarPlus size={12} aria-hidden="true" />
+                        <span>{isEs ? 'Calendario (.ics)' : 'Add to Calendar'}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
@@ -1036,11 +1302,33 @@ export const ClassSchedulerView: React.FC = () => {
                   <button
                     id={`reschedule-booking-btn-${booking.id}`}
                     type="button"
+                    onClick={() =>
+                      setReschedulingBooking((curr) => (curr?.id === booking.id ? null : booking))
+                    }
+                    disabled={isLoading}
+                    className={`px-4 py-2.5 rounded-full border font-montserrat font-bold text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                      reschedulingBooking?.id === booking.id
+                        ? 'bg-[#E09B30] text-[#091326] border-[#E09B30]'
+                        : 'bg-[#FAFAFA]/10 hover:bg-[#E09B30]/20 text-[#E09B30] border-[#E09B30]/40'
+                    }`}
+                  >
+                    {reschedulingBooking?.id === booking.id
+                      ? isEs
+                        ? 'Seleccionando horario...'
+                        : 'Picking new slot...'
+                      : isEs
+                      ? 'Reprogramar'
+                      : 'Reschedule'}
+                  </button>
+
+                  <button
+                    id={`cancel-booking-btn-${booking.id}`}
+                    type="button"
                     onClick={() => handleCancelBooking(booking.id)}
                     disabled={isLoading}
                     className="px-4 py-2.5 rounded-full bg-[#FAFAFA]/10 hover:bg-red-500/20 text-red-300 border border-red-400/30 font-montserrat font-bold text-xs uppercase tracking-wider transition-all cursor-pointer"
                   >
-                    {t.scheduling.reschedule}
+                    {isEs ? 'Cancelar' : 'Cancel'}
                   </button>
                 </div>
               </div>
@@ -1111,6 +1399,29 @@ export const ClassSchedulerView: React.FC = () => {
       {/* ========================================================================= */}
       {/* DESKTOP 5-COLUMN SCHEDULE GRID (>=768px): FULL WEEK VIEW                   */}
       {/* ========================================================================= */}
+      {reschedulingBooking && (
+        <div
+          id="reschedule-mode-banner"
+          className="p-4 rounded-2xl bg-[#E09B30]/15 border-2 border-[#E09B30] text-[var(--text-primary)] dark:text-[#FAFAFA] flex flex-wrap items-center justify-between gap-3 animate-in fade-in"
+        >
+          <div className="flex items-center gap-2 text-xs font-montserrat font-bold">
+            <Clock size={16} className="text-[#E09B30] shrink-0" />
+            <span>
+              {isEs
+                ? `Modo Reprogramación: haz clic en un nuevo horario disponible para mover tu clase del ${reschedulingBooking.date} (${reschedulingBooking.startTime}).`
+                : `Reschedule Mode: click any available time slot below to move your ${reschedulingBooking.date} (${reschedulingBooking.startTime}) class.`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReschedulingBooking(null)}
+            className="px-3.5 py-1.5 rounded-full bg-[#1A3153] text-[#FAFAFA] hover:bg-[#091326] text-xs font-montserrat font-bold cursor-pointer"
+          >
+            {isEs ? 'Salir de Reprogramación' : 'Cancel Reschedule'}
+          </button>
+        </div>
+      )}
+
       <div className="rounded-3xl bg-[var(--bg-surface)] dark:bg-[#12223a] border border-[var(--border-hairline)] dark:border-[#A7C7E7]/30 shadow-2xl p-6 overflow-hidden">
         <div>
           {/* Day Columns Header */}
@@ -1184,16 +1495,32 @@ export const ClassSchedulerView: React.FC = () => {
                       id={`slot-${day.dateStr}-${hour.start.replace(':', '')}`}
                       type="button"
                       disabled={isLoading}
-                      onClick={() => handleBookSlot(day.dateStr, hour.start)}
-                      className="p-3.5 rounded-2xl bg-[var(--bg-sunken)] dark:bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[#E09B30] hover:text-[#1A3153] border border-[var(--border-hairline)] transition-all duration-150 flex flex-col justify-between cursor-pointer group shadow-sm hover:shadow-md hover:scale-[1.02]"
-                      title={`Book ${day.dayName} at ${hour.label}`}
+                      onClick={() =>
+                        reschedulingBooking
+                          ? handleRescheduleToSlot(reschedulingBooking, day.dateStr, hour.start)
+                          : handleBookSlot(day.dateStr, hour.start)
+                      }
+                      className={`p-3.5 rounded-2xl bg-[var(--bg-sunken)] dark:bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[#E09B30] hover:text-[#1A3153] border transition-all duration-150 flex flex-col justify-between cursor-pointer group shadow-sm hover:shadow-md hover:scale-[1.02] ${
+                        reschedulingBooking
+                          ? 'border-[#E09B30] ring-2 ring-[#E09B30]/35'
+                          : 'border-[var(--border-hairline)]'
+                      }`}
+                      title={
+                        reschedulingBooking
+                          ? `Move class to ${day.dayName} at ${hour.label}`
+                          : `Book ${day.dayName} at ${hour.label}`
+                      }
                     >
                       <div className="text-xs font-montserrat font-bold flex items-center justify-between w-full">
                         <span>{hour.label}</span>
                         <CalendarIcon size={12} className="opacity-40 group-hover:opacity-100" />
                       </div>
                       <div className="text-[10px] font-montserrat font-bold uppercase tracking-wider text-[var(--text-secondary)] group-hover:text-[#1A3153] mt-2">
-                        {t.scheduling.availableSlot}
+                        {reschedulingBooking
+                          ? isEs
+                            ? 'Mover a este horario'
+                            : 'Move to this slot'
+                          : t.scheduling.availableSlot}
                       </div>
                     </button>
                   );
