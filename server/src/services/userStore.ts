@@ -121,14 +121,34 @@ export function sanitizePhoneNumber(rawPhone?: string): string {
   return trimmed;
 }
 
+export function isScryptHash(value?: string): boolean {
+  if (!value) return false;
+  return /^scrypt\$[a-f0-9]+\$[a-f0-9]+$/i.test(value.trim());
+}
+
 /**
  * Hashes a plaintext password using crypto.scryptSync with a cryptographically secure 16-byte salt.
  * Stored format: scrypt$<salt>$<derivedHash>
+ * Guarded against double-hashing an already valid scrypt hash.
  */
 export function hashPassword(password: string): string {
+  if (isScryptHash(password)) {
+    return password.trim();
+  }
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');
   return `scrypt$${salt}$${derived}`;
+}
+
+function checkScryptMatch(candidate: string, salt: string, originalHashHex: string): boolean {
+  try {
+    const derived = crypto.scryptSync(candidate, salt, 64).toString('hex');
+    const bufA = Buffer.from(derived, 'hex');
+    const bufB = Buffer.from(originalHashHex, 'hex');
+    return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -143,16 +163,19 @@ export function verifyPassword(
     return { valid: false, needsUpgrade: false };
   }
 
+  const trimmedStored = storedHashOrPlain.trim();
+  const trimmedCandidate = password.trim();
+
   // Modern scrypt salted hash
-  if (storedHashOrPlain.startsWith('scrypt$')) {
-    const parts = storedHashOrPlain.split('$');
+  if (trimmedStored.startsWith('scrypt$')) {
+    const parts = trimmedStored.split('$');
     if (parts.length === 3) {
       const salt = parts[1];
       const originalHash = parts[2];
-      const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-      const bufA = Buffer.from(derived, 'hex');
-      const bufB = Buffer.from(originalHash, 'hex');
-      if (bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB)) {
+      if (checkScryptMatch(password, salt, originalHash)) {
+        return { valid: true, needsUpgrade: false };
+      }
+      if (trimmedCandidate !== password && checkScryptMatch(trimmedCandidate, salt, originalHash)) {
         return { valid: true, needsUpgrade: false };
       }
     }
@@ -160,8 +183,13 @@ export function verifyPassword(
   }
 
   // Legacy plaintext fallback for backwards compatibility; flags for auto-upgrade on login
-  if (password === storedHashOrPlain) {
-    return { valid: true, needsUpgrade: true };
+  const candidates = trimmedCandidate !== password ? [password, trimmedCandidate] : [password];
+  const storedBuf = Buffer.from(storedHashOrPlain, 'utf8');
+  for (const cand of candidates) {
+    const candBuf = Buffer.from(cand, 'utf8');
+    if (candBuf.length === storedBuf.length && crypto.timingSafeEqual(candBuf, storedBuf)) {
+      return { valid: true, needsUpgrade: true };
+    }
   }
 
   return { valid: false, needsUpgrade: false };
@@ -489,10 +517,10 @@ export class UserStore {
       return { success: false, error: 'Invalid admin credentials' };
     }
 
-    // 2. Look up student by username or email
-    let user = this.findByUsername(normUser);
-    if (!user && usernameOrEmail.includes('@')) {
-      user = this.findByEmail(normEmail);
+    // 2. Look up student by email or username (case-insensitive)
+    let user = this.findByEmail(normEmail);
+    if (!user) {
+      user = this.findByUsername(normUser);
     }
 
     if (!user) {
@@ -505,7 +533,7 @@ export class UserStore {
         return { success: false, error: 'Incorrect password' };
       }
       if (check.needsUpgrade) {
-        user.password = hashPassword(password);
+        user.password = hashPassword(password.trim());
         this.saveToDisk();
       }
     }
@@ -741,8 +769,18 @@ export class UserStore {
 
       const planDefaults = getPlanDefaults(plan);
 
+      let preservedPassword = existing.password;
+      if (clientUser.password && isScryptHash(clientUser.password)) {
+        const existingIsMissingOrFallback =
+          !existing.password || verifyPassword('Student2026!', existing.password).valid;
+        if (existingIsMissingOrFallback) {
+          preservedPassword = clientUser.password.trim();
+        }
+      }
+
       const updated: User = {
         ...existing,
+        password: preservedPassword,
         username: clientUser.username ? this.normalizeUsername(clientUser.username) : existing.username,
         fullName: clientUser.fullName ? clientUser.fullName.trim() : existing.fullName,
         phoneNumber: clientUser.phoneNumber !== undefined && clientUser.phoneNumber !== '' ? sanitizePhoneNumber(clientUser.phoneNumber) : sanitizePhoneNumber(existing.phoneNumber),
@@ -818,8 +856,8 @@ export class UserStore {
       const cleanIncomingPhone = sanitizePhoneNumber(incoming.phoneNumber);
 
       let securePassword = incoming.password;
-      if (securePassword && !securePassword.startsWith('scrypt$')) {
-        securePassword = hashPassword(securePassword);
+      if (securePassword) {
+        securePassword = isScryptHash(securePassword) ? securePassword.trim() : hashPassword(securePassword);
       }
 
       if (!existing) {
@@ -855,8 +893,18 @@ export class UserStore {
 
         const planDefaults = getPlanDefaults(planToUse);
 
+        let preservedPassword = existing.password;
+        if (securePassword && isScryptHash(securePassword)) {
+          const existingIsMissingOrFallback =
+            !existing.password || verifyPassword('Student2026!', existing.password).valid;
+          if (existingIsMissingOrFallback) {
+            preservedPassword = securePassword;
+          }
+        }
+
         this.users.set(normEmail, {
           ...existing,
+          password: preservedPassword,
           phoneNumber: sanitizePhoneNumber(existing.phoneNumber) || cleanIncomingPhone,
           dateOfBirth: existing.dateOfBirth || incoming.dateOfBirth,
           country: existing.country || incoming.country,

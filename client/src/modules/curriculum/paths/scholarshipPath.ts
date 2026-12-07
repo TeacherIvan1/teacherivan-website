@@ -328,8 +328,8 @@ const SCHOLARSHIP_WEEKS: WeeklySectionAuthorSpec[] = [
           ['seek constructive guidance', '/siːk kənˈstrʌktɪv ˈɡaɪdəns/', 'buscar orientación constructiva', 'ask advice early'],
         ],
         rule1: [
-          'Address professors respectfully with title + last name',
-          'Trata al docente como "Professor / Dr. [Apellido]"',
+          'Address professors respectfully with title and last name',
+          'Trata al docente con Professor o Dr. y su apellido',
           'Use "Professor Lin" or "Dr. Patel", never just "Teacher".',
           'En la universidad nunca digas "Teacher"; usa "Professor" o "Dr." + apellido.',
           'Hey Teacher, can you check my outline?',

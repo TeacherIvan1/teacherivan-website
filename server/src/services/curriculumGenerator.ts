@@ -1533,80 +1533,67 @@ function reconcileTargetVocab(text: string, targetVocabulary: string[] = []): {
   return { used, missed };
 }
 
-export function getDeterministicWritingEvaluation(
-  req: WritingEvaluationRequest
-): WritingEvaluationResult {
-  const cleanText = (req.text || '').trim();
-  const words = cleanText ? cleanText.split(/\s+/).filter(Boolean) : [];
-  const wordCount = words.length;
-  const band = normalizeCefrBand(req.cefrLevel || 'B1');
-  const isEs = req.lang !== 'en';
-  const targetVocab = (req.targetVocabulary || []).map((v) => v.trim()).filter(Boolean);
-  const { used: targetVocabUsed, missed: targetVocabMissed } = reconcileTargetVocab(
-    cleanText,
-    targetVocab
-  );
+interface InterferencePatternRule {
+  regex: RegExp;
+  improved: (match: string) => string;
+  explanationEs: string;
+  explanationEn: string;
+}
 
+const INTERFERENCE_RULES: InterferencePatternRule[] = [
+  {
+    regex: /\bdepend(?:s)? of\b/i,
+    improved: (m) => m.replace(/\bof\b/i, 'on'),
+    explanationEs: 'En inglés, "depend" siempre se combina con la preposición "on" (nunca "of").',
+    explanationEn: 'In English, "depend" always pairs with the preposition "on" rather than "of".',
+  },
+  {
+    regex: /\bi have (\d+)\s+years\b/i,
+    improved: (m) => m.replace(/i have (\d+)\s+years/i, 'I am $1 years old'),
+    explanationEs: 'Para expresar la edad en inglés usa el verbo "to be" ("I am ... years old"), no "have".',
+    explanationEn: 'Use the verb "to be" ("I am ... years old") instead of "have" when stating age.',
+  },
+  {
+    regex: /\bi am agree\b/i,
+    improved: () => 'I agree',
+    explanationEs: '"Agree" es un verbo en inglés, por lo que no lleva "am" delante.',
+    explanationEn: '"Agree" functions directly as a verb, so omit "am".',
+  },
+  {
+    regex: /\bexplain me\b/i,
+    improved: () => 'explain to me',
+    explanationEs: 'Después de "explain", incluye siempre "to" antes de la persona ("explain to me").',
+    explanationEn: 'Use "explain to someone" rather than placing the object pronoun directly after "explain".',
+  },
+  {
+    regex: /\bdo a decision\b/i,
+    improved: () => 'make a decision',
+    explanationEs: 'La colocación natural en inglés es "make a decision" (no "do").',
+    explanationEn: 'The natural English collocation is "make a decision".',
+  },
+  {
+    regex: /\bpeople is\b/i,
+    improved: () => 'people are',
+    explanationEs: '"People" es un sustantivo plural en inglés y requiere el verbo en plural ("are").',
+    explanationEn: '"People" is plural in English and requires the plural verb "are".',
+  },
+  {
+    regex: /\binformations\b/i,
+    improved: () => 'information',
+    explanationEs: '"Information" es un sustantivo incontable en inglés y no lleva "-s" final.',
+    explanationEn: '"Information" is an uncountable noun in English and stays singular.',
+  },
+  {
+    regex: /(?:^|\s)i(?:\s|['’](?:m|ve|ll|d))/g,
+    improved: (m) => m.replace(/\bi\b/, 'I'),
+    explanationEs: 'El pronombre personal "I" siempre se escribe con mayúscula en inglés.',
+    explanationEn: 'Always capitalize the first-person pronoun "I" in English.',
+  },
+];
+
+function detectInterferencePatterns(cleanText: string, isEs: boolean): WritingCorrectionItem[] {
   const corrections: WritingCorrectionItem[] = [];
-
-  // Common Spanish-to-English interference & structural patterns
-  const checks: Array<{
-    regex: RegExp;
-    improved: (match: string) => string;
-    explanationEs: string;
-    explanationEn: string;
-  }> = [
-    {
-      regex: /\bdepend(?:s)? of\b/i,
-      improved: (m) => m.replace(/\bof\b/i, 'on'),
-      explanationEs: 'En inglés, "depend" siempre se combina con la preposición "on" (nunca "of").',
-      explanationEn: 'In English, "depend" always pairs with the preposition "on" rather than "of".',
-    },
-    {
-      regex: /\bi have (\d+)\s+years\b/i,
-      improved: (m) => m.replace(/i have (\d+)\s+years/i, 'I am $1 years old'),
-      explanationEs: 'Para expresar la edad en inglés usa el verbo "to be" ("I am ... years old"), no "have".',
-      explanationEn: 'Use the verb "to be" ("I am ... years old") instead of "have" when stating age.',
-    },
-    {
-      regex: /\bi am agree\b/i,
-      improved: () => 'I agree',
-      explanationEs: '"Agree" es un verbo en inglés, por lo que no lleva "am" delante.',
-      explanationEn: '"Agree" functions directly as a verb, so omit "am".',
-    },
-    {
-      regex: /\bexplain me\b/i,
-      improved: () => 'explain to me',
-      explanationEs: 'Después de "explain", incluye siempre "to" antes de la persona ("explain to me").',
-      explanationEn: 'Use "explain to someone" rather than placing the object pronoun directly after "explain".',
-    },
-    {
-      regex: /\bdo a decision\b/i,
-      improved: () => 'make a decision',
-      explanationEs: 'La colocación natural en inglés es "make a decision" (no "do").',
-      explanationEn: 'The natural English collocation is "make a decision".',
-    },
-    {
-      regex: /\bpeople is\b/i,
-      improved: () => 'people are',
-      explanationEs: '"People" es un sustantivo plural en inglés y requiere el verbo en plural ("are").',
-      explanationEn: '"People" is plural in English and requires the plural verb "are".',
-    },
-    {
-      regex: /\binformations\b/i,
-      improved: () => 'information',
-      explanationEs: '"Information" es un sustantivo incontable en inglés y no lleva "-s" final.',
-      explanationEn: '"Information" is an uncountable noun in English and stays singular.',
-    },
-    {
-      regex: /(?:^|\s)i(?:\s|['’](?:m|ve|ll|d))/g,
-      improved: (m) => m.replace(/\bi\b/, 'I'),
-      explanationEs: 'El pronombre personal "I" siempre se escribe con mayúscula en inglés.',
-      explanationEn: 'Always capitalize the first-person pronoun "I" in English.',
-    },
-  ];
-
-  for (const rule of checks) {
+  for (const rule of INTERFERENCE_RULES) {
     const match = cleanText.match(rule.regex);
     if (match && match[0]) {
       const original = match[0].trim();
@@ -1621,6 +1608,24 @@ export function getDeterministicWritingEvaluation(
     }
     if (corrections.length >= 4) break;
   }
+  return corrections;
+}
+
+export function getDeterministicWritingEvaluation(
+  req: WritingEvaluationRequest
+): WritingEvaluationResult {
+  const cleanText = (req.text || '').trim();
+  const words = cleanText ? cleanText.split(/\s+/).filter(Boolean) : [];
+  const wordCount = words.length;
+  const band = normalizeCefrBand(req.cefrLevel || 'B1');
+  const isEs = req.lang !== 'en';
+  const targetVocab = (req.targetVocabulary || []).map((v) => v.trim()).filter(Boolean);
+  const { used: targetVocabUsed, missed: targetVocabMissed } = reconcileTargetVocab(
+    cleanText,
+    targetVocab
+  );
+
+  const corrections = detectInterferencePatterns(cleanText, isEs);
 
   // Score calculation factoring word length target (80-100 words), target vocab adoption, and error density
   const lengthScore =
@@ -1877,6 +1882,337 @@ Provide up to 4 high-value corrections (or [] if the text is already completely 
   return getDeterministicWritingEvaluation({
     ...req,
     text: cleanText,
+    cefrLevel: band,
+    targetVocabulary: targetVocab,
+  });
+}
+
+// ==============================================================================
+// Lesson-Specific Oral Simulator Evaluation
+// ==============================================================================
+
+export interface OralEvaluationRequest {
+  transcript: string;
+  lessonTitle: string;
+  prompt: string;
+  cefrLevel: string;
+  targetVocabulary: string[];
+  targetGrammar?: string[];
+  modelAnswer?: string;
+  learningGoal?: string;
+  lang?: 'es' | 'en';
+}
+
+export interface OralUpgradeItem {
+  original: string;
+  improved: string;
+  explanation: string;
+}
+
+export interface OralEvaluationResult {
+  overallScore: number;
+  cefrAssessment: CefrBand;
+  ratings: {
+    clarity: number;
+    relevance: number;
+    naturalPhrasing: number;
+  };
+  summary: string;
+  strengths: string[];
+  naturalUpgrades: OralUpgradeItem[];
+  targetVocabUsed: string[];
+  targetVocabMissed: string[];
+  nextStepTip: string;
+  generatedBy: 'gemini' | 'deterministic-fallback';
+  modelUsed?: string;
+}
+
+export function getDeterministicOralEvaluation(
+  req: OralEvaluationRequest
+): OralEvaluationResult {
+  const cleanTranscript = (req.transcript || '').trim();
+  const words = cleanTranscript ? cleanTranscript.split(/\s+/).filter(Boolean) : [];
+  const wordCount = words.length;
+  const band = normalizeCefrBand(req.cefrLevel || 'B1');
+  const isEs = req.lang !== 'en';
+  const targetVocab = (req.targetVocabulary || []).map((v) => v.trim()).filter(Boolean);
+  const { used: targetVocabUsed, missed: targetVocabMissed } = reconcileTargetVocab(
+    cleanTranscript,
+    targetVocab
+  );
+
+  const naturalUpgrades = detectInterferencePatterns(cleanTranscript, isEs);
+
+  // Also suggest incorporating missed target phrase via concrete model upgrade if available
+  if (naturalUpgrades.length === 0 && targetVocabMissed.length > 0 && req.modelAnswer) {
+    naturalUpgrades.push({
+      original:
+        cleanTranscript.length > 90
+          ? `${cleanTranscript.slice(0, 88).trim()}...`
+          : cleanTranscript,
+      improved: req.modelAnswer.trim(),
+      explanation: isEs
+        ? `Integra la expresión clave "${targetVocabMissed[0]}" para responder con mayor fluidez natural.`
+        : `Weave in "${targetVocabMissed[0]}" so your spoken response sounds even more natural.`,
+    });
+  }
+
+  const vocabRatio = targetVocab.length > 0 ? targetVocabUsed.length / targetVocab.length : 0.7;
+  const clarity = Math.min(
+    96,
+    Math.max(48, (wordCount >= 16 ? 84 : wordCount >= 8 ? 72 : 55) - naturalUpgrades.length * 4)
+  );
+  const relevance = Math.min(
+    98,
+    Math.max(50, Math.round(58 + vocabRatio * 34 + (wordCount >= 10 ? 6 : 0)))
+  );
+  const naturalPhrasing = Math.min(
+    96,
+    Math.max(45, 76 + targetVocabUsed.length * 6 - naturalUpgrades.length * 8)
+  );
+  const overallScore = Math.min(
+    97,
+    Math.max(46, Math.round((clarity + relevance + naturalPhrasing) / 3))
+  );
+
+  const bands: CefrBand[] = ['A1', 'A2', 'B1', 'B2', 'C1'];
+  const targetIdx = bands.indexOf(band);
+  let cefrAssessment: CefrBand = band;
+  if (overallScore >= 86 && targetIdx < bands.length - 1) {
+    cefrAssessment = bands[targetIdx + 1];
+  } else if (overallScore < 58 && targetIdx > 0) {
+    cefrAssessment = bands[targetIdx - 1];
+  }
+
+  const strengths: string[] = [];
+  if (targetVocabUsed.length > 0) {
+    strengths.push(
+      isEs
+        ? `Usaste al hablar: ${targetVocabUsed.join(', ')}.`
+        : `You actively spoke the target phrase(s): ${targetVocabUsed.join(', ')}.`
+    );
+  }
+  if (wordCount >= 12) {
+    strengths.push(
+      isEs
+        ? `Respondiste con una idea completa (${wordCount} palabras) enfocada en "${req.lessonTitle}".`
+        : `You delivered a complete spoken idea (${wordCount} words) aligned with "${req.lessonTitle}".`
+    );
+  } else {
+    strengths.push(
+      isEs
+        ? `Mensaje directo y comprensible para esta situación.`
+        : `Direct, clear spoken communication for this scenario.`
+    );
+  }
+
+  const nextStepTip =
+    targetVocabMissed.length > 0
+      ? isEs
+        ? `Intenta repetir tu respuesta integrando "${targetVocabMissed[0]}" en una oración natural.`
+        : `Try one more spoken take integrating "${targetVocabMissed[0]}" naturally.`
+      : isEs
+      ? 'Excelente control. Continúa con la siguiente actividad o escucha otra vez el modelo.'
+      : 'Great spoken control. Continue to the next step or replay the model once more.';
+
+  const summary = isEs
+    ? `Evaluación de "${req.lessonTitle}": nivel oral CEFR ${cefrAssessment} (${overallScore}/100). ${
+        targetVocabUsed.length > 0
+          ? `Incorporaste ${targetVocabUsed.length} frase(s) objetivo de la lección.`
+          : 'Puedes ganar aún más naturalidad usando las expresiones clave de esta lección.'
+      }`
+    : `Assessment for "${req.lessonTitle}": spoken CEFR ${cefrAssessment} (${overallScore}/100). ${
+        targetVocabUsed.length > 0
+          ? `You applied ${targetVocabUsed.length} target phrase(s) from this lesson.`
+          : 'Try weaving in the lesson target phrases for higher fluency.'
+      }`;
+
+  return {
+    overallScore,
+    cefrAssessment,
+    ratings: {
+      clarity,
+      relevance,
+      naturalPhrasing,
+    },
+    summary,
+    strengths,
+    naturalUpgrades,
+    targetVocabUsed,
+    targetVocabMissed,
+    nextStepTip,
+    generatedBy: 'deterministic-fallback',
+  };
+}
+
+export async function evaluateLessonOral(
+  req: OralEvaluationRequest
+): Promise<OralEvaluationResult> {
+  const cleanTranscript = sanitizeInput(req.transcript || '', 2400);
+  const band = normalizeCefrBand(req.cefrLevel || 'B1');
+  const isEs = req.lang !== 'en';
+  const targetVocab = (req.targetVocabulary || [])
+    .map((v) => sanitizeInput(v, 90))
+    .filter(Boolean);
+  const { used: detUsed, missed: detMissed } = reconcileTargetVocab(cleanTranscript, targetVocab);
+
+  const rawApiKey = process.env.GEMINI_API_KEY;
+  const apiKey = rawApiKey ? rawApiKey.trim() : '';
+
+  if (!apiKey || apiKey === '' || apiKey === 'your_gemini_api_key_here') {
+    return getDeterministicOralEvaluation({
+      ...req,
+      transcript: cleanTranscript,
+      cefrLevel: band,
+      targetVocabulary: targetVocab,
+    });
+  }
+
+  const CANDIDATE_MODELS = ['gemini-3.1-flash-lite', 'gemini-2.5-flash'];
+  const ai = new GoogleGenAI({ apiKey });
+
+  const safeTitle = sanitizeInput(req.lessonTitle, 180) || 'Spoken Practice';
+  const safePrompt = sanitizeInput(req.prompt, 400);
+  const safeModelAnswer = sanitizeInput(req.modelAnswer || '', 300);
+  const safeGoal = sanitizeInput(req.learningGoal || '', 140);
+  const targetGrammar = (req.targetGrammar || []).map((g) => sanitizeInput(g, 90)).filter(Boolean);
+
+  const wrappedSubmission = wrapStudentInput(
+    [
+      `- Target CEFR Band: ${band}`,
+      `- Lesson Title: ${safeTitle}`,
+      safeGoal ? `- Student Goal: ${safeGoal}` : '',
+      safePrompt ? `- Exact Lesson Speaking Task: ${safePrompt}` : '',
+      safeModelAnswer ? `- Natural Reference Answer: ${safeModelAnswer}` : '',
+      targetVocab.length > 0 ? `- Target Expressions: ${targetVocab.join(', ')}` : '',
+      targetGrammar.length > 0 ? `- Target Grammar Focus: ${targetGrammar.join('; ')}` : '',
+      `- Student Spoken Transcript:\n"""\n${cleanTranscript}\n"""`,
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    'student_oral_attempt'
+  );
+
+  const feedbackLangRule = isEs
+    ? 'Write "summary", "strengths", "naturalUpgrades[].explanation", and "nextStepTip" strictly in neutral Latin American Spanish (tuteo: tu, puedes, usa, evita — NEVER voseo and NEVER use the word "recasting"; say "corrección natural"). Keep "naturalUpgrades[].original" and "naturalUpgrades[].improved" in natural English.'
+    : 'Write all evaluation fields in clear, encouraging English.';
+
+  const evalPrompt = `You are Teacher Ivan, an expert bilingual CEFR speaking coach.
+Evaluate the student's spoken English attempt specifically against THIS lesson's speaking task, target expressions, grammar focus, and CEFR ${band} expectations.
+${feedbackLangRule}
+
+${SYSTEM_GUARDRAILS}
+
+ORAL SUBMISSION DATA:
+${wrappedSubmission}
+
+Return STRICT JSON ONLY (no markdown fences):
+{
+  "overallScore": 82,
+  "cefrAssessment": "${band}",
+  "ratings": {
+    "clarity": 84,
+    "relevance": 85,
+    "naturalPhrasing": 78
+  },
+  "summary": "2 concise sentences evaluating how well the spoken attempt answered this lesson task",
+  "strengths": ["specific strength 1", "specific strength 2"],
+  "naturalUpgrades": [
+    {
+      "original": "phrase the student said (or close snippet)",
+      "improved": "more natural native-sounding English upgrade fitting this lesson",
+      "explanation": "brief explanation in ${isEs ? 'neutral Spanish (tuteo)' : 'English'}"
+    }
+  ],
+  "nextStepTip": "1 concise, actionable tip for the next spoken attempt"
+}
+Provide up to 3 high-value upgrades.`;
+
+  for (const model of CANDIDATE_MODELS) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: evalPrompt,
+        config: {
+          temperature: 0.25,
+          responseMimeType: 'application/json',
+          maxOutputTokens: 1200,
+        },
+      });
+
+      const raw = response.text?.trim() || '';
+      if (!raw) continue;
+
+      const cleanJson = raw
+        .replace(/^```json\s*/i, '')
+        .replace(/^```\s*/i, '')
+        .replace(/\s*```$/, '');
+      const parsed = JSON.parse(cleanJson);
+
+      if (parsed && typeof parsed.summary === 'string' && parsed.summary.trim()) {
+        const clampScore = (val: unknown, fallback: number): number =>
+          typeof val === 'number' && !Number.isNaN(val)
+            ? Math.min(100, Math.max(30, Math.round(val)))
+            : fallback;
+
+        const overallScore = clampScore(parsed.overallScore, 78);
+        const assessedBand = normalizeCefrBand(
+          typeof parsed.cefrAssessment === 'string' ? parsed.cefrAssessment : band
+        );
+        const naturalUpgrades: OralUpgradeItem[] = Array.isArray(parsed.naturalUpgrades)
+          ? parsed.naturalUpgrades
+              .filter(
+                (u: any) =>
+                  u &&
+                  typeof u.original === 'string' &&
+                  typeof u.improved === 'string' &&
+                  u.original.trim() &&
+                  u.improved.trim()
+              )
+              .slice(0, 3)
+              .map((u: any) => ({
+                original: u.original.trim(),
+                improved: u.improved.trim(),
+                explanation: typeof u.explanation === 'string' ? u.explanation.trim() : '',
+              }))
+          : [];
+
+        return {
+          overallScore,
+          cefrAssessment: assessedBand,
+          ratings: {
+            clarity: clampScore(parsed.ratings?.clarity, overallScore),
+            relevance: clampScore(parsed.ratings?.relevance, overallScore),
+            naturalPhrasing: clampScore(parsed.ratings?.naturalPhrasing, overallScore),
+          },
+          summary: parsed.summary.trim(),
+          strengths: Array.isArray(parsed.strengths)
+            ? parsed.strengths.filter((s: unknown) => typeof s === 'string' && s.trim()).slice(0, 4)
+            : [],
+          naturalUpgrades,
+          targetVocabUsed: detUsed,
+          targetVocabMissed: detMissed,
+          nextStepTip:
+            typeof parsed.nextStepTip === 'string' && parsed.nextStepTip.trim()
+              ? parsed.nextStepTip.trim()
+              : detMissed.length > 0 && isEs
+              ? `Intenta usar "${detMissed[0]}" en tu siguiente práctica.`
+              : 'Keep practicing aloud to build automaticity.',
+          generatedBy: 'gemini',
+          modelUsed: model,
+        };
+      }
+    } catch (err) {
+      console.warn(
+        `[OralEvaluator] Model ${model} failed:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
+  return getDeterministicOralEvaluation({
+    ...req,
+    transcript: cleanTranscript,
     cefrLevel: band,
     targetVocabulary: targetVocab,
   });

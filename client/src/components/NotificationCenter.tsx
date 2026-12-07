@@ -13,6 +13,7 @@ import {
   BellOff,
 } from 'lucide-react';
 import { useNotificationStore, type AppNotification } from '../modules/notifications/notificationStore';
+import { getBrowserNotificationPermission } from '../modules/notifications/nativeNotification';
 import { useNavigationStore } from '../modules/navigation/navigationStore';
 import { useTranslation } from '../modules/i18n/languageStore';
 
@@ -76,6 +77,7 @@ export const NotificationCenterHost: React.FC = () => {
     dismissNotification,
     toggleRemindersEnabled,
     requestBrowserNotifications,
+    sendTestNotification,
   } = useNotificationStore();
 
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -104,10 +106,7 @@ export const NotificationCenterHost: React.FC = () => {
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
-  const browserPermission: NotificationPermission | 'unsupported' =
-    typeof window !== 'undefined' && 'Notification' in window && window.Notification
-      ? window.Notification.permission
-      : 'unsupported';
+  const browserPermission = getBrowserNotificationPermission();
 
   const handleNotificationAction = (n: AppNotification) => {
     markRead(n.id);
@@ -178,6 +177,25 @@ export const NotificationCenterHost: React.FC = () => {
               </button>
             </div>
           </div>
+
+          {/* Explicit Mobile + Desktop Browser Permission CTA Banner when still 'default' */}
+          {browserPermission === 'default' && (
+            <div className="px-4 py-2.5 bg-[#E09B30]/15 border-b border-[#E09B30]/40 flex items-center justify-between gap-2.5">
+              <span className="font-inter text-[11px] font-medium text-[var(--text-primary)] leading-snug">
+                {isEs
+                  ? 'Activa alertas en tu teléfono o navegador para no perder tu racha ni tus clases.'
+                  : 'Enable device notifications so you never miss classes or your daily streak.'}
+              </span>
+              <button
+                id="banner-enable-notifications-btn"
+                type="button"
+                onClick={() => void requestBrowserNotifications(isEs)}
+                className="min-h-[40px] px-3 py-1.5 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-extrabold text-[11px] shrink-0 cursor-pointer shadow-xs"
+              >
+                {isEs ? 'Activar' : 'Enable'}
+              </button>
+            </div>
+          )}
 
           {/* Notification List */}
           <div className="flex-1 overflow-y-auto p-3 space-y-2.5 overscroll-contain">
@@ -296,31 +314,45 @@ export const NotificationCenterHost: React.FC = () => {
               <span>{isEs ? 'Recordatorios automáticos' : 'Smart reminders'}</span>
             </div>
 
-            {/* Desktop optional trigger when still default (mobile handles auto-request cleanly without checkbox) */}
+            {/* Explicit Mobile & Desktop notification opt-in / test alert */}
             {browserPermission === 'default' && (
               <button
+                id="footer-enable-notifications-btn"
                 type="button"
-                onClick={requestBrowserNotifications}
-                className="hidden md:inline-flex font-montserrat font-bold text-[#9A6515] dark:text-[#E09B30] hover:underline cursor-pointer"
+                onClick={() => void requestBrowserNotifications(isEs)}
+                className="min-h-[36px] px-3 py-1 rounded-full bg-[#1A3153] text-[#E09B30] font-montserrat font-bold text-[11px] hover:bg-[#1E3A5F] cursor-pointer"
               >
-                {isEs ? 'Activar alertas web' : 'Enable browser alerts'}
+                {isEs ? 'Activar alertas en dispositivo' : 'Enable device alerts'}
               </button>
             )}
 
-            {/* Mobile non-interactive status indicator */}
-            {browserPermission !== 'unsupported' && (
-              <span className="md:hidden font-inter text-[10px] text-[var(--text-secondary)]">
-                {browserPermission === 'granted'
-                  ? isEs
-                    ? 'Alertas activas'
-                    : 'Alerts active'
-                  : browserPermission === 'denied'
-                  ? isEs
-                    ? 'Bloqueadas en navegador'
-                    : 'Blocked in browser'
-                  : isEs
-                  ? 'Permiso automático'
-                  : 'Auto permission'}
+            {browserPermission === 'granted' && (
+              <div className="inline-flex items-center gap-2">
+                <span className="font-inter text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  {isEs ? 'Alertas activas' : 'Alerts active'}
+                </span>
+                <button
+                  id="test-browser-notification-btn"
+                  type="button"
+                  onClick={() => void sendTestNotification(isEs)}
+                  className="font-montserrat font-bold text-[11px] text-[#9A6515] dark:text-[#E09B30] hover:underline cursor-pointer"
+                >
+                  {isEs ? 'Probar' : 'Test'}
+                </button>
+              </div>
+            )}
+
+            {browserPermission === 'denied' && (
+              <span className="font-inter text-[10px] text-[var(--text-secondary)]">
+                {isEs
+                  ? 'Bloqueadas en navegador (avisos activos en la app)'
+                  : 'Blocked in browser (in-app alerts active)'}
+              </span>
+            )}
+
+            {browserPermission === 'unsupported' && (
+              <span className="font-inter text-[10px] text-[var(--text-secondary)]">
+                {isEs ? 'Alertas activas en la app' : 'In-app alerts active'}
               </span>
             )}
           </div>

@@ -4,6 +4,11 @@ import { authFetch } from '../auth/authHeaders';
 import type { UserProfile } from '../auth/types';
 import { getStudentBookingsCache } from '../auth/vaultSync';
 import { evaluateAutomatedReminders, type EvaluatedReminder } from './reminderEngine';
+import {
+  getBrowserNotificationPermission,
+  requestBrowserNotificationPermission,
+  showNativeBrowserNotification,
+} from './nativeNotification';
 
 export type NotificationActionView = 'map' | 'simulator' | 'schedule' | '';
 
@@ -50,7 +55,8 @@ interface NotificationState {
   dismissNotification: (id: string) => void;
   toggleRemindersEnabled: () => void;
   syncBrowserPermission: (granted: boolean) => void;
-  requestBrowserNotifications: () => Promise<boolean>;
+  requestBrowserNotifications: (isEs?: boolean) => Promise<boolean>;
+  sendTestNotification: (isEs: boolean) => Promise<boolean>;
   refreshNotifications: (params: {
     user: UserProfile | null;
     completedStages: number[];
@@ -87,10 +93,11 @@ function getInitialPrefs(): NotificationPrefs {
     remindersEnabled: true,
     browserPushEnabled: false,
   });
-  if (typeof window !== 'undefined' && 'Notification' in window && window.Notification) {
+  const perm = getBrowserNotificationPermission();
+  if (perm !== 'unsupported') {
     return {
       ...loaded,
-      browserPushEnabled: window.Notification.permission === 'granted',
+      browserPushEnabled: perm === 'granted',
     };
   }
   return loaded;
@@ -167,18 +174,57 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     set({ prefs: nextPrefs });
   },
 
-  requestBrowserNotifications: async () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) return false;
-    try {
-      const permission = await window.Notification.requestPermission();
-      const enabled = permission === 'granted';
-      const nextPrefs = { ...get().prefs, browserPushEnabled: enabled };
-      saveJson(PREFS_KEY, nextPrefs);
-      set({ prefs: nextPrefs });
-      return enabled;
-    } catch {
-      return false;
+  requestBrowserNotifications: async (isEs) => {
+    const permission = await requestBrowserNotificationPermission();
+    const enabled = permission === 'granted';
+    const nextPrefs = { ...get().prefs, browserPushEnabled: enabled };
+    saveJson(PREFS_KEY, nextPrefs);
+    set({ prefs: nextPrefs });
+
+    if (enabled) {
+      const esLocale =
+        isEs !== undefined
+          ? isEs
+          : typeof document !== 'undefined' && document.documentElement.lang === 'es';
+      void showNativeBrowserNotification({
+        title: esLocale ? 'Alertas activadas — Teacher Ivan' : 'Alerts enabled — Teacher Ivan',
+        body: esLocale
+          ? 'Recibirás recordatorios de clase y avisos de tu práctica diaria.'
+          : 'You will receive class reminders and daily study alerts.',
+        tag: 'ti-alerts-enabled',
+        url: '/',
+      });
     }
+    return enabled;
+  },
+
+  sendTestNotification: async (isEs) => {
+    const title = isEs ? 'Prueba de alerta — Teacher Ivan' : 'Test alert — Teacher Ivan';
+    const body = isEs
+      ? 'Las notificaciones en tu dispositivo funcionan correctamente.'
+      : 'Notifications on your device are working properly.';
+    const shownNative = await showNativeBrowserNotification({
+      title,
+      body,
+      tag: 'ti-test-alert',
+      url: '/',
+    });
+    if (!shownNative) {
+      set({
+        activeToast: {
+          id: `local_test_${Date.now()}`,
+          source: 'automated_reminder',
+          priority: 'high',
+          titleEs: 'Prueba de alerta — Teacher Ivan',
+          titleEn: 'Test alert — Teacher Ivan',
+          bodyEs: 'Las alertas dentro de la app están activas.',
+          bodyEn: 'In-app alerts are active.',
+          createdAt: new Date().toISOString(),
+          read: false,
+        },
+      });
+    }
+    return shownNative;
   },
 
   refreshNotifications: async ({ user, completedStages, lastActivityDate, allowToast = false }) => {
@@ -270,28 +316,31 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
 
     const merged = [...serverPushes, ...autoItems];
 
-    // Toast only newly arrived unread admin push announcements after initial boot
+    // Toast and dispatch OS-level Service Worker notification for newly arrived unread pushes or high-priority reminders
     if (allowToast) {
       const unseenAdminPush = serverPushes.find((n) => !n.read && !seenToastIds.includes(n.id));
-      if (unseenAdminPush) {
-        const nextSeen = Array.from(new Set([...seenToastIds, unseenAdminPush.id])).slice(-100);
+      const unseenHighPriorityReminder = autoItems.find(
+        (n) => n.priority === 'high' && !n.read && !seenToastIds.includes(n.id)
+      );
+      const candidate = unseenAdminPush || unseenHighPriorityReminder;
+      if (candidate) {
+        const nextSeen = Array.from(new Set([...seenToastIds, candidate.id])).slice(-100);
         saveJson(SEEN_TOAST_KEY, nextSeen);
-        set({ notifications: merged, seenToastIds: nextSeen, activeToast: unseenAdminPush });
+        set({
+          notifications: merged,
+          seenToastIds: nextSeen,
+          activeToast: unseenAdminPush ? candidate : get().activeToast,
+        });
 
-        if (
-          prefs.browserPushEnabled &&
-          typeof window !== 'undefined' &&
-          'Notification' in window &&
-          window.Notification.permission === 'granted'
-        ) {
-          try {
-            const isEsLocale =
-              typeof document !== 'undefined' && document.documentElement.lang === 'es';
-            new window.Notification(
-              isEsLocale ? unseenAdminPush.titleEs : unseenAdminPush.titleEn,
-              { body: isEsLocale ? unseenAdminPush.bodyEs : unseenAdminPush.bodyEn }
-            );
-          } catch {}
+        if (getBrowserNotificationPermission() === 'granted' && prefs.browserPushEnabled) {
+          const isEsLocale =
+            typeof document !== 'undefined' && document.documentElement.lang === 'es';
+          void showNativeBrowserNotification({
+            title: isEsLocale ? candidate.titleEs : candidate.titleEn,
+            body: isEsLocale ? candidate.bodyEs : candidate.bodyEn,
+            tag: `ti-${candidate.id}`,
+            url: '/',
+          });
         }
         return;
       }

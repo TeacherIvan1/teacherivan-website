@@ -1,3 +1,5 @@
+import nodemailer from 'nodemailer';
+
 export interface PasswordResetEmailPayload {
   to: string;
   fullName?: string;
@@ -5,14 +7,60 @@ export interface PasswordResetEmailPayload {
   expiresMinutes: number;
 }
 
+export type EmailProviderMode = 'smtp' | 'resend' | 'webhook' | 'dev-log';
+
 export interface EmailDeliveryResult {
   delivered: boolean;
-  mode: 'resend' | 'webhook' | 'dev-log';
+  mode: EmailProviderMode;
+  error?: string;
+}
+
+export interface EmailDeliveryStatus {
+  configured: boolean;
+  provider: EmailProviderMode;
+  missingEnvHints: string[];
+}
+
+export function getEmailDeliveryStatus(): EmailDeliveryStatus {
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS?.trim();
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+  const webhookUrl = process.env.EMAIL_WEBHOOK_URL?.trim();
+
+  if (smtpHost && smtpUser && smtpPass) {
+    return {
+      configured: true,
+      provider: 'smtp',
+      missingEnvHints: [],
+    };
+  }
+  if (resendApiKey) {
+    return {
+      configured: true,
+      provider: 'resend',
+      missingEnvHints: [],
+    };
+  }
+  if (webhookUrl) {
+    return {
+      configured: true,
+      provider: 'webhook',
+      missingEnvHints: [],
+    };
+  }
+
+  return {
+    configured: false,
+    provider: 'dev-log',
+    missingEnvHints: ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM (or RESEND_API_KEY)'],
+  };
 }
 
 /**
- * Sends a single-use password reset email using configured Resend API or Email Webhook,
- * or safely logs in local/dev environments when no email provider is configured.
+ * Sends a single-use password reset email using configured SMTP (`nodemailer`),
+ * Resend API, or Email Webhook, or safely logs in local/dev environments when
+ * no email provider is configured.
  */
 export async function sendPasswordResetEmail(
   payload: PasswordResetEmailPayload
@@ -53,10 +101,58 @@ export async function sendPasswordResetEmail(
     `Si no solicitaste este cambio, ignora este mensaje.`,
   ].join('\n');
 
+  let lastError: string | undefined;
+
+  // 1. SMTP (nodemailer) — free / Bring-Your-Own SMTP (Gmail App Password, Brevo, Zoho, etc.)
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS?.trim();
+  if (smtpHost && smtpUser && smtpPass) {
+    try {
+      const port = parseInt(process.env.SMTP_PORT || '587', 10);
+      const secure =
+        process.env.SMTP_SECURE?.trim().toLowerCase() === 'true' || port === 465;
+      const from =
+        process.env.MAIL_FROM?.trim() ||
+        process.env.EMAIL_FROM?.trim() ||
+        `Teacher Ivan <${smtpUser}>`;
+
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port,
+        secure,
+        auth: {
+          user: smtpUser,
+          pass: smtpPass,
+        },
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+      });
+
+      await transporter.sendMail({
+        from,
+        to,
+        subject,
+        html,
+        text,
+      });
+
+      console.info(`[EmailService] ✓ Password reset email dispatched via SMTP to ${to}`);
+      return { delivered: true, mode: 'smtp' };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+      console.warn('[EmailService] SMTP delivery failed:', lastError);
+    }
+  }
+
+  // 2. Resend HTTP API
   const resendApiKey = process.env.RESEND_API_KEY?.trim();
   if (resendApiKey) {
     try {
-      const from = process.env.EMAIL_FROM?.trim() || 'Teacher Ivan <no-reply@teacherivan.com>';
+      const from =
+        process.env.EMAIL_FROM?.trim() ||
+        process.env.MAIL_FROM?.trim() ||
+        'Teacher Ivan <no-reply@teacherivan.com>';
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
@@ -74,12 +170,15 @@ export async function sendPasswordResetEmail(
       if (res.ok) {
         return { delivered: true, mode: 'resend' };
       }
-      console.warn(`[EmailService] Resend API returned ${res.status}: ${await res.text()}`);
+      lastError = `Resend API ${res.status}: ${await res.text()}`;
+      console.warn(`[EmailService] ${lastError}`);
     } catch (err) {
-      console.warn('[EmailService] Resend delivery failed:', err instanceof Error ? err.message : err);
+      lastError = err instanceof Error ? err.message : String(err);
+      console.warn('[EmailService] Resend delivery failed:', lastError);
     }
   }
 
+  // 3. Generic Webhook fallback
   const webhookUrl = process.env.EMAIL_WEBHOOK_URL?.trim();
   if (webhookUrl) {
     try {
@@ -100,14 +199,18 @@ export async function sendPasswordResetEmail(
       if (res.ok) {
         return { delivered: true, mode: 'webhook' };
       }
-      console.warn(`[EmailService] Webhook returned ${res.status}`);
+      lastError = `Webhook ${res.status}`;
+      console.warn(`[EmailService] ${lastError}`);
     } catch (err) {
-      console.warn('[EmailService] Webhook delivery failed:', err instanceof Error ? err.message : err);
+      lastError = err instanceof Error ? err.message : String(err);
+      console.warn('[EmailService] Webhook delivery failed:', lastError);
     }
   }
 
   if (process.env.NODE_ENV !== 'test') {
-    console.info(`[EmailService][DEV-LOG] Password reset link generated for ${to}: ${resetUrl}`);
+    console.warn(
+      `[EmailService] WARNING: No email transport configured (set SMTP_HOST/SMTP_USER/SMTP_PASS/MAIL_FROM or RESEND_API_KEY). Reset link for ${to}: ${resetUrl}`
+    );
   }
-  return { delivered: false, mode: 'dev-log' };
+  return { delivered: false, mode: 'dev-log', ...(lastError ? { error: lastError } : {}) };
 }

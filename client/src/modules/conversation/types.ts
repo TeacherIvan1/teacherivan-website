@@ -34,7 +34,7 @@ export interface ConversationState {
 
   // Actions
   startSession: (model?: string) => Promise<void>;
-  stopSession: () => void;
+  stopSession: (options?: { skipGlobalReport?: boolean }) => void;
   resetSession: () => void;
   toggleMute: () => void;
   addMessage: (role: 'user' | 'assistant' | 'system', content: string) => void;

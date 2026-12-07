@@ -7,7 +7,12 @@ import type { Request } from 'express';
 import { PasswordResetService } from './passwordResetService.js';
 import { NotificationStore } from './notificationStore.js';
 import { getDayCefrStandard, buildMultiWeekLearningMap, CEFR_STANDARDS_MATRIX } from './cefrStandards.js';
-import { getDeterministicSprint, getDeterministicCustomLesson, getDeterministicWritingEvaluation } from './curriculumGenerator.js';
+import {
+  getDeterministicSprint,
+  getDeterministicCustomLesson,
+  getDeterministicWritingEvaluation,
+  getDeterministicOralEvaluation,
+} from './curriculumGenerator.js';
 import { sanitizeTranscriptText } from '../utils/transcriptSanitizer.js';
 import { evaluateServerReminders } from './reminderEvaluator.js';
 import { extractSessionToken, isHttpsCrossOrigin } from '../middleware/auth.js';
@@ -205,6 +210,27 @@ describe('Workstream 4 Upgrade: AI Lesson Writing Evaluator Fallback', () => {
     assert.ok(result.corrections.length >= 2);
     assert.ok(result.summary.includes('CEFR'));
     assert.strictEqual(/\b(hablá|probá|tenés|podés|vos)\b/i.test(result.summary), false);
+  });
+
+  it('evaluates lesson-specific oral responses, sub-ratings, used/missed target phrases, and neutral Spanish', () => {
+    const evalRes = getDeterministicOralEvaluation({
+      transcript: 'Good morning, I would like to narrow down the root cause so we can make a decision quickly.',
+      lessonTitle: 'Debugging & Root Cause Standup',
+      prompt: 'Give a concise standup update explaining how you isolated the production bug.',
+      cefrLevel: 'B2',
+      targetVocabulary: ['narrow down', 'root cause', 'trade-off'],
+      modelAnswer: 'I narrowed down the root cause carefully to evaluate every trade-off.',
+      lang: 'es',
+    });
+
+    assert.ok(evalRes.overallScore >= 60 && evalRes.overallScore <= 100);
+    assert.ok(evalRes.ratings.clarity >= 45 && evalRes.ratings.clarity <= 100);
+    assert.ok(evalRes.ratings.relevance >= 45 && evalRes.ratings.relevance <= 100);
+    assert.ok(evalRes.ratings.naturalPhrasing >= 45 && evalRes.ratings.naturalPhrasing <= 100);
+    assert.ok(evalRes.targetVocabUsed.includes('narrow down'));
+    assert.ok(evalRes.targetVocabUsed.includes('root cause'));
+    assert.ok(evalRes.targetVocabMissed.includes('trade-off'));
+    assert.strictEqual(/\b(hablá|probá|tenés|podés|vos|recasting)\b/i.test(evalRes.summary + evalRes.nextStepTip), false);
   });
 });
 

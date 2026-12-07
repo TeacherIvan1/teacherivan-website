@@ -167,6 +167,10 @@ function deterministicShuffle<T>(items: T[], seedStr: string): T[] {
   return copy;
 }
 
+function sanitizeInnerQuotes(text: string): string {
+  return (text || '').replace(/"/g, "'").trim();
+}
+
 function compileContrastOptions(contrast: DailyContrastSpec, seedKey: string): string[] {
   const unique = Array.from(
     new Set([contrast.natural, contrast.wrong, contrast.distractors[0], contrast.distractors[1]])
@@ -221,46 +225,43 @@ export function compileEightWeekGoalTrack(
         `${node3Id}-p3`
       );
 
-      const dayPrefixEs = `${weekdayMeta.dayLabelEs} • Sem ${weekSpec.weekNumber}`;
-      const dayPrefixEn = `${weekdayMeta.dayLabelEn} • Week ${weekSpec.weekNumber}`;
-
       const foundationExercises: PathExercise[] = [
         {
           id: `${node1Id}-ex-1`,
           type: 'multiple_choice',
-          promptEn: `[${daySpec.titleEn}] Which sentence applies "${c0.ruleTitleEn}" naturally?`,
-          promptEs: `[${daySpec.titleEs}] ¿Qué oración aplica "${c0.ruleTitleEs}" con naturalidad?`,
+          promptEn: `Which sentence sounds most natural for ${sanitizeInnerQuotes(daySpec.titleEn.toLowerCase())}? Focus: ${sanitizeInnerQuotes(c0.ruleTitleEn)}.`,
+          promptEs: `¿Qué oración suena más natural en ${sanitizeInnerQuotes(daySpec.titleEs.toLowerCase())}? Enfoque: ${sanitizeInnerQuotes(c0.ruleTitleEs)}.`,
           audioText: c0.natural,
           options: compileContrastOptions(c0, `${node1Id}-c0`),
           correctAnswer: c0.natural,
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
-          explanationEn: `${c0.tipEn} Avoid "${c0.wrong}".`,
-          explanationEs: `${c0.tipEs} Evita decir "${c0.wrong}".`,
+          explanationEn: `${sanitizeInnerQuotes(c0.tipEn)} Avoid "${sanitizeInnerQuotes(c0.wrong)}".`,
+          explanationEs: `${sanitizeInnerQuotes(c0.tipEs)} Evita decir "${sanitizeInnerQuotes(c0.wrong)}".`,
         },
         {
           id: `${node1Id}-ex-2`,
           type: 'word_bank',
-          promptEn: `[${dayPrefixEn}] Build the phrase: ${daySpec.buildSentence.contextEn}`,
-          promptEs: `[${dayPrefixEs}] Ordena la frase: ${daySpec.buildSentence.contextEs}`,
+          promptEn: `Arrange the words for ${sanitizeInnerQuotes(daySpec.titleEn.toLowerCase())}: ${sanitizeInnerQuotes(daySpec.buildSentence.contextEn)}`,
+          promptEs: `Ordena las palabras para ${sanitizeInnerQuotes(daySpec.titleEs.toLowerCase())}: ${sanitizeInnerQuotes(daySpec.buildSentence.contextEs)}`,
           audioText: daySpec.buildSentence.words.join(' '),
           wordBank: wordBankItems,
           correctWords: daySpec.buildSentence.words,
           correctAnswer: daySpec.buildSentence.words.join(' '),
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
-          explanationEn: `Natural word order here is "${daySpec.buildSentence.words.join(' ')}".`,
-          explanationEs: `El orden natural en inglés es "${daySpec.buildSentence.words.join(' ')}".`,
+          explanationEn: `Natural word order here is "${sanitizeInnerQuotes(daySpec.buildSentence.words.join(' '))}".`,
+          explanationEs: `El orden natural en inglés es "${sanitizeInnerQuotes(daySpec.buildSentence.words.join(' '))}".`,
         },
         {
           id: `${node1Id}-ex-3`,
           type: 'multiple_choice',
-          promptEn: `[${dayPrefixEn}] Choose the expression meaning "${p0.meaningEn}":`,
-          promptEs: `[${dayPrefixEs}] Elige la expresión que significa "${p0.meaningEs}":`,
+          promptEn: `Choose the natural phrase for "${sanitizeInnerQuotes(p0.meaningEn)}" in ${sanitizeInnerQuotes(daySpec.titleEn.toLowerCase())}:`,
+          promptEs: `Elige la expresión natural para "${sanitizeInnerQuotes(p0.meaningEs)}" en ${sanitizeInnerQuotes(daySpec.titleEs.toLowerCase())}:`,
           audioText: p0.phrase,
           options: phraseOptionsA,
           correctAnswer: p0.phrase,
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
-          explanationEn: `"${p0.phrase}" means "${p0.meaningEn}" and sounds natural right away.`,
-          explanationEs: `"${p0.phrase}" equivale a "${p0.meaningEs}" y suena natural al hablar.`,
+          explanationEn: `"${sanitizeInnerQuotes(p0.phrase)}" means "${sanitizeInnerQuotes(p0.meaningEn)}" and sounds natural right away.`,
+          explanationEs: `"${sanitizeInnerQuotes(p0.phrase)}" equivale a "${sanitizeInnerQuotes(p0.meaningEs)}" y suena natural al hablar.`,
         },
       ];
 
@@ -268,8 +269,8 @@ export function compileEightWeekGoalTrack(
         {
           id: `${node2Id}-ex-1`,
           type: 'matching_pairs',
-          promptEn: `[${daySpec.titleEn}] Match all 4 target expressions for ${weekdayMeta.dayLabelEn}:`,
-          promptEs: `[${daySpec.titleEs}] Conecta las 4 expresiones clave del ${weekdayMeta.dayLabelEs.toLowerCase()}:`,
+          promptEn: `Match each key expression from ${sanitizeInnerQuotes(daySpec.titleEn.toLowerCase())} with its meaning:`,
+          promptEs: `Conecta cada expresión clave de ${sanitizeInnerQuotes(daySpec.titleEs.toLowerCase())} con su significado:`,
           pairs: [
             { left: p0.phrase, right: p0.meaningEs },
             { left: p1.phrase, right: p1.meaningEs },
@@ -283,26 +284,26 @@ export function compileEightWeekGoalTrack(
         {
           id: `${node2Id}-ex-2`,
           type: 'multiple_choice',
-          promptEn: `[${daySpec.titleEn}] Upgrade this sentence using "${c1.ruleTitleEn}": "${c1.wrong}"`,
-          promptEs: `[${daySpec.titleEs}] Mejora esta frase aplicando "${c1.ruleTitleEs}": "${c1.wrong}"`,
+          promptEn: `How would you say "${sanitizeInnerQuotes(c1.wrong)}" more naturally in ${sanitizeInnerQuotes(daySpec.titleEn.toLowerCase())}?`,
+          promptEs: `¿Cómo dirías "${sanitizeInnerQuotes(c1.wrong)}" de forma más natural en ${sanitizeInnerQuotes(daySpec.titleEs.toLowerCase())}?`,
           audioText: c1.natural,
           options: compileContrastOptions(c1, `${node2Id}-c1`),
           correctAnswer: c1.natural,
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
-          explanationEn: `${c1.tipEn}`,
-          explanationEs: `${c1.tipEs}`,
+          explanationEn: `${sanitizeInnerQuotes(c1.tipEn)}`,
+          explanationEs: `${sanitizeInnerQuotes(c1.tipEs)}`,
         },
         {
           id: `${node2Id}-ex-3`,
           type: 'multiple_choice',
-          promptEn: `[${dayPrefixEn}] Which chunk fits "${p2.meaningEn}" during ${daySpec.titleEn}?`,
-          promptEs: `[${dayPrefixEs}] ¿Qué expresión expresa "${p2.meaningEs}" en este contexto?`,
+          promptEn: `Which expression best fits "${sanitizeInnerQuotes(p2.meaningEn)}" in ${sanitizeInnerQuotes(daySpec.titleEn.toLowerCase())}?`,
+          promptEs: `¿Qué expresión encaja mejor para "${sanitizeInnerQuotes(p2.meaningEs)}" en ${sanitizeInnerQuotes(daySpec.titleEs.toLowerCase())}?`,
           audioText: p2.phrase,
           options: phraseOptionsB,
           correctAnswer: p2.phrase,
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
-          explanationEn: `Use "${p2.phrase}" whenever you want to express "${p2.meaningEn}".`,
-          explanationEs: `Usa "${p2.phrase}" para expresar "${p2.meaningEs}" con precisión.`,
+          explanationEn: `Use "${sanitizeInnerQuotes(p2.phrase)}" whenever you want to express "${sanitizeInnerQuotes(p2.meaningEn)}".`,
+          explanationEs: `Usa "${sanitizeInnerQuotes(p2.phrase)}" para expresar "${sanitizeInnerQuotes(p2.meaningEs)}" con precisión.`,
         },
       ];
 
@@ -310,27 +311,27 @@ export function compileEightWeekGoalTrack(
         {
           id: `${node3Id}-ex-1`,
           type: 'multiple_choice',
-          promptEn: `[${dayPrefixEn}] Pick the natural response phrase meaning "${p3.meaningEn}":`,
-          promptEs: `[${dayPrefixEs}] Elige la frase natural que significa "${p3.meaningEs}":`,
+          promptEn: `Pick the most natural phrase meaning "${sanitizeInnerQuotes(p3.meaningEn)}" for ${sanitizeInnerQuotes(daySpec.titleEn.toLowerCase())}:`,
+          promptEs: `Elige la frase más natural que significa "${sanitizeInnerQuotes(p3.meaningEs)}" para ${sanitizeInnerQuotes(daySpec.titleEs.toLowerCase())}:`,
           audioText: p3.phrase,
           options: phraseOptionsC,
           correctAnswer: p3.phrase,
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
-          explanationEn: `"${p3.phrase}" fits naturally when your interlocutor expects "${p3.meaningEn}".`,
-          explanationEs: `"${p3.phrase}" suena fluido y natural cuando buscas decir "${p3.meaningEs}".`,
+          explanationEn: `"${sanitizeInnerQuotes(p3.phrase)}" fits naturally when your interlocutor expects "${sanitizeInnerQuotes(p3.meaningEn)}".`,
+          explanationEs: `"${sanitizeInnerQuotes(p3.phrase)}" suena fluido y natural cuando buscas decir "${sanitizeInnerQuotes(p3.meaningEs)}".`,
         },
         {
           id: `${node3Id}-ex-2`,
           type: 'speaking_recast',
-          promptEn: `${dayPrefixEn} Spoken Check: ${daySpec.speakingPrompt.scenarioEn}`,
-          promptEs: `Reto Oral (${dayPrefixEs}): ${daySpec.speakingPrompt.scenarioEs}`,
+          promptEn: sanitizeInnerQuotes(daySpec.speakingPrompt.scenarioEn),
+          promptEs: sanitizeInnerQuotes(daySpec.speakingPrompt.scenarioEs),
           audioText: daySpec.speakingPrompt.modelAnswer,
           speakingTargetPhrases: daySpec.speakingPrompt.targetPhrases,
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
           explanationEn:
-            'Say your answer aloud, listen to your tutor voice model, and apply instant natural correction.',
+            'Speak directly with your live tutor, review your clarity and phrasing score, and refine your response.',
           explanationEs:
-            'Di tu respuesta en voz alta, escucha el modelo del tutor y aplica corrección natural al instante.',
+            'Practica en vivo con tu tutor, revisa tu evaluación oral y perfecciona tus frases al instante.',
         },
       ];
 

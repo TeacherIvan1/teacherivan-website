@@ -43,9 +43,10 @@ export interface PersonaVoiceState {
   errorMessageEn: string | null;
 }
 
-const MAX_CACHE_ENTRIES = 100;
+const MAX_CACHE_ENTRIES = 250;
 const IDLE_DISCONNECT_MS = 3 * 60 * 1000;
 const TURN_TIMEOUT_MS = 14000;
+const RETRY_BACKOFF_MS = 220;
 
 function concatFloat32Arrays(chunks: Float32Array[]): Float32Array {
   const totalLen = chunks.reduce((acc, c) => acc + c.length, 0);
@@ -56,6 +57,10 @@ function concatFloat32Arrays(chunks: Float32Array[]): Float32Array {
     offset += c.length;
   }
   return out;
+}
+
+function normalizeCacheText(text: string): string {
+  return text.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 function buildVoicePromptInstruction(persona: TutorPersona): string {
@@ -84,6 +89,8 @@ export class PersonaVoicePlayer {
   private pendingTurnChunks: Float32Array[] = [];
   private activeCacheKey: string | null = null;
   private activeTurnTimer: ReturnType<typeof setTimeout> | null = null;
+  private activeInFlightKey: string | null = null;
+  private activeInFlightPromise: Promise<boolean> | null = null;
 
   private state: PersonaVoiceState = {
     status: 'idle',
@@ -132,6 +139,13 @@ export class PersonaVoicePlayer {
     if (this.activeTurnTimer) {
       clearTimeout(this.activeTurnTimer);
       this.activeTurnTimer = null;
+    }
+  }
+
+  private clearErrorTimer(): void {
+    if (this.errorClearTimer) {
+      clearTimeout(this.errorClearTimer);
+      this.errorClearTimer = null;
     }
   }
 
@@ -189,11 +203,11 @@ export class PersonaVoicePlayer {
     }
   }
 
-  public stop(): void {
-    this.requestSeq++;
+  private interruptAudioOnly(): void {
     this.clearTurnTimer();
+    this.clearErrorTimer();
     if (this.pendingTurnResolve) {
-      // Interrupt live turn cleanly by closing warm socket so old stream does not leak into next request
+      // Interrupt live streaming turn cleanly so prior turn chunks cannot bleed into the new click
       this.closeSocketOnly();
     }
     if (this.audioPlayer) {
@@ -201,6 +215,13 @@ export class PersonaVoicePlayer {
         this.audioPlayer.interrupt();
       } catch {}
     }
+  }
+
+  public stop(): void {
+    this.requestSeq++;
+    this.activeInFlightKey = null;
+    this.activeInFlightPromise = null;
+    this.interruptAudioOnly();
     this.setState({
       status: 'idle',
       activeText: null,
@@ -211,6 +232,9 @@ export class PersonaVoicePlayer {
 
   public disconnect(): void {
     this.requestSeq++;
+    this.activeInFlightKey = null;
+    this.activeInFlightPromise = null;
+    this.clearErrorTimer();
     this.closeSocketOnly();
     if (this.audioPlayer) {
       try {
@@ -226,10 +250,7 @@ export class PersonaVoicePlayer {
   }
 
   private showUnavailableError(persona: TutorPersona): void {
-    if (this.errorClearTimer) {
-      clearTimeout(this.errorClearTimer);
-      this.errorClearTimer = null;
-    }
+    this.clearErrorTimer();
     const shortName = PERSONA_VOICE_CONFIG[persona]?.shortName || 'Ivan';
     this.setState({
       status: 'error',
@@ -384,7 +405,7 @@ export class PersonaVoicePlayer {
                 if (part.inlineData?.data) {
                   const base64 = part.inlineData.data as string;
                   this.pendingTurnChunks.push(base64ToFloat32Array(base64));
-                  if (this.state.status !== 'speaking') {
+                  if (mySeq === this.requestSeq && this.state.status !== 'speaking') {
                     this.setState({ status: 'speaking' });
                   }
                   player.playChunk(base64, currentTurnId).catch(() => {});
@@ -405,7 +426,7 @@ export class PersonaVoicePlayer {
 
               const resolveTurn = this.pendingTurnResolve;
               this.pendingTurnResolve = null;
-              if (this.audioPlayer && !this.audioPlayer.getIsPlaying()) {
+              if (mySeq === this.requestSeq && this.audioPlayer && !this.audioPlayer.getIsPlaying()) {
                 this.setState({ status: 'idle', activeText: null });
               }
               resolveTurn?.(hadAudio);
@@ -450,30 +471,137 @@ export class PersonaVoicePlayer {
     });
   }
 
+  private async runLiveTurn(
+    cleanText: string,
+    cacheKey: string,
+    persona: TutorPersona,
+    slow: boolean,
+    mySeq: number
+  ): Promise<boolean> {
+    const socket = await this.ensureWarmSocket(persona, mySeq);
+    if (mySeq !== this.requestSeq) {
+      throw new Error('Cancelled');
+    }
+
+    this.turnCounter++;
+    this.pendingTurnChunks = [];
+    this.activeCacheKey = cacheKey;
+
+    const spokenOk = await new Promise<boolean>((resolve) => {
+      this.pendingTurnResolve = resolve;
+      this.clearTurnTimer();
+      this.activeTurnTimer = setTimeout(() => {
+        if (this.pendingTurnResolve === resolve) {
+          this.pendingTurnResolve = null;
+          this.pendingTurnChunks = [];
+          this.activeCacheKey = null;
+          this.closeSocketOnly();
+          resolve(false);
+        }
+      }, TURN_TIMEOUT_MS);
+
+      const promptText = `${slow ? '[SLOW] ' : ''}<speak>${cleanText}</speak>`;
+      try {
+        socket.send(
+          JSON.stringify({
+            clientContent: {
+              turns: [{ role: 'user', parts: [{ text: promptText }] }],
+              turnComplete: true,
+            },
+          })
+        );
+      } catch {
+        if (this.pendingTurnResolve === resolve) {
+          this.pendingTurnResolve = null;
+          this.clearTurnTimer();
+          this.closeSocketOnly();
+          resolve(false);
+        }
+      }
+    });
+
+    if (mySeq !== this.requestSeq) {
+      throw new Error('Cancelled');
+    }
+    return spokenOk;
+  }
+
   /**
    * Speaks the provided English phrase/sentence using strictly Teacher Ivan ('Puck')
    * or Emma ('Aoede') via Gemini Live API native audio. Never falls back to robotic
    * browser SpeechSynthesis.
+   *
+   * - Deduplicates identical rapid clicks already in flight.
+   * - Cancels superseded clicks silently without flashing spurious errors.
+   * - Retries once automatically with a fresh socket if a live connection drops mid-turn.
    */
-  public async speak(
+  public speak(
     text: string,
     persona: TutorPersona = 'teacher-ivan',
     options?: { slow?: boolean }
   ): Promise<boolean> {
     const cleanText = text.trim();
-    if (!cleanText) return false;
+    if (!cleanText) return Promise.resolve(false);
 
     const slow = Boolean(options?.slow);
-    const cacheKey = `${persona}:${slow ? 'slow' : 'normal'}:${cleanText.toLowerCase()}`;
+    const cacheKey = `${persona}:${slow ? 'slow' : 'normal'}:${normalizeCacheText(cleanText)}`;
 
-    // Interrupt any prior playback immediately
-    this.stop();
+    // Deduplicate rapid repeated clicks on the exact same phrase currently loading/playing
+    if (this.activeInFlightKey === cacheKey && this.activeInFlightPromise) {
+      return this.activeInFlightPromise;
+    }
+
+    // Supersede any prior playback cleanly without triggering an error banner
+    this.requestSeq++;
     const mySeq = this.requestSeq;
+    this.interruptAudioOnly();
 
+    this.activeInFlightKey = cacheKey;
+    const taskPromise = this.executeSpeakTask(cleanText, cacheKey, persona, slow, mySeq);
+    this.activeInFlightPromise = taskPromise;
+    void taskPromise.finally(() => {
+      if (this.activeInFlightPromise === taskPromise) {
+        this.activeInFlightKey = null;
+        this.activeInFlightPromise = null;
+      }
+    });
+    return taskPromise;
+  }
+
+  private async executeSpeakTask(
+    cleanText: string,
+    cacheKey: string,
+    persona: TutorPersona,
+    slow: boolean,
+    mySeq: number
+  ): Promise<boolean> {
     try {
       const player = this.getPlayer();
       player.initialize();
       await player.resume();
+
+      if (mySeq !== this.requestSeq) {
+        return false;
+      }
+
+      // Instant zero-latency playback for previously heard phrases
+      const cached = this.cache.get(cacheKey);
+      if (cached) {
+        this.turnCounter++;
+        const turnId = this.turnCounter;
+        this.setState({
+          status: 'speaking',
+          activeText: cleanText,
+          activePersona: persona,
+          errorMessageEs: null,
+          errorMessageEn: null,
+        });
+        const played = await player.playFloat32Buffer(cached, turnId);
+        if (mySeq === this.requestSeq && !played && this.state.status === 'speaking') {
+          this.setState({ status: 'idle', activeText: null });
+        }
+        return played;
+      }
 
       this.setState({
         status: 'loading',
@@ -483,61 +611,42 @@ export class PersonaVoicePlayer {
         errorMessageEn: null,
       });
 
-      const cached = this.cache.get(cacheKey);
-      if (cached) {
-        this.turnCounter++;
-        const turnId = this.turnCounter;
-        this.setState({ status: 'speaking', activeText: cleanText, activePersona: persona });
-        const played = await player.playFloat32Buffer(cached, turnId);
-        if (!played && this.state.status === 'speaking') {
-          this.setState({ status: 'idle', activeText: null });
+      // Two attempts: first on warm socket (or fresh), second silently reconnects if transient drop occurs
+      const maxAttempts = typeof WebSocket === 'undefined' ? 1 : 2;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        if (mySeq !== this.requestSeq) {
+          return false;
         }
-        return played;
-      }
 
-      const socket = await this.ensureWarmSocket(persona, mySeq);
-      if (mySeq !== this.requestSeq) {
-        return false;
-      }
-
-      this.turnCounter++;
-      this.pendingTurnChunks = [];
-      this.activeCacheKey = cacheKey;
-
-      const spokenOk = await new Promise<boolean>((resolve) => {
-        this.pendingTurnResolve = resolve;
-        this.clearTurnTimer();
-        this.activeTurnTimer = setTimeout(() => {
-          if (this.pendingTurnResolve === resolve) {
-            this.pendingTurnResolve = null;
-            this.pendingTurnChunks = [];
-            this.activeCacheKey = null;
-            this.closeSocketOnly();
-            resolve(false);
+        try {
+          const spokenOk = await this.runLiveTurn(cleanText, cacheKey, persona, slow, mySeq);
+          if (mySeq !== this.requestSeq) {
+            return false;
           }
-        }, TURN_TIMEOUT_MS);
+          if (spokenOk) {
+            return true;
+          }
+        } catch (attemptErr) {
+          if (mySeq !== this.requestSeq) {
+            return false;
+          }
+          if (attemptErr instanceof Error && attemptErr.message === 'Cancelled') {
+            return false;
+          }
+        }
 
-        const promptText = `${slow ? '[SLOW] ' : ''}<speak>${cleanText}</speak>`;
-        socket.send(
-          JSON.stringify({
-            clientContent: {
-              turns: [{ role: 'user', parts: [{ text: promptText }] }],
-              turnComplete: true,
-            },
-          })
-        );
-      });
+        // Reset socket cleanly and back off briefly before silent retry
+        if (attempt + 1 < maxAttempts && mySeq === this.requestSeq) {
+          this.closeSocketOnly();
+          await new Promise((r) => setTimeout(r, RETRY_BACKOFF_MS));
+        }
+      }
 
       if (mySeq !== this.requestSeq) {
         return false;
       }
-
-      if (!spokenOk) {
-        this.showUnavailableError(persona);
-        return false;
-      }
-
-      return true;
+      this.showUnavailableError(persona);
+      return false;
     } catch (err) {
       if (mySeq !== this.requestSeq) {
         return false;

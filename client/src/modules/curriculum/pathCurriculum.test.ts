@@ -142,6 +142,10 @@ describe('8-Week × 5-Day Curriculum Architecture & Canonical Mascot Models', ()
               assert.equal(forbiddenVoseo.test(ex.explanationEs), false, `Voseo leak in ${ex.id} explain`);
               assert.equal(/recasting/i.test(ex.promptEs), false, `Recasting jargon in ${ex.id}`);
               assert.equal(/recasting/i.test(ex.explanationEs), false, `Recasting jargon in ${ex.id} explain`);
+              assert.equal(/[\[\]]/.test(ex.promptEn), false, `Bracket tag leak in ${ex.id} promptEn: ${ex.promptEn}`);
+              assert.equal(/[\[\]]/.test(ex.promptEs), false, `Bracket tag leak in ${ex.id} promptEs: ${ex.promptEs}`);
+              assert.equal(/Goal tie-in:|Conéctalo con tu meta:|Reto Oral \(/i.test(ex.promptEn + ex.promptEs), false, `Meta-prompt leak in ${ex.id}`);
+              assert.equal(/"[^"]*"[^"]*"/.test(ex.promptEn) || /"[^"]*"[^"]*"/.test(ex.promptEs), false, `Nested double-quote artifact in ${ex.id}`);
             }
           }
         }
@@ -218,6 +222,20 @@ describe('8-Week × 5-Day Curriculum Architecture & Canonical Mascot Models', ()
     assert.equal(st.activePersona, 'emma');
     assert.ok(st.errorMessageEs?.includes('Emma'));
     assert.ok(st.errorMessageEn?.includes('Emma'));
+
+    // Rapid repeated clicks: superseding click cancels cleanly without unhandled rejection,
+    // and identical concurrent clicks deduplicate cleanly.
+    const sameFirst = isolatedPlayer.speak('Good morning', 'teacher-ivan');
+    const sameSecond = isolatedPlayer.speak('Good morning', 'teacher-ivan');
+    assert.equal(sameFirst, sameSecond);
+    await sameFirst;
+
+    const p1 = isolatedPlayer.speak('First rapid phrase', 'teacher-ivan');
+    const p2 = isolatedPlayer.speak('Second superseding phrase', 'emma');
+    const [r1, r2] = await Promise.all([p1, p2]);
+    assert.equal(r1, false);
+    assert.equal(r2, false);
+    assert.equal(isolatedPlayer.getState().activePersona, 'emma');
     isolatedPlayer.disconnect();
   });
 

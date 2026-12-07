@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'fs';
 import path from 'path';
-import { UserStore } from './userStore.js';
+import { UserStore, hashPassword, isScryptHash, verifyPassword } from './userStore.js';
 
 test('UserStore - registration, upsert and retrieval', (t) => {
   const tmpPath = path.join(process.cwd(), `test_users_${Date.now()}.json`);
@@ -286,4 +286,59 @@ test('UserStore - Plan approval notification, server-authoritative sync protecti
   assert.ok(rehydrated.some((u) => u.email === 'vaulted@example.com'));
   const foundVaulted = store.findByEmail('vaulted@example.com');
   assert.equal(foundVaulted?.plan, 'pro');
+});
+
+test('UserStore - Password hash integrity across syncClientUser, rehydrateRoster, case-insensitive email, and no double-hashing', (t) => {
+  const tmpPath = path.join(process.cwd(), `test_users_hash_${Date.now()}.json`);
+  const store = new UserStore(tmpPath);
+
+  t.after(() => {
+    if (fs.existsSync(tmpPath)) {
+      fs.unlinkSync(tmpPath);
+    }
+  });
+
+  // 1. Register user with custom password
+  const created = store.upsertUser({
+    fullName: 'Carlos Mendoza',
+    username: 'carlosm',
+    password: 'MyRealPassword99!',
+    email: 'Carlos.Mendoza@Example.com',
+    phoneNumber: '+591 71112233',
+    dateOfBirth: '1994-07-20',
+    country: 'Bolivia',
+  });
+  assert.ok(isScryptHash(created.password));
+
+  // hashPassword must NEVER double-hash an already valid scrypt hash
+  assert.equal(hashPassword(created.password!), created.password);
+
+  // 2. Login via email (mixed case) and username works immediately
+  assert.equal(store.verifyUserCredentials('CARLOS.MENDOZA@EXAMPLE.COM', 'MyRealPassword99!').success, true);
+  assert.equal(store.verifyUserCredentials('carlosm', 'MyRealPassword99!').success, true);
+
+  // 3. Sync without password (e.g. legacy 20-col row or profile refresh) MUST preserve real password hash
+  store.syncClientUser({
+    id: created.id,
+    email: 'carlos.mendoza@example.com',
+    fullName: 'Carlos M.',
+    plan: 'pro',
+  });
+  assert.equal(store.verifyUserCredentials('carlos.mendoza@example.com', 'MyRealPassword99!').success, true);
+  assert.equal(store.verifyUserCredentials('carlos.mendoza@example.com', 'Student2026!').success, false);
+
+  // 4. Legacy plaintext password auto-upgrades to scrypt$ on successful login
+  const legacyUser = store.upsertUser({
+    fullName: 'Legacy User',
+    username: 'legacyu',
+    email: 'legacyu@example.com',
+    phoneNumber: '+591 70009999',
+    dateOfBirth: '1990-01-01',
+    country: 'Bolivia',
+  });
+  legacyUser.password = 'PlainLegacyPass!';
+  assert.equal(verifyPassword('PlainLegacyPass!', legacyUser.password).needsUpgrade, true);
+  const loginRes = store.verifyUserCredentials('legacyu@example.com', 'PlainLegacyPass!');
+  assert.equal(loginRes.success, true);
+  assert.ok(isScryptHash(store.findByEmail('legacyu@example.com')?.password));
 });

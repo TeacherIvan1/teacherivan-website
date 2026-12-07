@@ -139,6 +139,7 @@ export const USER_SHEET_HEADERS = [
   'Primary Goal',
   'Focus Skill',
   'Personal Objective / Notes',
+  'Password Hash',
 ];
 
 export const BOOKING_SHEET_HEADERS = [
@@ -271,7 +272,7 @@ export class GoogleDbService {
           addSheet: {
             properties: {
               title: 'Users',
-              gridProperties: { rowCount: 1000, columnCount: 20 },
+              gridProperties: { rowCount: 1000, columnCount: 21 },
             },
           },
         });
@@ -296,16 +297,21 @@ export class GoogleDbService {
         console.log('[GoogleDbService] Created missing Google Sheets tabs (Users, Bookings).');
       }
 
-      // Check and seed headers if empty
+      // Check and seed headers if empty or missing Password Hash column
       const userHeaderRes = await this.sheetsClient.spreadsheets.values.get({
         spreadsheetId: this.spreadsheetId,
-        range: 'Users!A1:T1',
+        range: 'Users!A1:U1',
       });
 
-      if (!userHeaderRes.data.values || userHeaderRes.data.values.length === 0 || !userHeaderRes.data.values[0]?.length) {
+      const currentUserHeaders = userHeaderRes.data.values?.[0] || [];
+      if (
+        !userHeaderRes.data.values ||
+        userHeaderRes.data.values.length === 0 ||
+        currentUserHeaders.length < USER_SHEET_HEADERS.length
+      ) {
         await this.sheetsClient.spreadsheets.values.update({
           spreadsheetId: this.spreadsheetId,
-          range: 'Users!A1:T1',
+          range: 'Users!A1:U1',
           valueInputOption: 'RAW',
           requestBody: { values: [USER_SHEET_HEADERS] },
         });
@@ -340,7 +346,7 @@ export class GoogleDbService {
   }
 
   /**
-   * Convert a User entity to a 20-column array
+   * Convert a User entity to a 21-column array
    */
   public userToRow(u: User): (string | number)[] {
     return [
@@ -364,6 +370,7 @@ export class GoogleDbService {
       u.learningGoals?.primaryGoal || '',
       u.learningGoals?.focusSkill || '',
       u.learningGoals?.personalObjective || '',
+      u.password || '',
     ];
   }
 
@@ -398,6 +405,7 @@ export class GoogleDbService {
     const primaryGoal = row[17] ? String(row[17]).trim() : undefined;
     const focusSkill = row[18] ? String(row[18]).trim() : undefined;
     const personalObjective = row[19] ? String(row[19]).trim() : undefined;
+    const rawPasswordHash = row[20] ? String(row[20]).trim() : '';
 
     const learningGoals: LearningGoals | undefined =
       primaryGoal || focusSkill || personalObjective || cefrLevel
@@ -412,6 +420,7 @@ export class GoogleDbService {
     return {
       id: id || undefined,
       username: username || undefined,
+      ...(rawPasswordHash ? { password: rawPasswordHash } : {}),
       fullName: fullName || 'Student',
       email,
       phoneNumber,
@@ -524,7 +533,7 @@ export class GoogleDbService {
       // 1. Sync Users Tab
       const usersRes = await this.sheetsClient.spreadsheets.values.get({
         spreadsheetId: this.spreadsheetId,
-        range: 'Users!A2:T',
+        range: 'Users!A2:U',
       });
 
       const userRows = usersRes.data.values || [];
@@ -632,7 +641,7 @@ export class GoogleDbService {
         // Update existing row using RAW so leading '+' in phone numbers never triggers formula parsing (#ERROR!)
         await this.sheetsClient.spreadsheets.values.update({
           spreadsheetId: this.spreadsheetId,
-          range: `Users!A${targetRowIndex}:T${targetRowIndex}`,
+          range: `Users!A${targetRowIndex}:U${targetRowIndex}`,
           valueInputOption: 'RAW',
           requestBody: { values: [rowValues] },
         });
@@ -641,7 +650,7 @@ export class GoogleDbService {
         // Append new row using RAW so leading '+' in phone numbers is stored verbatim as text
         await this.sheetsClient.spreadsheets.values.append({
           spreadsheetId: this.spreadsheetId,
-          range: 'Users!A:T',
+          range: 'Users!A:U',
           valueInputOption: 'RAW',
           insertDataOption: 'INSERT_ROWS',
           requestBody: { values: [rowValues] },

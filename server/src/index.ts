@@ -17,6 +17,7 @@ import notificationsRouter from './routes/notifications.js';
 import { userStore } from './services/userStore.js';
 import { bookingStore } from './services/bookingStore.js';
 import { googleDbService } from './services/googleDbService.js';
+import { getEmailDeliveryStatus } from './services/emailService.js';
 import { initRemoteBackup } from './services/remoteBackup.js';
 import { requireAdmin, optionalAuth, AuthenticatedRequest } from './middleware/auth.js';
 
@@ -181,7 +182,7 @@ const aiGenLimiter = rateLimit({
 
 const tokenLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 90,
+  max: 300,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -308,6 +309,7 @@ app.get('/api/health', (_req, res) => {
     process.env.GEMINI_API_KEY.trim() !== '' &&
     process.env.GEMINI_API_KEY !== 'your_gemini_api_key_here'
   );
+  const emailStatus = getEmailDeliveryStatus();
 
   res.status(200).json({
     status: 'ok',
@@ -316,6 +318,8 @@ app.get('/api/health', (_req, res) => {
     apiKeyConfigured: hasKey,
     defaultModel: process.env.GEMINI_LIVE_MODEL || 'gemini-2.5-flash-native-audio-latest',
     googleAuthConfigured: Boolean(process.env.GOOGLE_CLIENT_ID),
+    emailConfigured: emailStatus.configured,
+    emailDeliveryMode: emailStatus.provider,
     googleDbStatus: googleDbService.isConfigured() ? 'connected' : 'not_configured',
     googleDbDetails: googleDbService.getStatus(),
     userCount: userStore.getAllUsers().length,
@@ -330,12 +334,20 @@ app.listen(port, () => {
     process.env.GEMINI_API_KEY.trim() !== '' &&
     process.env.GEMINI_API_KEY !== 'your_gemini_api_key_here'
   );
+  const emailStatus = getEmailDeliveryStatus();
 
   console.log(`\n======================================================`);
   console.log(` Gemini Live Tutor Server running on http://localhost:${port}`);
   console.log(` Endpoint: POST /api/token or GET /api/token`);
   console.log(` Health:   GET /api/health`);
   console.log(` API Key Status: ${hasKey ? 'Configured [OK]' : 'Missing or Placeholder [WARNING]'}`);
+  console.log(
+    ` Email Delivery: ${
+      emailStatus.configured
+        ? `Configured via ${emailStatus.provider.toUpperCase()} [OK]`
+        : `Not configured (${emailStatus.missingEnvHints.join(', ')}) [DEV-LOG ONLY]`
+    }`
+  );
   if (!hasKey) {
     console.log(` -> Set GEMINI_API_KEY in server/.env or root .env to enable token minting`);
   }

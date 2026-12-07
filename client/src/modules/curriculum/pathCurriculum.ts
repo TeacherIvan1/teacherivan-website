@@ -62,10 +62,9 @@ export function buildPersonalizedPathSections(params: {
   const builder = GOAL_PATH_BUILDERS[goalKey] || GOAL_PATH_BUILDERS['daily-fluency'];
   const baseSections = builder();
 
-  const cleanObjective = personalObjective?.trim();
   const cleanSkill = focusSkill?.trim();
 
-  if (!cleanObjective && !cleanSkill) {
+  if (!cleanSkill) {
     return baseSections;
   }
 
@@ -73,25 +72,10 @@ export function buildPersonalizedPathSections(params: {
     ...section,
     units: section.units.map((unit) => ({
       ...unit,
-      nodes: unit.nodes.map((node) => {
-        const nextSkill = cleanSkill || node.focusSkill;
-        if (node.pedagogicalRole !== 'simulation' || !cleanObjective) {
-          return { ...node, focusSkill: nextSkill };
-        }
-        return {
-          ...node,
-          focusSkill: nextSkill,
-          exercises: node.exercises.map((ex) =>
-            ex.type === 'speaking_recast'
-              ? {
-                  ...ex,
-                  promptEn: `${ex.promptEn} (Goal tie-in: "${cleanObjective}")`,
-                  promptEs: `${ex.promptEs} (Conéctalo con tu meta: "${cleanObjective}")`,
-                }
-              : ex
-          ),
-        };
-      }),
+      nodes: unit.nodes.map((node) => ({
+        ...node,
+        focusSkill: cleanSkill || node.focusSkill,
+      })),
     })),
   }));
 }

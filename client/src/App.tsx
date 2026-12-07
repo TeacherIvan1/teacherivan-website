@@ -77,15 +77,23 @@ export const App: React.FC = () => {
     // 2. Re-sync returning student profile with server database using HttpOnly session cookie
     syncWithServer().catch(() => {});
 
-    // 3. Handle email password-reset deep link (?resetToken=...)
+    // 3. Handle email password-reset deep link (?resetToken=... or /reset-password?token=...)
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      const resetToken = params.get('resetToken');
+      const resetToken =
+        params.get('resetToken') ||
+        (window.location.pathname.toLowerCase().includes('reset-password')
+          ? params.get('token')
+          : null);
       if (resetToken && resetToken.trim()) {
         openAuthModal('reset_password', { email: '', fullName: '', resetToken: resetToken.trim() });
         params.delete('resetToken');
+        params.delete('token');
+        const cleanPath = window.location.pathname.toLowerCase().includes('reset-password')
+          ? '/'
+          : window.location.pathname;
         const nextSearch = params.toString();
-        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+        const nextUrl = `${cleanPath}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
         window.history.replaceState(null, '', nextUrl);
       }
     }

@@ -4,10 +4,12 @@ import {
   generateCustomResource,
   generateCustomLesson,
   evaluateLessonWriting,
+  evaluateLessonOral,
   type LearningGoals,
   type CustomResourceRequest,
   type CustomLessonRequest,
   type WritingEvaluationRequest,
+  type OralEvaluationRequest,
 } from '../services/curriculumGenerator.js';
 import { CEFR_STANDARDS_MATRIX } from '../services/cefrStandards.js';
 import { optionalAuth, AuthenticatedRequest } from '../middleware/auth.js';
@@ -193,6 +195,76 @@ router.post('/evaluate-writing', optionalAuth, async (req: AuthenticatedRequest,
       error: 'Failed to evaluate writing submission.',
       errorEs: 'No se pudo evaluar tu texto en este momento. Intenta nuevamente.',
       errorEn: 'Failed to evaluate writing submission. Please try again.',
+    });
+  }
+});
+
+/**
+ * POST /api/curriculum/evaluate-oral
+ * Evaluates a student's spoken transcript from an interactive map oral task
+ * against that specific lesson's prompt, CEFR band, target phrases, and grammar.
+ */
+router.post('/evaluate-oral', optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = req.body || {};
+    const transcript = typeof body.transcript === 'string' ? body.transcript.trim() : '';
+    const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+    const words = transcript ? transcript.split(/\s+/).filter(Boolean) : [];
+
+    if (!transcript || words.length < 2) {
+      return res.status(400).json({
+        error: 'Please speak or enter at least a short response before evaluating.',
+        errorEs: 'Habla o escribe al menos una frase breve antes de evaluar tu respuesta.',
+        errorEn: 'Please speak or enter at least a short response before evaluating.',
+      });
+    }
+
+    if (!prompt) {
+      return res.status(400).json({
+        error: 'Lesson speaking prompt is required for oral evaluation.',
+        errorEs: 'Falta el reto oral de la lección para evaluar tu respuesta.',
+        errorEn: 'Lesson speaking prompt is required for oral evaluation.',
+      });
+    }
+
+    const evalReq: OralEvaluationRequest = {
+      transcript: transcript.slice(0, 2400),
+      lessonTitle:
+        typeof body.lessonTitle === 'string' && body.lessonTitle.trim()
+          ? body.lessonTitle.trim()
+          : 'Spoken Practice',
+      prompt: prompt.slice(0, 400),
+      cefrLevel:
+        typeof body.cefrLevel === 'string'
+          ? body.cefrLevel
+          : req.user?.learningGoals?.targetLevel || 'B1',
+      targetVocabulary: Array.isArray(body.targetVocabulary)
+        ? body.targetVocabulary.filter((v: unknown): v is string => typeof v === 'string')
+        : [],
+      targetGrammar: Array.isArray(body.targetGrammar)
+        ? body.targetGrammar.filter((g: unknown): g is string => typeof g === 'string')
+        : [],
+      modelAnswer: typeof body.modelAnswer === 'string' ? body.modelAnswer.trim() : undefined,
+      learningGoal:
+        typeof body.learningGoal === 'string'
+          ? body.learningGoal
+          : req.user?.learningGoals?.primaryGoal,
+      lang: body.lang === 'en' ? 'en' : 'es',
+    };
+
+    const evaluation = await evaluateLessonOral(evalReq);
+
+    return res.status(200).json({
+      status: 'ok',
+      evaluation,
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[POST /api/curriculum/evaluate-oral Error]:', msg);
+    return res.status(500).json({
+      error: 'Failed to evaluate oral attempt.',
+      errorEs: 'No se pudo evaluar tu respuesta oral en este momento. Intenta nuevamente.',
+      errorEn: 'Failed to evaluate oral attempt. Please try again.',
     });
   }
 });

@@ -437,7 +437,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       }
     },
 
-    stopSession: () => {
+    stopSession: (options?: { skipGlobalReport?: boolean }) => {
       userInitiatedStop = true;
       isReconnectingInProgress = false;
       stopKeepAliveLoop();
@@ -475,9 +475,9 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         messages: [...finalizedMessages, stopMessage],
       });
 
-      // Step 7: Trigger end-of-session pedagogical report generation if enabled
+      // Step 7: Trigger end-of-session pedagogical report generation if enabled (skip when inline lesson coach handles evaluation)
       const reportStore = useReportStore.getState();
-      if (reportStore.reportsEnabled) {
+      if (!options?.skipGlobalReport && reportStore.reportsEnabled) {
         const turns = finalizedMessages
           .filter(
             (m) =>

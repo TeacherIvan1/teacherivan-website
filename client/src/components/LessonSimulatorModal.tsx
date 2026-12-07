@@ -5,7 +5,6 @@ import {
   Award,
   CheckCircle2,
   Flame,
-  Headphones,
   Loader2,
   RotateCcw,
   Sparkles,
@@ -13,13 +12,10 @@ import {
   X,
 } from 'lucide-react';
 import { usePathStore } from '../modules/curriculum/pathStore';
-import {
-  cefrBandToLearnerLevel,
-  type PathExercise,
-} from '../modules/curriculum/pathCurriculum';
+import { type PathExercise } from '../modules/curriculum/pathCurriculum';
 import { useTranslation } from '../modules/i18n/languageStore';
-import { useNavigationStore } from '../modules/navigation/navigationStore';
 import { useTeachingStore } from '../modules/teaching/teachingStore';
+import { useConversationStore } from '../modules/conversation/conversationStore';
 import { useScrollLock } from '../hooks/useScrollLock';
 import {
   PERSONA_VOICE_CONFIG,
@@ -28,6 +24,10 @@ import {
 } from '../modules/audio/personaVoicePlayer';
 import { CompactPersonaToggle } from './CompactPersonaToggle';
 import { RiggedCharacter } from './RiggedCharacter';
+import {
+  InlineLessonOralCoach,
+  type LessonOralEvaluationResult,
+} from './InlineLessonOralCoach';
 
 interface SelectedWordToken {
   idx: number;
@@ -36,9 +36,7 @@ interface SelectedWordToken {
 
 export const LessonSimulatorModal: React.FC = () => {
   const { isEs } = useTranslation();
-  const setActiveView = useNavigationStore((s) => s.setActiveView);
   const persona = useTeachingStore((s) => s.persona);
-  const applyLessonVoiceContext = useTeachingStore((s) => s.applyLessonVoiceContext);
 
   const activeLesson = usePathStore((s) => s.activeSimulatorLesson);
   const classContext = usePathStore((s) => s.simulatorClassContext);
@@ -74,7 +72,8 @@ export const LessonSimulatorModal: React.FC = () => {
   const [matchedLeftItems, setMatchedLeftItems] = useState<string[]>([]);
   const [activeLeftMatch, setActiveLeftMatch] = useState<string | null>(null);
   const [matchErrorPair, setMatchErrorPair] = useState<string | null>(null);
-  const [speakingConfirmed, setSpeakingConfirmed] = useState(false);
+  const [oralEvaluation, setOralEvaluation] = useState<LessonOralEvaluationResult | null>(null);
+  const [latestOralScore, setLatestOralScore] = useState<number | undefined>(undefined);
 
   // Feedback banner state
   const [feedback, setFeedback] = useState<{
@@ -98,14 +97,27 @@ export const LessonSimulatorModal: React.FC = () => {
     setComboStreak(0);
     setEarnedXp(0);
     setIsCompleted(false);
+    setLatestOralScore(undefined);
     resetQuestionInputs();
   }, [activeLesson]);
+
+  const stopActiveVoiceSafely = () => {
+    personaVoicePlayer.stop();
+    const convStatus = useConversationStore.getState().status;
+    if (
+      convStatus === 'connected' ||
+      convStatus === 'connecting' ||
+      convStatus === 'requesting_token'
+    ) {
+      useConversationStore.getState().stopSession({ skipGlobalReport: true });
+    }
+  };
 
   useEffect(() => {
     if (!activeLesson) return;
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        personaVoicePlayer.stop();
+        stopActiveVoiceSafely();
         closeLessonSimulator();
       }
     };
@@ -119,7 +131,7 @@ export const LessonSimulatorModal: React.FC = () => {
     setMatchedLeftItems([]);
     setActiveLeftMatch(null);
     setMatchErrorPair(null);
-    setSpeakingConfirmed(false);
+    setOralEvaluation(null);
     setFeedback(null);
   };
 
@@ -193,7 +205,8 @@ export const LessonSimulatorModal: React.FC = () => {
     }
 
     if (currentExercise.type === 'speaking_recast') {
-      recordOutcome(true);
+      if (!oralEvaluation) return;
+      recordOutcome(oralEvaluation.overallScore >= 55);
     }
   };
 
@@ -250,27 +263,26 @@ export const LessonSimulatorModal: React.FC = () => {
   const finalXp = Math.max(activeLesson.xpReward, earnedXp + activeLesson.xpReward);
 
   const handleFinishAndContinuePath = () => {
-    personaVoicePlayer.stop();
-    completeLesson(activeLesson, finalAccuracy, finalXp);
+    stopActiveVoiceSafely();
+    completeLesson(activeLesson, finalAccuracy, finalXp, latestOralScore);
     closeLessonSimulator();
   };
 
-  const handleOpenLiveVoiceLab = () => {
-    personaVoicePlayer.stop();
-    applyLessonVoiceContext({
-      scenarioId:
-        currentExercise?.voiceScenarioPreset || activeLesson.voiceScenarioPreset,
-      title: isEs ? activeLesson.titleEs : activeLesson.titleEn,
-      description: isEs ? activeLesson.subtitleEs : activeLesson.subtitleEn,
-      level: cefrBandToLearnerLevel(activeLesson.cefrBand),
-      targetVocabulary:
-        activeLesson.targetVocabulary.length > 0
-          ? activeLesson.targetVocabulary
-          : currentExercise?.speakingTargetPhrases,
-      grammarFocus: activeLesson.targetGrammar,
-    });
-    closeLessonSimulator();
-    setActiveView('simulator');
+  const handleOralEvaluated = (result: LessonOralEvaluationResult) => {
+    setOralEvaluation(result);
+    setLatestOralScore(result.overallScore);
+    if (!isReviewRound) {
+      setTotalAnsweredFirstPass((n) => n + 1);
+      if (result.overallScore >= 55) {
+        setCorrectFirstPass((n) => n + 1);
+      }
+    }
+    if (result.overallScore >= 55) {
+      setComboStreak((c) => c + 1);
+      setEarnedXp((xp) => xp + 15);
+    } else {
+      setComboStreak(0);
+    }
   };
 
   const canCheckCurrent =
@@ -279,7 +291,7 @@ export const LessonSimulatorModal: React.FC = () => {
       : currentExercise?.type === 'word_bank'
       ? selectedBankWords.length > 0
       : currentExercise?.type === 'speaking_recast'
-      ? speakingConfirmed
+      ? Boolean(oralEvaluation)
       : false;
 
   const isLoadingAudio = voiceState.status === 'loading';
@@ -300,7 +312,7 @@ export const LessonSimulatorModal: React.FC = () => {
             id="close-lesson-simulator-btn"
             type="button"
             onClick={() => {
-              personaVoicePlayer.stop();
+              stopActiveVoiceSafely();
               closeLessonSimulator();
             }}
             aria-label={isEs ? 'Salir de la lección' : 'Exit lesson'}
@@ -679,62 +691,17 @@ export const LessonSimulatorModal: React.FC = () => {
                 </div>
               )}
 
-              {/* FORMAT 4: GUIDED SPEAKING SIMULATION PROMPT */}
+              {/* FORMAT 4: EMBEDDED INTERACTIVE VOICE SIMULATOR & ORAL ASSESSMENT */}
               {currentExercise.type === 'speaking_recast' && (
-                <div className="p-5 rounded-3xl bg-[#1A3153] text-[#FAFAFA] border-2 border-[#E09B30]/50 space-y-4">
-                  {currentExercise.speakingTargetPhrases && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {currentExercise.speakingTargetPhrases.map((phrase) => (
-                        <button
-                          key={phrase}
-                          type="button"
-                          onClick={() => speakWithActivePersona(phrase)}
-                          className="px-3 py-1 rounded-full bg-[#091326] border border-[#E09B30]/50 text-[#E09B30] text-xs font-montserrat font-bold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#E09B30] hover:text-[#091326]"
-                        >
-                          <Volume2 size={12} aria-hidden="true" />
-                          <span>{phrase}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setSpeakingConfirmed(true)}
-                      className={`min-h-[44px] px-4 py-2 rounded-full font-montserrat font-bold text-xs uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer transition-all ${
-                        speakingConfirmed
-                          ? 'bg-emerald-500 text-[#091326]'
-                          : 'bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326]'
-                      }`}
-                    >
-                      <CheckCircle2 size={15} aria-hidden="true" />
-                      <span>
-                        {speakingConfirmed
-                          ? isEs
-                            ? 'Practicado en Voz Alta ✓'
-                            : 'Spoken Aloud ✓'
-                          : isEs
-                          ? 'Ya lo Dije en Voz Alta'
-                          : 'I Spoke It Aloud'}
-                      </span>
-                    </button>
-
-                    <button
-                      id="simulator-open-live-voice-btn"
-                      type="button"
-                      onClick={handleOpenLiveVoiceLab}
-                      className="min-h-[44px] px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-[#FAFAFA] font-montserrat font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Headphones size={14} className="text-[#E09B30]" aria-hidden="true" />
-                      <span>
-                        {isEs
-                          ? `Practicar en Vivo con ${activeVoiceName}`
-                          : `Practice Live with ${activeVoiceName}`}
-                      </span>
-                    </button>
-                  </div>
-                </div>
+                <InlineLessonOralCoach
+                  key={currentExercise.id}
+                  lesson={activeLesson}
+                  exercise={currentExercise}
+                  evaluation={oralEvaluation}
+                  onEvaluated={handleOralEvaluated}
+                  onRetry={() => setOralEvaluation(null)}
+                  onContinue={handleNextStep}
+                />
               )}
             </div>
           ) : null}
@@ -804,22 +771,31 @@ export const LessonSimulatorModal: React.FC = () => {
                     ? isEs
                       ? 'Conecta todos los pares para avanzar'
                       : 'Match all pairs to continue'
+                    : currentExercise.type === 'speaking_recast'
+                    ? oralEvaluation
+                      ? isEs
+                        ? 'Revisa tu evaluación oral o continúa al siguiente paso'
+                        : 'Review your oral assessment or continue'
+                      : isEs
+                      ? 'Practica con tu tutor en vivo o escribe tu respuesta para evaluarla'
+                      : 'Practice live with your tutor or enter your response to evaluate'
                     : isEs
                     ? 'Verifica tu respuesta para ganar +10 XP'
                     : 'Check your answer to earn +10 XP'}
                 </div>
 
-                {currentExercise.type !== 'matching_pairs' && (
-                  <button
-                    id="lesson-simulator-check-btn"
-                    type="button"
-                    disabled={!canCheckCurrent}
-                    onClick={handleCheckAnswer}
-                    className="min-h-[46px] px-8 py-2.5 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] disabled:opacity-45 text-[#091326] font-montserrat font-black text-xs uppercase tracking-wider cursor-pointer disabled:cursor-not-allowed shrink-0"
-                  >
-                    {isEs ? 'Comprobar' : 'Check'}
-                  </button>
-                )}
+                {currentExercise.type !== 'matching_pairs' &&
+                  currentExercise.type !== 'speaking_recast' && (
+                    <button
+                      id="lesson-simulator-check-btn"
+                      type="button"
+                      disabled={!canCheckCurrent}
+                      onClick={handleCheckAnswer}
+                      className="min-h-[46px] px-8 py-2.5 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] disabled:opacity-45 text-[#091326] font-montserrat font-black text-xs uppercase tracking-wider cursor-pointer disabled:cursor-not-allowed shrink-0"
+                    >
+                      {isEs ? 'Comprobar' : 'Check'}
+                    </button>
+                  )}
               </>
             )}
           </div>

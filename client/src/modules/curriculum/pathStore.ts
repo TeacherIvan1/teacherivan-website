@@ -16,6 +16,7 @@ const PATH_STORAGE_KEY = 'ti_learning_path_state';
 export interface LessonCompletionRecord {
   accuracy: number;
   xpEarned: number;
+  oralScore?: number;
   completedAt: string;
 }
 
@@ -185,7 +186,12 @@ interface PathStoreState extends PersistedPathData {
     classContext?: SimulatorClassContext
   ) => boolean;
   closeLessonSimulator: () => void;
-  completeLesson: (lesson: PathLessonNode, accuracy: number, xpEarned: number) => void;
+  completeLesson: (
+    lesson: PathLessonNode,
+    accuracy: number,
+    xpEarned: number,
+    oralScore?: number
+  ) => void;
 }
 
 const initialData = loadPersistedPath();
@@ -251,7 +257,7 @@ export const usePathStore = create<PathStoreState>((set, get) => ({
     });
   },
 
-  completeLesson: (lesson, accuracy, xpEarned) => {
+  completeLesson: (lesson, accuracy, xpEarned, oralScore) => {
     const state = get();
     const alreadyDone = state.completedLessonIds.includes(lesson.id);
     const nextCompletedIds = alreadyDone
@@ -259,11 +265,16 @@ export const usePathStore = create<PathStoreState>((set, get) => ({
       : [...state.completedLessonIds, lesson.id];
 
     const prevRecord = state.lessonResults[lesson.id];
+    const bestOralScore =
+      oralScore !== undefined || prevRecord?.oralScore !== undefined
+        ? Math.max(prevRecord?.oralScore || 0, oralScore || 0)
+        : undefined;
     const nextResults: Record<string, LessonCompletionRecord> = {
       ...state.lessonResults,
       [lesson.id]: {
         accuracy: Math.max(prevRecord?.accuracy || 0, accuracy),
         xpEarned: Math.max(prevRecord?.xpEarned || 0, xpEarned),
+        ...(bestOralScore !== undefined ? { oralScore: bestOralScore } : {}),
         completedAt: new Date().toISOString(),
       },
     };

@@ -418,13 +418,13 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
           </div>
         )}
 
-        {/* Quick 8-Week Selector Strip (W1–W8) */}
+        {/* Quick 8-Week Selector Grid (W1–W8, tap-only, no horizontal swiping) */}
         <div className="px-4 sm:px-6 py-2.5 bg-[#122642] border-b border-[#A7C7E7]/15">
           <div
             id="week-selector-strip"
             role="tablist"
             aria-label={isEs ? 'Semanas 1 a 8' : 'Weeks 1 to 8'}
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+            className="grid grid-cols-4 sm:grid-cols-8 gap-1.5"
           >
             {sections.map((sec) => {
               const isWeekSelected = sec.id === activeSection.id;
@@ -445,7 +445,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                     selectSection(sec.id, targetUnit?.id);
                     setSelectedNodeId(null);
                   }}
-                  className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-[11px] font-montserrat font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-all ${
+                  className={`min-h-[44px] px-2 py-1.5 rounded-xl border text-[11px] font-montserrat font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer transition-all ${
                     isWeekSelected
                       ? 'bg-[#E09B30] text-[#091326] border-[#E09B30] shadow-xs'
                       : secComplete
@@ -456,7 +456,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                   {secComplete && <Check size={11} strokeWidth={3} aria-hidden="true" />}
                   <span>{isEs ? `Sem ${sec.weekNumber}` : `W${sec.weekNumber}`}</span>
                   <span
-                    className={`text-[9px] font-mono px-1 rounded ${
+                    className={`hidden sm:inline text-[9px] font-mono px-1 rounded ${
                       isWeekSelected
                         ? 'bg-[#091326]/15 text-[#091326]'
                         : 'bg-[#1A3153] text-[#E09B30]'
@@ -471,10 +471,10 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
         </div>
 
         {/* Active Week + Daily Unit Banner & Mode Switch */}
-        <div className="px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="px-4 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-montserrat font-bold uppercase tracking-[0.15em] text-[#E09B30]">
+              <span className="text-[11px] font-montserrat font-bold uppercase tracking-[0.14em] text-[#E09B30]">
                 {isEs ? activeSection.titleEs : activeSection.titleEn}
               </span>
               <span
@@ -492,12 +492,9 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
 
             <h3 className="font-montserrat font-black text-base sm:text-xl text-[#FAFAFA] tracking-tight">
               {isEs
-                ? `${activeUnit.dayLabelEs} • Unidad ${activeUnit.unitNumber}/5: ${activeUnit.titleEs}`
-                : `${activeUnit.dayLabelEn} • Unit ${activeUnit.unitNumber}/5: ${activeUnit.titleEn}`}
+                ? `${activeUnit.dayLabelEs} • ${activeUnit.titleEs}`
+                : `${activeUnit.dayLabelEn} • ${activeUnit.titleEn}`}
             </h3>
-            <p className="font-inter text-xs text-[#A7C7E7] leading-relaxed">
-              {isEs ? activeUnit.canDoEs : activeUnit.canDoEn}
-            </p>
           </div>
 
           <div
@@ -554,16 +551,11 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
           }`}
         >
           {/* Monday–Friday 5-Unit Daily Switcher */}
-          <div className="mb-4 pb-4 border-b border-[var(--border-hairline)] space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-montserrat font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              <span>
-                {isEs
-                  ? `Unidades Diarias • Semana ${activeSection.weekNumber}`
-                  : `Daily Units (Mon–Fri) • Week ${activeSection.weekNumber}`}
-              </span>
-              <span className="font-inter normal-case font-normal text-[11px]">
-                {isEs ? activeSection.milestoneEs : activeSection.milestoneEn}
-              </span>
+          <div className="mb-4 pb-3 border-b border-[var(--border-hairline)] space-y-2">
+            <div className="text-[11px] font-montserrat font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+              {isEs
+                ? `Semana ${activeSection.weekNumber} • Lunes a Viernes`
+                : `Week ${activeSection.weekNumber} • Monday–Friday`}
             </div>
 
             <div
@@ -634,20 +626,13 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
           </div>
 
           {/* Active Tutor Voice Companion Strip (Ivan or Emma) */}
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-[var(--border-hairline)]">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-12 h-12 rounded-2xl bg-[#1A3153] border border-[#E09B30]/50 p-0.5 overflow-hidden shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3 pb-3 border-b border-[var(--border-hairline)]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-10 h-10 rounded-2xl bg-[#1A3153] border border-[#E09B30]/50 p-0.5 overflow-hidden shrink-0">
                 <RiggedCharacter persona={persona} state="idle" className="w-full h-full" />
               </div>
-              <div className="min-w-0">
-                <div className="font-montserrat font-extrabold text-xs sm:text-sm text-[var(--text-primary)] truncate">
-                  {isEs
-                    ? `Objetivo del ${activeUnit.dayLabelEs} • Voz: ${activeVoiceName}`
-                    : `${activeUnit.dayLabelEn} Target • Voice: ${activeVoiceName}`}
-                </div>
-                <div className="text-[11px] font-inter text-[var(--text-secondary)] truncate">
-                  {isEs ? activeGoalMeta.taglineEs : activeGoalMeta.taglineEn}
-                </div>
+              <div className="font-montserrat font-extrabold text-xs sm:text-sm text-[var(--text-primary)] truncate">
+                {isEs ? `Tutor: ${activeVoiceName}` : `Tutor: ${activeVoiceName}`}
               </div>
             </div>
 
@@ -655,14 +640,10 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
               id="listen-unit-welcome-voice-btn"
               type="button"
               onClick={() => personaVoicePlayer.speak(activeUnit.canDoEn, persona)}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-[#1A3153] hover:bg-[#1E3A5F] text-[#E09B30] font-montserrat font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+              className="min-h-[40px] px-3.5 py-1.5 rounded-full bg-[#1A3153] hover:bg-[#1E3A5F] text-[#E09B30] font-montserrat font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
             >
               <Volume2 size={14} aria-hidden="true" />
-              <span>
-                {isEs
-                  ? `Escuchar objetivo con ${activeVoiceName}`
-                  : `Hear target with ${activeVoiceName}`}
-              </span>
+              <span>{isEs ? `Escuchar objetivo` : `Hear target`}</span>
             </button>
           </div>
 
@@ -903,27 +884,16 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
           className="rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-lg p-4 sm:p-6 space-y-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="px-2 py-0.5 rounded-full bg-[#1A3153] text-[#E09B30] font-montserrat font-black text-[10px] uppercase tracking-wider">
-                  {isEs
-                    ? `Semana ${activeSection.weekNumber} de 8`
-                    : `Week ${activeSection.weekNumber} of 8`}{' '}
-                  • {activeSection.cefrBand}
-                </span>
-                <h4 className="font-montserrat font-extrabold text-sm sm:text-base text-[var(--text-primary)]">
-                  {isEs ? activeSection.titleEs : activeSection.titleEn}
-                </h4>
-              </div>
-              <p className="font-inter text-xs text-[var(--text-secondary)]">
-                {maxWeeklyClasses > 0
-                  ? isEs
-                    ? `Plan ${userPlan.toUpperCase()} (${maxWeeklyClasses} clases 1-a-1/sem, 14:00–20:00 BOT) + 5 unidades diarias Lunes a Viernes.`
-                    : `${userPlan.toUpperCase()} Plan (${maxWeeklyClasses} live 1-on-1 classes/wk, 14:00–20:00 BOT) + 5 structured Monday–Friday units.`
-                  : isEs
-                  ? '5 unidades diarias (Lunes a Viernes) alineadas a tu meta semanal + práctica en Voz 24/7.'
-                  : '5 structured Monday–Friday daily units aligned to this week’s milestone + 24/7 Voice Lab.'}
-              </p>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2 py-0.5 rounded-full bg-[#1A3153] text-[#E09B30] font-montserrat font-black text-[10px] uppercase tracking-wider">
+                {isEs
+                  ? `Semana ${activeSection.weekNumber}/8`
+                  : `Week ${activeSection.weekNumber}/8`}{' '}
+                • {activeSection.cefrBand}
+              </span>
+              <h4 className="font-montserrat font-extrabold text-sm sm:text-base text-[var(--text-primary)]">
+                {isEs ? activeSection.titleEs : activeSection.titleEn}
+              </h4>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -1015,13 +985,6 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                     <div className="font-montserrat font-bold text-xs leading-snug">
                       {isEs ? unit.titleEs : unit.titleEn}
                     </div>
-                    <p
-                      className={`text-[11px] font-inter leading-snug line-clamp-3 ${
-                        booking || isSelectedDay ? 'text-[#A7C7E7]' : 'text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      {isEs ? unit.canDoEs : unit.canDoEn}
-                    </p>
                   </div>
 
                   <div className="flex flex-col gap-1.5">
@@ -1080,25 +1043,18 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
           <div className="w-10 h-10 rounded-xl bg-[#E09B30]/20 border border-[#E09B30]/50 flex items-center justify-center text-[#E09B30] shrink-0">
             <Clock size={18} aria-hidden="true" />
           </div>
-          <div className="space-y-0.5">
-            <div className="font-montserrat font-extrabold text-xs sm:text-sm">
-              {myBookings.length > 0
-                ? isEs
-                  ? `Próxima Clase 1-a-1: ${myBookings[0].dayOfWeek} ${myBookings[0].date} (${myBookings[0].startTime} BOT)`
-                  : `Next 1-on-1 Class: ${myBookings[0].dayOfWeek} ${myBookings[0].date} (${myBookings[0].startTime} BOT)`
-                : maxWeeklyClasses > 0
-                ? isEs
-                  ? `Tienes ${maxWeeklyClasses} clases semanales 1-a-1 disponibles (Lun–Vie 14:00–20:00 BOT)`
-                  : `You have ${maxWeeklyClasses} live 1-on-1 classes/week ready (Mon–Fri 14:00–20:00 BOT)`
-                : isEs
-                ? 'Clases en vivo 1-a-1 disponibles con Plan Pro y Executive (Lun–Vie 14:00–20:00 BOT)'
-                : 'Live 1-on-1 classes available with Pro & Executive plans (Mon–Fri 14:00–20:00 BOT)'}
-            </div>
-            <p className="font-inter text-[11px] text-[#A7C7E7]">
-              {isEs
-                ? `Tu progreso (${`Semana ${activeSection.weekNumber}`} • ${activeUnit.dayLabelEs} • ${stageSnapshot.weeklyCompletionPct}%) se sincroniza automáticamente con Teacher Ivan.`
-                : `Your live stage (Week ${activeSection.weekNumber} • ${activeUnit.dayLabelEn} • ${stageSnapshot.weeklyCompletionPct}%) syncs directly into your booking card.`}
-            </p>
+          <div className="font-montserrat font-extrabold text-xs sm:text-sm">
+            {myBookings.length > 0
+              ? isEs
+                ? `Próxima Clase: ${myBookings[0].dayOfWeek} ${myBookings[0].date} (${myBookings[0].startTime} BOT)`
+                : `Next 1-on-1 Class: ${myBookings[0].dayOfWeek} ${myBookings[0].date} (${myBookings[0].startTime} BOT)`
+              : maxWeeklyClasses > 0
+              ? isEs
+                ? `${maxWeeklyClasses} clases 1-a-1 disponibles (Lun–Vie 14:00–20:00 BOT)`
+                : `${maxWeeklyClasses} live 1-on-1 classes/wk (Mon–Fri 14:00–20:00 BOT)`
+              : isEs
+              ? 'Clases 1-a-1 en vivo con Plan Pro y Executive'
+              : 'Live 1-on-1 classes with Pro & Executive plans'}
           </div>
         </div>
 

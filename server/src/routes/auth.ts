@@ -145,14 +145,14 @@ router.post('/register', (req: Request, res: Response) => {
  */
 router.post('/login', (req: Request, res: Response) => {
   try {
-    const { username, email, password } = req.body || {};
-    const identifier = username || email;
+    const { username, email, identifier: bodyIdentifier, password } = req.body || {};
+    const identifier = username || email || bodyIdentifier;
 
     if (!identifier || typeof identifier !== 'string' || !identifier.trim()) {
       return res.status(400).json({
-        error: 'Username is required',
-        errorEs: 'El nombre de usuario es obligatorio',
-        errorEn: 'Username is required',
+        error: 'Username or email is required',
+        errorEs: 'El correo electrónico o nombre de usuario es obligatorio',
+        errorEn: 'Username or email is required',
       });
     }
 
@@ -164,12 +164,12 @@ router.post('/login', (req: Request, res: Response) => {
       });
     }
 
-    const authResult = userStore.verifyUserCredentials(identifier.trim(), password.trim());
+    const authResult = userStore.verifyUserCredentials(identifier.trim(), password);
     if (!authResult.success || !authResult.user) {
       return res.status(401).json({
-        error: 'Invalid username or password / Nombre de usuario o contraseña incorrectos',
-        errorEs: 'Nombre de usuario o contraseña incorrectos',
-        errorEn: 'Invalid username or password',
+        error: 'Invalid username, email, or password / Correo, usuario o contraseña incorrectos',
+        errorEs: 'Correo, usuario o contraseña incorrectos',
+        errorEn: 'Invalid email, username, or password',
       });
     }
 
@@ -242,6 +242,10 @@ router.post('/recover-password', (req: Request, res: Response) => {
       });
     }
 
+    googleDbService.upsertUserInGoogleDb(result.user).catch((dbErr) => {
+      console.warn('[Google DB] Async upsert password recovery notice:', dbErr);
+    });
+
     return res.status(200).json({
       status: 'ok',
       message: 'Password reset successfully / Contraseña restablecida con éxito',
@@ -284,10 +288,13 @@ router.post('/forgot-password', async (req: Request, res: Response) => {
 
     if (user) {
       const { rawToken } = passwordResetService.createResetToken(user.id, user.email);
+      const envClientOrigin = process.env.FRONTEND_URL?.trim() || process.env.CLIENT_URL?.trim();
       const baseOrigin =
-        typeof origin === 'string' && /^https?:\/\//i.test(origin)
+        envClientOrigin && /^https?:\/\//i.test(envClientOrigin)
+          ? envClientOrigin.replace(/\/+$/, '')
+          : typeof origin === 'string' && /^https?:\/\//i.test(origin)
           ? origin.replace(/\/+$/, '')
-          : (process.env.CLIENT_URL || 'https://teacherivan.com').replace(/\/+$/, '');
+          : 'https://teacherivan.com';
       const resetUrl = `${baseOrigin}/?resetToken=${encodeURIComponent(rawToken)}`;
 
       const delivery = await sendPasswordResetEmail({
@@ -358,6 +365,10 @@ router.post('/reset-password', (req: Request, res: Response) => {
         errorEn: 'Account associated with this reset token was not found.',
       });
     }
+
+    googleDbService.upsertUserInGoogleDb(updated).catch((dbErr) => {
+      console.warn('[Google DB] Async upsert reset-password notice:', dbErr);
+    });
 
     return res.status(200).json({
       status: 'ok',

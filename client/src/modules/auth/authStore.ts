@@ -139,9 +139,18 @@ export const useAuthStore = create<AuthState>((set, get) => {
           error: null,
         });
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const isSpanish =
+          typeof document !== 'undefined' && document.documentElement.lang === 'es';
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        const isNetworkFail =
+          err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(rawMsg);
+        const msg = isNetworkFail
+          ? isSpanish
+            ? 'No pudimos conectar con el servidor. Verifica tu conexión e intenta de nuevo.'
+            : 'Could not reach the server. Check your connection and try again.'
+          : rawMsg;
         set({ isLoading: false, error: msg });
-        throw err;
+        throw new Error(msg);
       }
     },
 
@@ -193,9 +202,18 @@ export const useAuthStore = create<AuthState>((set, get) => {
         });
         return { needsProfileCompletion: false, user };
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const isSpanish =
+          typeof document !== 'undefined' && document.documentElement.lang === 'es';
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        const isNetworkFail =
+          err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(rawMsg);
+        const msg = isNetworkFail
+          ? isSpanish
+            ? 'No pudimos conectar con el servidor. Verifica tu conexión e intenta de nuevo.'
+            : 'Could not reach the server. Check your connection and try again.'
+          : rawMsg;
         set({ isLoading: false, error: msg });
-        throw err;
+        throw new Error(msg);
       }
     },
 
@@ -220,9 +238,26 @@ export const useAuthStore = create<AuthState>((set, get) => {
           body: JSON.stringify(payload),
         });
 
-        const json = await res.json();
+        const json = await res.json().catch(() => ({}));
         if (!res.ok || json.error) {
-          throw new Error(json.error || 'Login failed. Please check credentials.');
+          const isSpanish =
+            typeof document !== 'undefined' && document.documentElement.lang === 'es';
+          if (res.status >= 500) {
+            throw new Error(
+              isSpanish
+                ? 'Error del servidor al iniciar sesión. Por favor intenta de nuevo en unos segundos.'
+                : 'Server error during sign in. Please try again in a few seconds.'
+            );
+          }
+          const localizedMsg = isSpanish
+            ? json.errorEs || json.error
+            : json.errorEn || json.error;
+          throw new Error(
+            localizedMsg ||
+              (isSpanish
+                ? 'Correo, usuario o contraseña incorrectos.'
+                : 'Invalid email, username, or password.')
+          );
         }
 
         const { user, sessionToken } = json;
@@ -242,9 +277,18 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
         return user;
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const isSpanish =
+          typeof document !== 'undefined' && document.documentElement.lang === 'es';
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        const isNetworkFail =
+          err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(rawMsg);
+        const msg = isNetworkFail
+          ? isSpanish
+            ? 'No pudimos conectar con el servidor. Verifica tu conexión e intenta de nuevo.'
+            : 'Could not reach the server. Check your connection and try again.'
+          : rawMsg;
         set({ isLoading: false, error: msg });
-        throw err;
+        throw new Error(msg);
       }
     },
 
@@ -269,9 +313,18 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
         set({ isLoading: false, error: null });
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const isSpanish =
+          typeof document !== 'undefined' && document.documentElement.lang === 'es';
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        const isNetworkFail =
+          err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(rawMsg);
+        const msg = isNetworkFail
+          ? isSpanish
+            ? 'No pudimos conectar con el servidor. Verifica tu conexión e intenta de nuevo.'
+            : 'Could not reach the server. Check your connection and try again.'
+          : rawMsg;
         set({ isLoading: false, error: msg });
-        throw err;
+        throw new Error(msg);
       }
     },
 
@@ -301,9 +354,18 @@ export const useAuthStore = create<AuthState>((set, get) => {
           devResetToken: json.devResetToken,
         };
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const isSpanish =
+          typeof document !== 'undefined' && document.documentElement.lang === 'es';
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        const isNetworkFail =
+          err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(rawMsg);
+        const msg = isNetworkFail
+          ? isSpanish
+            ? 'No pudimos conectar con el servidor. Verifica tu conexión e intenta de nuevo.'
+            : 'Could not reach the server. Check your connection and try again.'
+          : rawMsg;
         set({ isLoading: false, error: msg });
-        throw err;
+        throw new Error(msg);
       }
     },
 
@@ -323,9 +385,18 @@ export const useAuthStore = create<AuthState>((set, get) => {
         set({ isLoading: false, error: null, pendingResetToken: null });
         return json.messageEs || json.messageEn || json.message || 'Password updated successfully.';
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const isSpanish =
+          typeof document !== 'undefined' && document.documentElement.lang === 'es';
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        const isNetworkFail =
+          err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(rawMsg);
+        const msg = isNetworkFail
+          ? isSpanish
+            ? 'No pudimos conectar con el servidor. Verifica tu conexión e intenta de nuevo.'
+            : 'Could not reach the server. Check your connection and try again.'
+          : rawMsg;
         set({ isLoading: false, error: msg });
-        throw err;
+        throw new Error(msg);
       }
     },
 
@@ -368,9 +439,18 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
         return updatedUser;
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const isSpanish =
+          typeof document !== 'undefined' && document.documentElement.lang === 'es';
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        const isNetworkFail =
+          err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(rawMsg);
+        const msg = isNetworkFail
+          ? isSpanish
+            ? 'No pudimos conectar con el servidor. Verifica tu conexión e intenta de nuevo.'
+            : 'Could not reach the server. Check your connection and try again.'
+          : rawMsg;
         set({ isLoading: false, error: msg });
-        throw err;
+        throw new Error(msg);
       }
     },
 

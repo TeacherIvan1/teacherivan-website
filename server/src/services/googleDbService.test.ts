@@ -19,11 +19,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 test('GoogleDbService - headers and schema validation', () => {
-  assert.equal(USER_SHEET_HEADERS.length, 20);
+  assert.equal(USER_SHEET_HEADERS.length, 21);
   assert.equal(USER_SHEET_HEADERS[0], 'ID');
   assert.equal(USER_SHEET_HEADERS[3], 'Email');
   assert.equal(USER_SHEET_HEADERS[9], 'Plan');
   assert.equal(USER_SHEET_HEADERS[19], 'Personal Objective / Notes');
+  assert.equal(USER_SHEET_HEADERS[20], 'Password Hash');
 
   assert.equal(BOOKING_SHEET_HEADERS.length, 12);
   assert.equal(BOOKING_SHEET_HEADERS[0], 'Booking ID');
@@ -37,6 +38,7 @@ test('GoogleDbService - User row serialization and deserialization', () => {
   const mockUser: User = {
     id: 'usr_test_123',
     username: 'teststudent',
+    password: 'scrypt$0123456789abcdef0123456789abcdef$deadbeef',
     fullName: 'Test Student',
     email: 'test@example.com',
     phoneNumber: '+591 70000000',
@@ -62,7 +64,7 @@ test('GoogleDbService - User row serialization and deserialization', () => {
   };
 
   const row = service.userToRow(mockUser);
-  assert.equal(row.length, 20);
+  assert.equal(row.length, 21);
   assert.equal(row[0], 'usr_test_123');
   assert.equal(row[1], 'teststudent');
   assert.equal(row[2], 'Test Student');
@@ -73,6 +75,7 @@ test('GoogleDbService - User row serialization and deserialization', () => {
   assert.equal(row[15], 'TRUE');
   assert.equal(row[16], 'B2');
   assert.equal(row[17], 'Tech & Job Interviews');
+  assert.equal(row[20], 'scrypt$0123456789abcdef0123456789abcdef$deadbeef');
 
   const parsed = service.rowToUser(row);
   assert.ok(parsed);
@@ -80,8 +83,16 @@ test('GoogleDbService - User row serialization and deserialization', () => {
   assert.equal(parsed.username, 'teststudent');
   assert.equal(parsed.plan, 'pro');
   assert.equal(parsed.profileCompleted, true);
+  assert.equal(parsed.password, 'scrypt$0123456789abcdef0123456789abcdef$deadbeef');
   assert.equal(parsed.learningGoals?.targetLevel, 'B2');
   assert.equal(parsed.learningGoals?.personalObjective, 'Pass Google coding interview in English');
+
+  // Legacy 20-column rows without Password Hash remain safely parseable
+  const legacy20Row = row.slice(0, 20);
+  const parsedLegacy = service.rowToUser(legacy20Row);
+  assert.ok(parsedLegacy);
+  assert.equal(parsedLegacy.email, 'test@example.com');
+  assert.equal(parsedLegacy.password, undefined);
 });
 
 test('GoogleDbService - Booking row serialization and deserialization', () => {
