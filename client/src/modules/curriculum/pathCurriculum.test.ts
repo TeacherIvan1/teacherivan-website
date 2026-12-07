@@ -1,158 +1,164 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  GOAL_TRACKS,
   buildPersonalizedPathSections,
+  findLessonAcrossAllGoalPaths,
   findPathLessonById,
   getDefaultSectionIdForBand,
 } from './pathCurriculum';
-import { convertCustomLessonToPathNode } from './customLessonToPathNode';
 import { computeStudentStageSnapshot } from './pathStore';
 import { getAuthHeaders, setEphemeralSessionToken } from '../auth/authHeaders';
-import type { CustomCefrLesson } from './cefrTypes';
+import {
+  PersonaVoicePlayer,
+  getPersonaVoiceName,
+} from '../audio/personaVoicePlayer';
+import { normalizeAppView } from '../navigation/navigationStore';
 
-describe('Workstream 1, 2 & 3: Interactive Path Curriculum, Custom Adapter, Stage Snapshot & Auth Bearer', () => {
-  it('builds 4 CEFR sections × 3 units with guidebooks and all 4 exercise formats', () => {
-    const sections = buildPersonalizedPathSections({
-      targetLevel: 'B1',
-      primaryGoal: 'Job Interview & Career',
-      focusSkill: 'Speaking Fluency & Pronunciation',
-      personalObjective: 'Explain past projects clearly without translating in my head',
-    });
+describe('Goal-Tailored Interactive Map Curricula, Anti-Repetition & Tutor Voices', () => {
+  it('builds all 5 Goal Tracks across A1–C1 with progressive 4-role units and zero intra-unit repetition', () => {
+    const unitTitlesByCefr = new Map<string, Set<string>>();
+    const forbiddenVoseo = /\b(hablá|probá|tenés|podés|vos|sos|elegí|agendá)\b/i;
 
-    assert.equal(sections.length, 4);
-    assert.equal(getDefaultSectionIdForBand(sections, 'B1'), 'sec-2');
+    for (const track of GOAL_TRACKS) {
+      const sections = buildPersonalizedPathSections({
+        targetLevel: 'B1',
+        primaryGoal: track.primaryGoalLabel,
+        focusSkill: 'Speaking Fluency & Pronunciation',
+        personalObjective: 'Communicate clearly under real-world pressure',
+      });
 
-    const seenExerciseTypes = new Set<string>();
-    for (const section of sections) {
-      assert.equal(section.units.length, 3);
-      for (const unit of section.units) {
-        assert.ok(unit.guidebook.keyPhrases.length >= 2);
-        assert.ok(unit.guidebook.grammarTips.length >= 1);
-        assert.ok(unit.nodes.length >= 5);
+      assert.equal(sections.length, 5, `${track.key} must cover A1–C1`);
+      assert.deepEqual(
+        sections.map((s) => s.cefrBand),
+        ['A1', 'A2', 'B1', 'B2', 'C1']
+      );
+      assert.equal(getDefaultSectionIdForBand(sections, 'B1'), 'sec-3');
+
+      for (const section of sections) {
+        assert.equal(section.units.length, 1);
+        const unit = section.units[0];
+
+        if (!unitTitlesByCefr.has(section.cefrBand)) {
+          unitTitlesByCefr.set(section.cefrBand, new Set());
+        }
+        unitTitlesByCefr.get(section.cefrBand)!.add(unit.titleEn);
+
+        assert.ok(unit.guidebook.keyPhrases.length >= 4);
+        assert.ok(unit.guidebook.grammarTips.length >= 2);
+        assert.equal(unit.nodes.length, 4);
+
+        assert.deepEqual(
+          unit.nodes.map((n) => n.pedagogicalRole),
+          ['foundation', 'collocations', 'production', 'simulation']
+        );
+
+        const seenPrompts = new Set<string>();
+        const seenAnswers = new Set<string>();
+        const seenPairs = new Set<string>();
+
         for (const node of unit.nodes) {
+          assert.ok(node.exercises.length >= 3);
           for (const ex of node.exercises) {
-            seenExerciseTypes.add(ex.type);
+            const normPrompt = ex.promptEn.trim().toLowerCase();
+            assert.equal(
+              seenPrompts.has(normPrompt),
+              false,
+              `Duplicate prompt inside ${track.key} ${section.cefrBand}: ${ex.promptEn}`
+            );
+            seenPrompts.add(normPrompt);
+
+            if (ex.correctAnswer) {
+              const normAns = ex.correctAnswer.trim().toLowerCase();
+              assert.equal(
+                seenAnswers.has(normAns),
+                false,
+                `Duplicate correctAnswer inside ${track.key} ${section.cefrBand}: ${ex.correctAnswer}`
+              );
+              seenAnswers.add(normAns);
+            }
+
+            if (ex.pairs && ex.pairs.length > 0) {
+              const pairSig = ex.pairs.map((p) => `${p.left}=>${p.right}`).join('|');
+              assert.equal(
+                seenPairs.has(pairSig),
+                false,
+                `Duplicate matching pairs inside ${track.key} ${section.cefrBand}`
+              );
+              seenPairs.add(pairSig);
+            }
+
+            assert.equal(forbiddenVoseo.test(ex.promptEs), false, `Voseo leak in ${ex.id}`);
+            assert.equal(forbiddenVoseo.test(ex.explanationEs), false, `Voseo leak in ${ex.id} explain`);
+            assert.equal(/recasting/i.test(ex.promptEs), false, `Recasting jargon in ${ex.id}`);
+            assert.equal(/recasting/i.test(ex.explanationEs), false, `Recasting jargon in ${ex.id}`);
           }
         }
       }
     }
 
-    assert.ok(seenExerciseTypes.has('multiple_choice'));
-    assert.ok(seenExerciseTypes.has('word_bank'));
-    assert.ok(seenExerciseTypes.has('matching_pairs'));
-    assert.ok(seenExerciseTypes.has('speaking_recast'));
+    // Ensure distinct unit titles across the 5 goals at every CEFR band
+    for (const [band, titles] of unitTitlesByCefr.entries()) {
+      assert.equal(titles.size, GOAL_TRACKS.length, `Expected unique goal titles at ${band}`);
+    }
 
-    const sampleNode = findPathLessonById(sections, 'sec-2-u-1-l-1');
-    assert.ok(sampleNode);
-    assert.equal(sampleNode?.sectionNumber, 2);
+    const crossGoalHit = findLessonAcrossAllGoalPaths('ielts-prep-sec-3-u-1-n-4-simulation');
+    assert.ok(crossGoalHit);
+    assert.equal(crossGoalHit?.cefrBand, 'B1');
   });
 
-  it('converts a CustomCefrLesson into a playable PathLessonNode and attaches it to the path', () => {
-    const customLesson: CustomCefrLesson = {
-      id: 'lesson_b1_demo',
-      topic: 'Leading Weekly Engineering Syncs',
-      cefrBand: 'B1',
-      cefrCode: 'B1.2',
-      focusSkill: 'Speaking Fluency',
-      learningGoal: 'Career Growth',
-      canDoEn: 'Summarize blockers concisely in standup meetings.',
-      canDoEs: 'Resume bloqueos con claridad en reuniones diarias.',
-      titleEn: 'Standing Up With Confidence',
-      titleEs: 'Reuniones Ágiles con Confianza',
-      warmUpContextEn: 'You are updating a distributed product team on sprint progress.',
-      warmUpContextEs: 'Estás actualizando a un equipo de producto sobre el avance del sprint.',
-      targetVocabulary: [
-        {
-          term: 'catch up on',
-          phonetic: '/kætʃ ʌp ɒn/',
-          partOfSpeech: 'phrasal verb',
-          definitionEn: 'Bring yourself up to date on missed work',
-          definitionEs: 'Ponerse al día con trabajo atrasado',
-          example: 'Let me catch up on the latest test logs.',
-        },
-        {
-          term: 'bottleneck',
-          phonetic: '/ˈbɒtəlnek/',
-          partOfSpeech: 'noun',
-          definitionEn: 'A point of congestion slowing delivery',
-          definitionEs: 'Cuello de botella que frena el flujo',
-          example: 'Database migrations are our main bottleneck.',
-        },
-      ],
-      grammarSpotlight: {
-        titleEn: 'Present Perfect for Recent Updates',
-        titleEs: 'Presente Perfecto para Avances Recientes',
-        explanationEn: 'Use have/has + past participle for completed updates relevant right now.',
-        explanationEs: 'Usa have/has + participio pasado para avances relevantes ahora.',
-        examples: ['We have resolved the authentication timeout.'],
-      },
-      guidedExercises: [
-        {
-          id: 'ex1',
-          type: 'multiple_choice',
-          promptEn: 'Choose the most natural standup update:',
-          promptEs: 'Elige la actualización más natural:',
-          options: ['We have fixed the cookie bug.', 'We fix the cookie bug yesterday.'],
-          answer: 'We have fixed the cookie bug.',
-          explanationEn: 'Present perfect fits an update affecting the current release.',
-          explanationEs: 'El presente perfecto encaja con un avance vigente.',
-        },
-      ],
-      productionPrompts: {
-        speakingPromptEn: 'Give a 45-second status update using "catch up on" and "bottleneck".',
-        speakingPromptEs: 'Da un reporte de 45 segundos usando "catch up on" y "bottleneck".',
-        writingPromptEn: 'Write a 3-sentence standup summary for your team.',
-        writingPromptEs: 'Escribe un resumen de 3 oraciones para tu equipo.',
-        voiceScenarioPreset: 'job-interview',
-      },
-      teacherTipEn: 'Pause briefly after each transition phrase.',
-      teacherTipEs: 'Haz una pausa breve después de cada conector.',
-      generatedBy: 'deterministic-fallback',
-      createdAt: '2026-12-06T10:00:00.000Z',
-    };
+  it('maps Teacher Ivan to Puck and Emma to Aoede and handles unavailable voice audio without robotic SpeechSynthesis', async () => {
+    assert.equal(getPersonaVoiceName('teacher-ivan'), 'Puck');
+    assert.equal(getPersonaVoiceName('emma'), 'Aoede');
 
-    const converted = convertCustomLessonToPathNode(customLesson);
-    assert.equal(converted.id, 'custom_lesson_b1_demo');
-    assert.equal(converted.source, 'custom');
-    assert.equal(converted.sectionId, 'sec-2');
-    assert.ok(converted.exercises.some((e) => e.type === 'matching_pairs'));
-    assert.ok(converted.exercises.some((e) => e.type === 'multiple_choice'));
-    assert.ok(converted.exercises.some((e) => e.type === 'speaking_recast'));
+    const isolatedPlayer = new PersonaVoicePlayer();
+    const ok = await isolatedPlayer.speak('Hello from Sucre!', 'emma');
+    assert.equal(ok, false);
 
-    const sectionsWithCustom = buildPersonalizedPathSections({
+    const st = isolatedPlayer.getState();
+    assert.equal(st.status, 'error');
+    assert.equal(st.activePersona, 'emma');
+    assert.ok(st.errorMessageEs?.includes('Emma'));
+    assert.ok(st.errorMessageEn?.includes('Emma'));
+    isolatedPlayer.disconnect();
+  });
+
+  it('normalizes legacy routes cleanly to Interactive Map and preserves stage tracking + Bearer headers', () => {
+    assert.equal(normalizeAppView('path'), 'map');
+    assert.equal(normalizeAppView('lesson-generator'), 'map');
+    assert.equal(normalizeAppView('schedule'), 'schedule');
+    assert.equal(normalizeAppView('simulator'), 'simulator');
+
+    const sections = buildPersonalizedPathSections({
       targetLevel: 'B1',
-      customLessons: [converted],
+      primaryGoal: 'Tech & Job Interviews',
     });
-    assert.ok(findPathLessonById(sectionsWithCustom, 'custom_lesson_b1_demo'));
-  });
+    const b1Unit = sections[2].units[0];
+    const completed = [b1Unit.nodes[0].id, b1Unit.nodes[1].id];
 
-  it('computes StudentLearningStage snapshot accurately across path completions and weekly sprint', () => {
-    const sections = buildPersonalizedPathSections({ targetLevel: 'B1' });
+    assert.ok(findPathLessonById(sections, b1Unit.nodes[2].id));
+
     const stage = computeStudentStageSnapshot({
       sections,
-      selectedSectionId: 'sec-2',
-      selectedUnitId: 'sec-2-u-1',
+      selectedSectionId: 'sec-3',
+      selectedUnitId: b1Unit.id,
       targetLevel: 'B1',
-      completedLessonIds: ['sec-2-u-1-l-1', 'sec-2-u-1-l-2'],
+      completedLessonIds: completed,
       completedSprintStages: [0, 1, 2],
-      focusSkill: 'Pronunciation & Flow',
+      focusSkill: 'STAR Behavioral Structure',
       weakCompetency: 'Past Tense Transitions',
       isEs: false,
     });
 
-    assert.equal(stage.sectionNumber, 2);
-    assert.equal(stage.unitNumber, 1);
+    assert.equal(stage.sectionNumber, 3);
     assert.equal(stage.lessonNumber, 3);
     assert.equal(stage.completedLessonsCount, 2);
+    assert.equal(stage.totalLessonsCount, 20);
     assert.equal(stage.weeklyCompletionPct, 60);
-    assert.equal(stage.currentFocus, 'Pronunciation & Flow');
     assert.equal(stage.weakSpot, 'Past Tense Transitions');
-  });
 
-  it('attaches and clears ephemeral Authorization Bearer header when token is set or cleared', () => {
     setEphemeralSessionToken('ephemeral_jwt_test_123');
     const authedHeaders = getAuthHeaders({ 'Content-Type': 'application/json' });
-    assert.equal(authedHeaders['Content-Type'], 'application/json');
     assert.equal(authedHeaders.Authorization, 'Bearer ephemeral_jwt_test_123');
 
     setEphemeralSessionToken(null);

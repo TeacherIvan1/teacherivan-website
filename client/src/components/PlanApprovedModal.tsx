@@ -224,17 +224,17 @@ export const PlanApprovedModal: React.FC = () => {
             </button>
           )}
 
-          {/* Button 2: Start Practicing / My Path */}
+          {/* Button 2: Open Interactive Map */}
           <button
             id="modal-start-practicing-btn"
             type="button"
             onClick={async () => {
               await ackPlanNotification();
-              setActiveView('path');
+              setActiveView('map');
             }}
             className="py-3 px-4 rounded-xl bg-transparent hover:bg-[#FAFAFA]/5 text-[#A7C7E7] hover:text-[#FAFAFA] border border-[#A7C7E7]/40 font-montserrat font-bold text-xs uppercase tracking-wider transition-all duration-200 cursor-pointer"
           >
-            <span>{isEs ? 'Explorar Mi Ruta' : 'Explore My Path'}</span>
+            <span>{isEs ? 'Explorar Mapa Interactivo' : 'Explore Interactive Map'}</span>
           </button>
         </div>
       </div>

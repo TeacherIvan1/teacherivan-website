@@ -28,6 +28,8 @@ export interface TeachingState {
   availableScenarios: LessonScenario[];
   activeInstruction: string | null;
   isLocked: boolean;
+  customTargetVocabulary: string[];
+  customGrammarFocus: string[];
 
   // Actions
   setLevel: (level: LearnerLevel) => void;
@@ -35,6 +37,14 @@ export interface TeachingState {
   setPersona: (persona: TutorPersona) => void;
   selectScenario: (scenarioId: string) => void;
   setCustomExerciseScenario: (exerciseText: string) => void;
+  applyLessonVoiceContext: (params: {
+    scenarioId?: string;
+    title?: string;
+    description?: string;
+    level?: LearnerLevel;
+    targetVocabulary?: string[];
+    grammarFocus?: string[];
+  }) => void;
   lockSettings: (instruction: string) => void;
   unlockSettings: () => void;
   getSettings: () => TutorSettings;

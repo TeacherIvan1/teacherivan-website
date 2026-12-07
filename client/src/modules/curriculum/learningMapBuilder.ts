@@ -7,7 +7,7 @@ export interface LearningMapActivity {
   titleEn: string;
   titleEs: string;
   kind: 'sprint_day' | 'voice_lab' | 'custom_lesson' | 'live_class';
-  actionView: 'path' | 'simulator' | 'lesson-generator' | 'schedule';
+  actionView: 'map' | 'simulator' | 'schedule';
   dayIndex?: number;
   scenarioId?: string;
   lessonTopic?: string;
@@ -165,17 +165,17 @@ export function buildClientLearningMap(params: {
     const activities: LearningMapActivity[] = [
       {
         id: `wk-${wk.week}-sprint`,
-        titleEn: wk.week === 1 ? 'Daily Sprint Micro-Habits (D1–D5)' : `Week ${wk.week} Collocation & Grammar Drill`,
-        titleEs: wk.week === 1 ? 'Micro-Hábitos del Sprint (D1–D5)' : `Práctica de Colocaciones Semana ${wk.week}`,
+        titleEn: wk.week === 1 ? 'Interactive Map Core Unit (Nodes 1–4)' : `Week ${wk.week} Interactive Map Progression`,
+        titleEs: wk.week === 1 ? 'Unidad Base del Mapa (Nodos 1–4)' : `Progresión en Mapa Semana ${wk.week}`,
         kind: 'sprint_day',
-        actionView: 'path',
+        actionView: 'map',
         dayIndex: Math.min(4, wk.week - 1),
         cefrBand: wk.cefrEnd,
       },
       {
         id: `wk-${wk.week}-voice`,
         titleEn: `24/7 Voice Lab Roleplay (${goalEn})`,
-        titleEs: `Simulación en Lab de Voz (${goalEs})`,
+        titleEs: `Simulación en Voz 24/7 (${goalEs})`,
         kind: 'voice_lab',
         actionView: 'simulator',
         scenarioId,
@@ -183,10 +183,10 @@ export function buildClientLearningMap(params: {
       },
       {
         id: `wk-${wk.week}-lesson`,
-        titleEn: `Generate ${wk.cefrCode} Printable Worksheet`,
-        titleEs: `Generar Lección y Ficha ${wk.cefrCode}`,
+        titleEn: `${wk.cefrCode} Unit Guidebook & Drills`,
+        titleEs: `Guía y Práctica ${wk.cefrCode} en el Mapa`,
         kind: 'custom_lesson',
-        actionView: 'lesson-generator',
+        actionView: 'map',
         lessonTopic: `${goalEn} — ${wk.titleEn.replace(/^Week \d:\s*/i, '')}`,
         cefrBand: wk.cefrEnd,
       },

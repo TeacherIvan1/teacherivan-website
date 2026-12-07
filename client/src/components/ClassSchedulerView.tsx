@@ -35,6 +35,7 @@ import {
 } from '../modules/auth/vaultSync';
 import {
   buildPersonalizedPathSections,
+  findLessonAcrossAllGoalPaths,
   findPathLessonById,
   getDefaultSectionIdForBand,
 } from '../modules/curriculum/pathCurriculum';
@@ -92,10 +93,10 @@ export const ClassSchedulerView: React.FC = () => {
   const { t, isEs } = useTranslation();
   const { profile, completedStages } = useSprintStore();
   const {
+    activeGoalOverride,
     selectedSectionId,
     selectedUnitId,
     completedLessonIds,
-    customPathLessons,
     openLessonSimulator,
   } = usePathStore();
 
@@ -386,7 +387,7 @@ export const ClassSchedulerView: React.FC = () => {
   const nextStudentBooking = myBookings[0] || null;
 
   const targetLevel = user.learningGoals?.targetLevel || profile.cefrLevel || 'B1';
-  const primaryGoal = user.learningGoals?.primaryGoal || 'Daily Conversational Fluency';
+  const primaryGoal = activeGoalOverride || user.learningGoals?.primaryGoal || 'Daily Conversational Fluency';
   const focusSkill = user.learningGoals?.focusSkill || 'Speaking Fluency & Pronunciation';
   const personalObjective =
     user.learningGoals?.personalObjective || 'Speak English confidently in live conversations';
@@ -396,7 +397,6 @@ export const ClassSchedulerView: React.FC = () => {
     primaryGoal,
     focusSkill,
     personalObjective,
-    customLessons: customPathLessons,
   });
 
   const liveStage = computeStudentStageSnapshot({
@@ -416,9 +416,14 @@ export const ClassSchedulerView: React.FC = () => {
     pathSections[0];
   const activeUnitObj =
     activeSecObj.units.find((u) => u.id === selectedUnitId) || activeSecObj.units[0];
+  const nextSecIdx = Math.min(pathSections.length - 1, pathSections.indexOf(activeSecObj) + 1);
+  const nextSecNodes =
+    nextSecIdx > pathSections.indexOf(activeSecObj)
+      ? pathSections[nextSecIdx]?.units[0]?.nodes || []
+      : [];
   const selectableLessons = [
     ...activeUnitObj.nodes,
-    ...customPathLessons.filter((c) => !activeUnitObj.nodes.some((n) => n.id === c.id)),
+    ...nextSecNodes.filter((n) => !activeUnitObj.nodes.some((curr) => curr.id === n.id)),
   ];
 
   const handleToggleFocusLesson = async (
@@ -477,7 +482,7 @@ export const ClassSchedulerView: React.FC = () => {
     const targetId = lessonId || booking.focusLessons?.[0]?.id || liveStage.currentLessonId;
     const found =
       (targetId ? findPathLessonById(pathSections, targetId) : null) ||
-      customPathLessons.find((c) => c.id === targetId) ||
+      (targetId ? findLessonAcrossAllGoalPaths(targetId) : null) ||
       activeUnitObj.nodes[0];
     if (found) {
       openLessonSimulator(found, {
@@ -938,7 +943,7 @@ export const ClassSchedulerView: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full bg-[#1A3153] text-[#E09B30] text-[10px] font-montserrat font-black uppercase tracking-[0.15em] inline-flex items-center gap-1">
               <Target size={12} aria-hidden="true" />
-              <span>{isEs ? 'Tu Etapa Actual en Mi Ruta' : 'Your Live Path Stage'}</span>
+              <span>{isEs ? 'Tu Etapa Actual en el Mapa Interactivo' : 'Your Live Interactive Map Stage'}</span>
             </span>
             <span className="text-xs font-mono font-bold text-[#9A6515] dark:text-[#E09B30] tabular-nums">
               S{liveStage.sectionNumber} · U{liveStage.unitNumber} · L{liveStage.lessonNumber}

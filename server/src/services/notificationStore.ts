@@ -9,7 +9,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export type PushAudience = 'all' | 'free' | 'essential' | 'pro' | 'executive' | 'user';
-export type NotificationActionView = 'path' | 'simulator' | 'lesson-generator' | 'schedule' | '';
+export type NotificationActionView = 'map' | 'simulator' | 'schedule' | 'path' | '';
 
 export interface PushNotificationRecord {
   id: string;

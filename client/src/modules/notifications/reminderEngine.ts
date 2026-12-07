@@ -10,7 +10,7 @@ export interface EvaluatedReminder {
   titleEn: string;
   bodyEs: string;
   bodyEn: string;
-  actionView: 'path' | 'simulator' | 'lesson-generator' | 'schedule';
+  actionView: 'map' | 'simulator' | 'schedule';
   createdAt: string;
 }
 
@@ -104,13 +104,13 @@ export function evaluateAutomatedReminders(input: ReminderEvaluationInput): Eval
       titleEn: `${streakCount}-Day Study Streak Active!`,
       bodyEs:
         streakCount >= 5
-          ? 'Completaste los 5 días del sprint semanal. Envía tu reporte o genera una nueva lección MCER.'
+          ? 'Completaste los 5 nodos clave de la semana. Sigue practicando en el Mapa Interactivo o en Voz 24/7.'
           : 'Excelente constancia esta semana. Sigue practicando 10 minutos hoy para completar tu racha.',
       bodyEn:
         streakCount >= 5
-          ? 'You completed all 5 days of your weekly sprint! Share your report or generate a fresh CEFR lesson.'
+          ? 'You completed 5 key milestones this week! Continue in the Interactive Map or practice live in Voice Lab.'
           : 'Awesome consistency this week! Keep practicing 10 minutes today to extend your streak.',
-      actionView: streakCount >= 5 ? 'lesson-generator' : 'path',
+      actionView: 'map',
       createdAt,
     });
   } else if (!effectiveLastDate || effectiveLastDate !== isoDate) {
@@ -120,8 +120,8 @@ export function evaluateAutomatedReminders(input: ReminderEvaluationInput): Eval
       priority: 'normal',
       titleEs: 'Protege tu racha diaria de inglés',
       titleEn: 'Protect your daily English streak',
-      bodyEs: 'Todavía no registras tu práctica de hoy. Una sesión breve de voz o una micro-lección mantiene tu ritmo activo.',
-      bodyEn: 'You haven’t logged today’s practice yet. A quick Voice Lab turn or micro-lesson keeps your momentum going.',
+      bodyEs: 'Todavía no registras tu práctica de hoy. Una sesión breve de voz o una lección del mapa mantiene tu ritmo activo.',
+      bodyEn: 'You haven’t logged today’s practice yet. A quick Voice Lab turn or map lesson keeps your momentum going.',
       actionView: 'simulator',
       createdAt,
     });
@@ -135,11 +135,11 @@ export function evaluateAutomatedReminders(input: ReminderEvaluationInput): Eval
       id: `auto_pending_lesson_${dayLabel}_${isoDate}`,
       kind: 'pending_lesson',
       priority: 'normal',
-      titleEs: `Actividad pendiente en Mi Ruta (${dayLabel})`,
-      titleEn: `Next lesson ready in My Path (${dayLabel})`,
-      bodyEs: `Tu módulo ${dayLabel} (10–15 min) está listo con objetivos MCER y vocabulario aplicado.`,
-      bodyEn: `Your ${dayLabel} module (10–15 min) is waiting with CEFR targets and applied vocabulary.`,
-      actionView: 'path',
+      titleEs: `Siguiente lección lista en el Mapa (${dayLabel})`,
+      titleEn: `Next lesson ready on Interactive Map (${dayLabel})`,
+      bodyEs: `Tu lección ${dayLabel} (5–8 min) está lista según tu objetivo y nivel actual.`,
+      bodyEn: `Your ${dayLabel} module (5–8 min) is waiting on your goal-tailored Interactive Map.`,
+      actionView: 'map',
       createdAt,
     });
   }

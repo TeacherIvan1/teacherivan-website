@@ -110,6 +110,16 @@ export class QueuedAudioPlayer {
    */
   public async playChunk(base64Pcm: string, turnId?: number): Promise<boolean> {
     if (!base64Pcm || base64Pcm.length === 0) return false;
+    const float32Data = base64ToFloat32Array(base64Pcm);
+    return this.playFloat32Buffer(float32Data, turnId);
+  }
+
+  /**
+   * Plays a decoded 24kHz mono Float32Array PCM buffer through the same
+   * interruptible Web Audio scheduling queue (used by both Live chunks and cached clips).
+   */
+  public async playFloat32Buffer(float32Data: Float32Array, turnId?: number): Promise<boolean> {
+    if (!float32Data || float32Data.length === 0) return false;
 
     // Reject stale chunks from previous or interrupted turns
     if (turnId !== undefined && turnId < this.currentTurnId) {
@@ -135,9 +145,6 @@ export class QueuedAudioPlayer {
     if (assignedTurnId < this.currentTurnId) {
       return false;
     }
-
-    const float32Data = base64ToFloat32Array(base64Pcm);
-    if (float32Data.length === 0) return false;
 
     const audioBuffer = this.audioContext!.createBuffer(1, float32Data.length, this.sampleRate);
     audioBuffer.getChannelData(0).set(float32Data);

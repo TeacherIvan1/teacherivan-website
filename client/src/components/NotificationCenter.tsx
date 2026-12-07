@@ -262,15 +262,11 @@ export const NotificationCenterHost: React.FC = () => {
                               : 'Book Class'
                             : n.actionView === 'simulator'
                             ? isEs
-                              ? 'Abrir Simulador'
+                              ? 'Abrir Voz 24/7'
                               : 'Open Voice Lab'
-                            : n.actionView === 'lesson-generator'
-                            ? isEs
-                              ? 'Generar Lección'
-                              : 'Open Generator'
                             : isEs
-                            ? 'Ver Mi Ruta'
-                            : 'Open My Path'}
+                            ? 'Ver Mapa Interactivo'
+                            : 'Open Map'}
                         </span>
                         <ArrowRight size={11} aria-hidden="true" />
                       </button>

@@ -11,11 +11,13 @@ const router = Router();
 async function handleTokenRequest(req: Request, res: Response): Promise<void> {
   try {
     const requestedModel = (req.body?.model || req.query?.model) as string | undefined;
+    const purpose = ((req.body?.purpose || req.query?.purpose || 'conversation') as string).trim();
     const userIdOrEmail = (req.body?.userId || req.body?.email || req.query?.userId || req.query?.email) as string | undefined;
 
     let quotaResult: { allowed: boolean; reason?: string; quota: { used: number; max: number; plan: string } } | undefined;
 
-    if (userIdOrEmail) {
+    // Interactive map lesson/guidebook voice prompts ('lesson_voice') mint a voice token without consuming daily Live Voice Lab conversation quota
+    if (userIdOrEmail && purpose !== 'lesson_voice') {
       quotaResult = userStore.checkAndIncrementDailyQuota(userIdOrEmail);
       if (!quotaResult.allowed) {
         res.status(403).json({

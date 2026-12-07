@@ -1,4 +1,5 @@
 import { getApiUrl } from '../../config/api';
+import { authFetch } from './authHeaders';
 import { useAuthStore } from './authStore';
 
 export interface EphemeralTokenPayload {
@@ -20,18 +21,21 @@ export interface TokenResponse {
  * Service to request a short-lived single-use ephemeral token from the Express backend.
  * The backend signs and provisions the token using its server-side GEMINI_API_KEY.
  */
-export async function requestEphemeralToken(model?: string): Promise<EphemeralTokenPayload> {
+export async function requestEphemeralToken(
+  model?: string,
+  purpose: 'conversation' | 'lesson_voice' = 'conversation'
+): Promise<EphemeralTokenPayload> {
   const url = getApiUrl('/api/token');
   const user = useAuthStore.getState().user;
 
-  const response = await fetch(url, {
+  const response = await authFetch(url, {
     method: 'POST',
-    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
       model,
+      purpose,
       userId: user?.id,
       email: user?.email,
     }),

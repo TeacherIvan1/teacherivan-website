@@ -66,7 +66,9 @@ describe('Workstream 8: Client Automated Reminder Engine', () => {
     assert.ok(res.some((r) => r.kind === 'streak_milestone' && r.titleEs.includes('3 días')));
     const lesson = res.find((r) => r.kind === 'pending_lesson');
     assert.ok(lesson);
+    assert.strictEqual(lesson.actionView, 'map');
     assert.ok(lesson.titleEs.includes('D4'));
+    assert.strictEqual(res.some((r) => (r.actionView as string) === 'lesson-generator' || (r.actionView as string) === 'path'), false);
   });
 });
 

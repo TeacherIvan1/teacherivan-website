@@ -12,7 +12,15 @@ import { evaluateServerReminders } from '../services/reminderEvaluator.js';
 const router = Router();
 
 const VALID_AUDIENCES: PushAudience[] = ['all', 'free', 'essential', 'pro', 'executive', 'user'];
-const VALID_ACTIONS: NotificationActionView[] = ['path', 'simulator', 'lesson-generator', 'schedule', ''];
+const VALID_ACTIONS: NotificationActionView[] = ['map', 'simulator', 'schedule', 'path', ''];
+
+function normalizeActionView(raw: unknown): NotificationActionView {
+  if (raw === 'path' || raw === 'lesson-generator') return 'map';
+  if (typeof raw === 'string' && VALID_ACTIONS.includes(raw as NotificationActionView)) {
+    return raw as NotificationActionView;
+  }
+  return '';
+}
 
 /**
  * POST /api/admin/notifications/push
@@ -39,7 +47,7 @@ router.post('/admin/notifications/push', requireAdmin, (req: AuthenticatedReques
     }
 
     const safeAudience: PushAudience = VALID_AUDIENCES.includes(audience) ? audience : 'all';
-    const safeAction: NotificationActionView = VALID_ACTIONS.includes(actionView) ? actionView : '';
+    const safeAction: NotificationActionView = normalizeActionView(actionView);
 
     if (safeAudience === 'user' && !targetUserId && !targetEmail) {
       return res.status(400).json({
@@ -99,7 +107,10 @@ router.get('/admin/notifications', requireAdmin, (_req: AuthenticatedRequest, re
 router.get('/notifications/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   try {
     const user = req.user!;
-    const notifications = notificationStore.getNotificationsForUser(user);
+    const notifications = notificationStore.getNotificationsForUser(user).map((n) => ({
+      ...n,
+      actionView: normalizeActionView(n.actionView),
+    }));
     const bookings = bookingStore.getBookingsForStudent(user.id || user.email);
     const automatedReminders = evaluateServerReminders(user, bookings);
 

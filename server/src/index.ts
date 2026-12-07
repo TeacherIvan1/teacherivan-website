@@ -179,6 +179,16 @@ const aiGenLimiter = rateLimit({
   },
 });
 
+const tokenLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 90,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'Too many live voice token requests. Please wait a moment and try again.',
+  },
+});
+
 // Apply Rate Limiters
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
@@ -188,6 +198,7 @@ app.use('/api/auth/reset-password', authLimiter);
 app.use('/api/bookings', bookingLimiter);
 app.use('/api/curriculum', aiGenLimiter);
 app.use('/api/report', aiGenLimiter);
+app.use('/api/token', tokenLimiter);
 
 // Routes
 app.use('/api/token', tokenRouter);

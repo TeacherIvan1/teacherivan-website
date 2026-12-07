@@ -207,7 +207,7 @@ export const PricingSection: React.FC = () => {
                 <li className="flex items-start gap-2.5">
                   <Check size={17} className="text-[#9A6515] shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
-                    <strong className="text-[#1A3153]">{isEs ? 'Mi Ruta + Recursos & Juegos' : 'My Path + Resources & Games'}</strong> {isEs ? 'ilimitados' : 'unlimited'}
+                    <strong className="text-[#1A3153]">{isEs ? 'Mapa Interactivo Completo' : 'Full Interactive Learning Map'}</strong> ({isEs ? 'A1–C1 por objetivo' : 'A1–C1 goal paths'})
                   </span>
                 </li>
               </ul>
@@ -274,7 +274,7 @@ export const PricingSection: React.FC = () => {
                 <li className="flex items-start gap-2.5">
                   <Check size={17} className="text-[#E09B30] shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
-                    <strong>{isEs ? 'Todo lo incluido en Essential' : 'Everything in Essential'}</strong> (Voice Lab 24/7 + Mi Ruta)
+                    <strong>{isEs ? 'Todo lo incluido en Essential' : 'Everything in Essential'}</strong> (Voz 24/7 + Mapa Interactivo)
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
@@ -344,7 +344,7 @@ export const PricingSection: React.FC = () => {
                 <li className="flex items-start gap-2.5">
                   <Check size={17} className="text-[#9A6515] shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
-                    <strong className="text-[#1A3153]">{isEs ? 'Todo lo incluido en Essential' : 'Everything in Essential'}</strong> (Voice Lab 24/7 + Mi Ruta)
+                    <strong className="text-[#1A3153]">{isEs ? 'Todo lo incluido en Essential' : 'Everything in Essential'}</strong> (Voz 24/7 + Mapa Interactivo)
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">

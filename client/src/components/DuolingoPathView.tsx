@@ -6,17 +6,20 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Clock,
+  Compass,
   Flame,
-  Gift,
   Headphones,
+  Layers,
   Pin,
   Play,
   RotateCcw,
   Sparkles,
   Star,
-  Target,
   Video,
+  Volume2,
 } from 'lucide-react';
 import { useAuthStore } from '../modules/auth/authStore';
 import { authFetch } from '../modules/auth/authHeaders';
@@ -31,19 +34,33 @@ import { useSprintStore } from '../modules/sprint/sprintStore';
 import { useNavigationStore } from '../modules/navigation/navigationStore';
 import { useTeachingStore } from '../modules/teaching/teachingStore';
 import {
+  GOAL_TRACKS,
   buildPersonalizedPathSections,
   getDefaultSectionIdForBand,
+  getGoalTrackMeta,
+  resolveGoalKey,
+  type NodePedagogicalRole,
   type PathLessonNode,
+  type StudyGoalKey,
 } from '../modules/curriculum/pathCurriculum';
 import {
   computeStudentStageSnapshot,
   usePathStore,
 } from '../modules/curriculum/pathStore';
+import { personaVoicePlayer, PERSONA_VOICE_CONFIG } from '../modules/audio/personaVoicePlayer';
+import { CompactPersonaToggle } from './CompactPersonaToggle';
 import { RiggedCharacter } from './RiggedCharacter';
 import { UnitGuidebookModal } from './UnitGuidebookModal';
 import { SectionOverviewModal } from './SectionOverviewModal';
 
-const STAGGER_OFFSETS = [0, 52, 74, 38, -32, -62, -24];
+const STAGGER_OFFSETS = [0, 48, -42, 34];
+
+const ROLE_BADGE_MAP: Record<NodePedagogicalRole, { es: string; en: string }> = {
+  foundation: { es: '01 Base y Estructuras', en: '01 Foundation' },
+  collocations: { es: '02 Vocabulario en Contexto', en: '02 Collocations' },
+  production: { es: '03 Producción y Corrección', en: '03 Production' },
+  simulation: { es: '04 Simulación Real', en: '04 Simulation' },
+};
 
 export interface DuolingoPathViewProps {
   compactMobileOnly?: boolean;
@@ -53,19 +70,20 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
   compactMobileOnly = false,
 }) => {
   const { isEs } = useTranslation();
-  const { user, ensureSessionToken } = useAuthStore();
+  const { user, ensureSessionToken, saveProfileGoals } = useAuthStore();
   const { profile, completedStages, totalXp } = useSprintStore();
   const setActiveView = useNavigationStore((s) => s.setActiveView);
-  const selectScenario = useTeachingStore((s) => s.selectScenario);
+  const persona = useTeachingStore((s) => s.persona);
 
   const {
+    activeGoalOverride,
     selectedSectionId,
     selectedUnitId,
     completedLessonIds,
     lessonResults,
-    customPathLessons,
     streakDays,
     totalPathXp,
+    setActiveGoalOverride,
     selectSection,
     openLessonSimulator,
   } = usePathStore();
@@ -74,25 +92,28 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [isGuidebookOpen, setIsGuidebookOpen] = useState(false);
   const [isOverviewOpen, setIsOverviewOpen] = useState(false);
+  const [isGoalPickerOpen, setIsGoalPickerOpen] = useState(false);
+  const [isSavingGoal, setIsSavingGoal] = useState(false);
   const [pinSuccessMsg, setPinSuccessMsg] = useState<string | null>(null);
 
   const targetLevel = user?.learningGoals?.targetLevel || profile.cefrLevel || 'B1';
-  const primaryGoal = user?.learningGoals?.primaryGoal || 'Daily Conversational Fluency';
+  const registeredGoal = user?.learningGoals?.primaryGoal || 'Daily Conversational Fluency';
+  const effectiveGoalKey = activeGoalOverride || resolveGoalKey(registeredGoal);
+  const activeGoalMeta = getGoalTrackMeta(effectiveGoalKey);
   const focusSkill = user?.learningGoals?.focusSkill || 'Speaking Fluency & Pronunciation';
   const personalObjective =
     user?.learningGoals?.personalObjective ||
-    'Speak English with confidence in real conversations';
+    'Speak English clearly in real situations';
 
   const sections = useMemo(
     () =>
       buildPersonalizedPathSections({
         targetLevel,
-        primaryGoal,
+        primaryGoal: activeGoalMeta.primaryGoalLabel,
         focusSkill,
         personalObjective,
-        customLessons: customPathLessons,
       }),
-    [targetLevel, primaryGoal, focusSkill, personalObjective, customPathLessons]
+    [targetLevel, activeGoalMeta.primaryGoalLabel, focusSkill, personalObjective]
   );
 
   const defaultSectionId = getDefaultSectionIdForBand(sections, targetLevel);
@@ -100,12 +121,13 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
     sections.find((s) => s.id === selectedSectionId) ||
     sections.find((s) => s.id === defaultSectionId) ||
     sections[0];
+  const activeSectionIndex = Math.max(
+    0,
+    sections.findIndex((s) => s.id === activeSection.id)
+  );
 
   const activeUnit =
     activeSection.units.find((u) => u.id === selectedUnitId) ||
-    activeSection.units.find((u) =>
-      u.nodes.some((n) => !completedLessonIds.includes(n.id))
-    ) ||
     activeSection.units[0];
 
   const stageSnapshot = useMemo(
@@ -163,6 +185,29 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
       (normEmail && b.studentEmail.toLowerCase().trim() === normEmail)
   );
 
+  const handleSelectGoalTrack = async (nextGoalKey: StudyGoalKey) => {
+    setActiveGoalOverride(nextGoalKey);
+    setSelectedNodeId(null);
+    setIsGoalPickerOpen(false);
+
+    const nextMeta = getGoalTrackMeta(nextGoalKey);
+    if (user && user.learningGoals?.primaryGoal !== nextMeta.primaryGoalLabel) {
+      setIsSavingGoal(true);
+      try {
+        await saveProfileGoals({
+          targetLevel,
+          primaryGoal: nextMeta.primaryGoalLabel,
+          focusSkill,
+          personalObjective,
+        });
+      } catch {
+        // Local activeGoalOverride remains immediately active even if offline
+      } finally {
+        setIsSavingGoal(false);
+      }
+    }
+  };
+
   const handlePinForClass = async (node: PathLessonNode) => {
     const targetBooking = myBookings[0];
     if (!targetBooking) {
@@ -175,14 +220,13 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
       id: node.id,
       title: isEs ? node.titleEs : node.titleEn,
       cefrBand: node.cefrBand,
-      unitLabel: `S${node.sectionNumber}·U${node.unitNumber}`,
-      source: node.source || 'path',
+      unitLabel: `${activeGoalMeta.shortLabelEn} • ${node.cefrBand}`,
+      source: 'path' as const,
     };
     const merged = existing.some((f) => f.id === node.id)
       ? existing
       : [...existing, nextItem].slice(0, 4);
 
-    // Update local cache immediately
     const updatedBookings = cachedBookings.map((b) =>
       b.id === targetBooking.id
         ? { ...b, focusLessons: merged, studentStageSnapshot: stageSnapshot }
@@ -214,33 +258,31 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
     if (isCompleted) {
       return <Check size={24} strokeWidth={3} aria-hidden="true" />;
     }
-    if (node.kind === 'chest') {
-      return <Gift size={24} aria-hidden="true" />;
+    if (node.pedagogicalRole === 'collocations') {
+      return <Layers size={22} aria-hidden="true" />;
     }
-    if (node.kind === 'review') {
-      return <Award size={24} aria-hidden="true" />;
-    }
-    if (node.kind === 'custom') {
+    if (node.pedagogicalRole === 'production') {
       return <Sparkles size={22} aria-hidden="true" />;
+    }
+    if (node.pedagogicalRole === 'simulation') {
+      return <Award size={24} aria-hidden="true" />;
     }
     return <Star size={22} fill="currentColor" aria-hidden="true" />;
   };
 
   const weekdayCards = [
-    { dayKey: 'Monday', shortEs: 'Lunes', shortEn: 'Monday', sprintIdx: 0 },
-    { dayKey: 'Tuesday', shortEs: 'Martes', shortEn: 'Tuesday', sprintIdx: 1 },
-    { dayKey: 'Wednesday', shortEs: 'Miércoles', shortEn: 'Wednesday', sprintIdx: 2 },
-    { dayKey: 'Thursday', shortEs: 'Jueves', shortEn: 'Thursday', sprintIdx: 3 },
-    { dayKey: 'Friday', shortEs: 'Viernes', shortEn: 'Friday', sprintIdx: 4 },
+    { dayKey: 'Monday', shortEs: 'Lunes', shortEn: 'Monday', nodeIdx: 0 },
+    { dayKey: 'Tuesday', shortEs: 'Martes', shortEn: 'Tuesday', nodeIdx: 1 },
+    { dayKey: 'Wednesday', shortEs: 'Miércoles', shortEn: 'Wednesday', nodeIdx: 2 },
+    { dayKey: 'Thursday', shortEs: 'Jueves', shortEn: 'Thursday', nodeIdx: 3 },
+    { dayKey: 'Friday', shortEs: 'Viernes', shortEn: 'Friday', nodeIdx: 3 },
   ];
 
   const totalDisplayXp = totalXp + totalPathXp;
+  const activeVoiceName = PERSONA_VOICE_CONFIG[persona]?.shortName || 'Ivan';
 
   return (
-    <div
-      id="duolingo-path-view"
-      className="space-y-4"
-    >
+    <div id="duolingo-path-view" className="space-y-4 w-full max-w-full">
       {/* Modals */}
       <UnitGuidebookModal
         unit={activeUnit}
@@ -261,53 +303,58 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
         onClose={() => setIsOverviewOpen(false)}
       />
 
-      {/* 1. DUOLINGO-STYLE TOP SECTION SWITCHER & UNIT BANNER */}
+      {/* 1. GOAL TRACK HEADER + TUTOR VOICE SELECTOR + CEFR UNIT BANNER */}
       <div
         id="duolingo-section-header-bar"
         className="rounded-3xl bg-[#1A3153] text-[#FAFAFA] border-2 border-[#E09B30]/60 shadow-xl overflow-hidden"
       >
-        {/* Top Row: Clickable Section Pill + Live Stage Stats + Guidebook */}
-        <div className="px-4 sm:px-6 py-3 bg-[#091326]/70 border-b border-[#A7C7E7]/20 flex flex-wrap items-center justify-between gap-2.5">
-          <button
-            id="open-section-overview-btn"
-            type="button"
-            onClick={() => setIsOverviewOpen(true)}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#1A3153] hover:bg-[#1E3A5F] border border-[#A7C7E7]/35 text-left inline-flex items-center gap-2 cursor-pointer transition-colors"
-          >
-            <span className="px-2 py-0.5 rounded-full bg-[#E09B30] text-[#091326] font-montserrat font-black text-[10px] uppercase tracking-[0.15em]">
-              CEFR {activeSection.cefrBand}
-            </span>
-            <span className="font-montserrat font-extrabold text-xs uppercase tracking-wider text-[#FAFAFA]">
-              {isEs
-                ? `Sección ${activeSection.sectionNumber} · Unidad ${activeUnit.unitNumber}`
-                : `Section ${activeSection.sectionNumber} · Unit ${activeUnit.unitNumber}`}
-            </span>
-            <ChevronDown size={14} className="text-[#E09B30]" aria-hidden="true" />
-          </button>
-
-          {/* Live Stage Metrics + Guidebook CTA */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              id="duolingo-live-stage-pill"
-              className="px-2.5 py-1 rounded-full bg-[#1A3153] border border-[#A7C7E7]/30 text-[11px] font-mono font-bold text-[#A7C7E7] tabular-nums"
+        {/* Top Row: Goal Track Switcher + Ivan/Emma Voice Selector */}
+        <div className="px-4 sm:px-6 py-3 bg-[#091326] border-b border-[#A7C7E7]/20 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <button
+              id="goal-track-switcher-btn"
+              type="button"
+              onClick={() => setIsGoalPickerOpen((prev) => !prev)}
+              aria-expanded={isGoalPickerOpen}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1A3153] hover:bg-[#1E3A5F] border border-[#E09B30]/50 inline-flex items-center gap-2 cursor-pointer transition-colors"
             >
-              {isEs
-                ? `Lección ${stageSnapshot.lessonNumber} • ${stageSnapshot.completedLessonsCount}/${stageSnapshot.totalLessonsCount} • ${stageSnapshot.weeklyCompletionPct}%`
-                : `Lesson ${stageSnapshot.lessonNumber} • ${stageSnapshot.completedLessonsCount}/${stageSnapshot.totalLessonsCount} • ${stageSnapshot.weeklyCompletionPct}%`}
-            </span>
-
-            <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E09B30]/15 border border-[#E09B30]/40 text-[#E09B30] text-[11px] font-montserrat font-bold tabular-nums">
-              <Flame size={12} aria-hidden="true" />
-              <span>
-                {streakDays}d • {totalDisplayXp} XP
+              <Compass size={14} className="text-[#E09B30] shrink-0" aria-hidden="true" />
+              <span className="font-montserrat font-extrabold text-xs text-[#FAFAFA] truncate">
+                {isEs ? activeGoalMeta.shortLabelEs : activeGoalMeta.shortLabelEn}
               </span>
-            </span>
+              <span className="text-[10px] font-montserrat font-bold uppercase text-[#E09B30]">
+                {isSavingGoal ? '...' : isEs ? 'Cambiar' : 'Switch'}
+              </span>
+              <ChevronDown
+                size={13}
+                className={`text-[#E09B30] transition-transform ${isGoalPickerOpen ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
 
+            <button
+              id="open-section-overview-btn"
+              type="button"
+              onClick={() => setIsOverviewOpen(true)}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1A3153] hover:bg-[#1E3A5F] border border-[#A7C7E7]/35 text-left inline-flex items-center gap-2 cursor-pointer transition-colors"
+            >
+              <span className="px-2 py-0.5 rounded-full bg-[#E09B30] text-[#091326] font-montserrat font-black text-[10px] uppercase tracking-[0.12em]">
+                {activeSection.cefrBand}
+              </span>
+              <span className="font-montserrat font-bold text-xs text-[#A7C7E7]">
+                {isEs ? `Nivel ${activeSection.sectionNumber}/5` : `Level ${activeSection.sectionNumber}/5`}
+              </span>
+              <ChevronDown size={13} className="text-[#A7C7E7]" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <CompactPersonaToggle compact darkSurface />
             <button
               id="open-unit-guidebook-btn"
               type="button"
               onClick={() => setIsGuidebookOpen(true)}
-              className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-extrabold text-xs uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors"
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-extrabold text-xs uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors"
             >
               <BookOpen size={14} aria-hidden="true" />
               <span>{isEs ? 'Guía' : 'Guidebook'}</span>
@@ -315,12 +362,66 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
           </div>
         </div>
 
-        {/* Unit Banner Body */}
+        {/* Collapsible Goal Track Picker */}
+        {isGoalPickerOpen && (
+          <div
+            id="goal-track-picker-drawer"
+            className="px-4 sm:px-6 py-3.5 bg-[#0D1B30] border-b border-[#A7C7E7]/20 space-y-2.5 animate-in fade-in duration-150"
+          >
+            <div className="text-[11px] font-montserrat font-bold uppercase tracking-wider text-[#A7C7E7]">
+              {isEs
+                ? 'Selecciona tu ruta pre-cargada según tu objetivo de estudio:'
+                : 'Choose your pre-loaded learning path tailored to your study goal:'}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {GOAL_TRACKS.map((track) => {
+                const isSelectedTrack = track.key === effectiveGoalKey;
+                return (
+                  <button
+                    key={track.key}
+                    id={`select-goal-track-${track.key}`}
+                    type="button"
+                    onClick={() => handleSelectGoalTrack(track.key)}
+                    className={`min-h-[40px] px-3.5 py-2 rounded-xl border text-left text-xs font-montserrat font-bold transition-all cursor-pointer ${
+                      isSelectedTrack
+                        ? 'bg-[#E09B30] text-[#091326] border-[#E09B30] shadow-sm'
+                        : 'bg-[#1A3153] text-[#FAFAFA] border-[#A7C7E7]/30 hover:border-[#E09B30]'
+                    }`}
+                  >
+                    <div>{isEs ? track.shortLabelEs : track.shortLabelEn}</div>
+                    <div
+                      className={`text-[10px] font-inter font-normal ${
+                        isSelectedTrack ? 'text-[#091326]/85' : 'text-[#A7C7E7]'
+                      }`}
+                    >
+                      {isEs ? 'Niveles A1–C1' : 'A1–C1 Levels'}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Active Unit Banner + Mode Switch */}
         <div className="px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1 min-w-0">
-            <span className="text-[11px] font-montserrat font-bold uppercase tracking-[0.15em] text-[#E09B30]">
-              {isEs ? activeSection.titleEs : activeSection.titleEn}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-montserrat font-bold uppercase tracking-[0.15em] text-[#E09B30]">
+                {isEs ? activeSection.titleEs : activeSection.titleEn}
+              </span>
+              <span
+                id="duolingo-live-stage-pill"
+                className="px-2 py-0.5 rounded-full bg-[#091326] border border-[#A7C7E7]/30 text-[10px] font-mono font-bold text-[#A7C7E7] tabular-nums"
+              >
+                {stageSnapshot.completedLessonsCount}/{stageSnapshot.totalLessonsCount} • {stageSnapshot.weeklyCompletionPct}%
+              </span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E09B30]/15 border border-[#E09B30]/40 text-[#E09B30] text-[10px] font-montserrat font-bold tabular-nums">
+                <Flame size={11} aria-hidden="true" />
+                <span>{streakDays}d • {totalDisplayXp} XP</span>
+              </span>
+            </div>
+
             <h3 className="font-montserrat font-black text-lg sm:text-xl text-[#FAFAFA] tracking-tight">
               {isEs ? activeUnit.titleEs : activeUnit.titleEn}
             </h3>
@@ -329,10 +430,9 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
             </p>
           </div>
 
-          {/* Mode Toggle: Winding Path vs Weekly Path (Mon-Fri) */}
           <div
             role="tablist"
-            aria-label={isEs ? 'Vista de ruta' : 'Path view mode'}
+            aria-label={isEs ? 'Vista del mapa' : 'Map view mode'}
             className="inline-flex p-1 rounded-2xl bg-[#091326] border border-[#A7C7E7]/25 shrink-0 self-start sm:self-center"
           >
             <button
@@ -347,7 +447,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                   : 'text-[#A7C7E7] hover:text-[#FAFAFA]'
               }`}
             >
-              {isEs ? 'Mapa de Ruta' : 'Winding Path'}
+              {isEs ? 'Mapa Interactivo' : 'Interactive Map'}
             </button>
             <button
               id="path-mode-weekly-btn"
@@ -361,7 +461,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                   : 'text-[#A7C7E7] hover:text-[#FAFAFA]'
               }`}
             >
-              {isEs ? 'Semana Lun–Vie' : 'Weekly (Mon–Fri)'}
+              {isEs ? 'Plan Lun–Vie' : 'Weekly Plan'}
             </button>
           </div>
         </div>
@@ -375,43 +475,45 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
         </div>
       )}
 
-      {/* 2A. WINDING PATH VIEW */}
+      {/* 2A. DUOLINGO-STYLE VERTICAL WINDING MAP */}
       {viewMode === 'winding' ? (
         <div
           id="duolingo-winding-path-canvas"
-          className={`relative rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-lg ${
-            compactMobileOnly ? 'p-4' : 'p-5 sm:p-8'
+          className={`relative overflow-x-hidden rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-lg ${
+            compactMobileOnly ? 'p-4' : 'p-4 sm:p-8'
           }`}
         >
-          {/* Decorative Companion Character Floating Stage Cards */}
-          <div className="hidden lg:flex items-center justify-between pointer-events-none mb-2">
-            <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)]">
-              <div className="w-11 h-11 rounded-xl bg-[#1A3153] p-0.5 overflow-hidden">
-                <RiggedCharacter persona="teacher-ivan" state="idle" className="w-full h-full" />
+          {/* Active Tutor Voice Companion Strip (Ivan or Emma) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-[var(--border-hairline)]">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-12 h-12 rounded-2xl bg-[#1A3153] border border-[#E09B30]/50 p-0.5 overflow-hidden shrink-0">
+                <RiggedCharacter persona={persona} state="idle" className="w-full h-full" />
               </div>
-              <div className="text-left">
-                <div className="font-montserrat font-bold text-xs text-[var(--text-primary)]">
-                  Teacher Ivan
+              <div className="min-w-0">
+                <div className="font-montserrat font-extrabold text-xs sm:text-sm text-[var(--text-primary)] truncate">
+                  {isEs
+                    ? `Voz activa: ${activeVoiceName}`
+                    : `Active voice: ${activeVoiceName}`}
                 </div>
-                <div className="text-[11px] font-inter text-[var(--text-secondary)]">
-                  {isEs ? 'Tu mentor 1-a-1' : 'Your 1-on-1 Coach'}
+                <div className="text-[11px] font-inter text-[var(--text-secondary)] truncate">
+                  {isEs ? activeGoalMeta.taglineEs : activeGoalMeta.taglineEn}
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)]">
-              <div className="text-right">
-                <div className="font-montserrat font-bold text-xs text-[var(--text-primary)]">
-                  Emma AI
-                </div>
-                <div className="text-[11px] font-inter text-[var(--text-secondary)]">
-                  {isEs ? 'Práctica Oral 24/7' : '24/7 Speaking Partner'}
-                </div>
-              </div>
-              <div className="w-11 h-11 rounded-xl bg-[#1A3153] p-0.5 overflow-hidden">
-                <RiggedCharacter persona="emma" state="happy" className="w-full h-full" />
-              </div>
-            </div>
+            <button
+              id="listen-unit-welcome-voice-btn"
+              type="button"
+              onClick={() => personaVoicePlayer.speak(activeUnit.canDoEn, persona)}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-[#1A3153] hover:bg-[#1E3A5F] text-[#E09B30] font-montserrat font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+            >
+              <Volume2 size={14} aria-hidden="true" />
+              <span>
+                {isEs
+                  ? `Escuchar meta con ${activeVoiceName}`
+                  : `Hear goal with ${activeVoiceName}`}
+              </span>
+            </button>
           </div>
 
           {/* Vertical Sinuous Node Trail */}
@@ -422,33 +524,31 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
               const isActive = nextActiveNode?.id === node.id && !isCompleted;
               const isSelected = selectedNode?.id === node.id;
               const result = lessonResults[node.id];
+              const roleBadge = ROLE_BADGE_MAP[node.pedagogicalRole];
 
               return (
                 <div
                   key={node.id}
                   className="relative flex flex-col items-center w-full"
                 >
-                  {/* Vertical dashed spine connector between nodes */}
                   {index > 0 && (
                     <div
                       aria-hidden="true"
-                      className="w-0.5 h-6 -mt-6 mb-1 border-l-2 border-dashed border-[#A7C7E7]/50"
-                      style={{ transform: `translateX(${offsetX * 0.5}px)` }}
+                      className="w-0.5 h-6 -mt-6 mb-1 border-l-2 border-dashed border-[#A7C7E7]/50 [transform:translateX(calc(var(--node-offset)*0.3))] sm:[transform:translateX(calc(var(--node-offset)*0.5))]"
+                      style={{ '--node-offset': `${offsetX}px` } as React.CSSProperties}
                     />
                   )}
 
                   <div
-                    className="relative flex flex-col items-center transition-transform duration-300"
-                    style={{ transform: `translateX(${offsetX}px)` }}
+                    className="relative flex flex-col items-center transition-transform duration-300 [transform:translateX(calc(var(--node-offset)*0.55))] sm:[transform:translateX(var(--node-offset))]"
+                    style={{ '--node-offset': `${offsetX}px` } as React.CSSProperties}
                   >
-                    {/* Floating START / CONTINUE pill above the next active node */}
                     {isActive && (
                       <div className="mb-2 px-3 py-1 rounded-full bg-[#1A3153] border-2 border-[#E09B30] text-[#E09B30] font-montserrat font-black text-[10px] uppercase tracking-[0.15em] shadow-md animate-bounce whitespace-nowrap">
-                        {isEs ? `EMPEZAR +${node.xpReward} XP` : `START +${node.xpReward} XP`}
+                        {isEs ? `SIGUIENTE +${node.xpReward} XP` : `CURRENT +${node.xpReward} XP`}
                       </div>
                     )}
 
-                    {/* Circular 3D Node Button */}
                     <button
                       id={`path-node-btn-${node.id}`}
                       type="button"
@@ -457,56 +557,57 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                       }
                       aria-label={isEs ? node.titleEs : node.titleEn}
                       aria-expanded={isSelected}
-                      className={`relative w-[72px] h-[72px] rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer active:translate-y-1 focus:outline-none focus-visible:ring-4 focus-visible:ring-[#E09B30]/50 ${
+                      className={`relative w-[74px] h-[74px] rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer active:translate-y-1 focus:outline-none focus-visible:ring-4 focus-visible:ring-[#E09B30]/50 ${
                         isCompleted
                           ? 'bg-[#10B981] text-[#091326] shadow-[0_6px_0_#047857]'
                           : isActive
                           ? 'bg-[#E09B30] text-[#091326] shadow-[0_6px_0_#9A6515] ring-4 ring-[#E09B30]/25'
-                          : node.kind === 'custom'
-                          ? 'bg-[#1A3153] text-[#E09B30] border-2 border-[#E09B30] shadow-[0_6px_0_#091326]'
                           : 'bg-[#1A3153] text-[#FAFAFA] border-2 border-[#A7C7E7]/50 shadow-[0_6px_0_#091326] hover:border-[#E09B30]'
                       }`}
                     >
                       {renderNodeIcon(node, isCompleted)}
-                      {node.kind === 'custom' && (
-                        <span className="absolute -top-1 -right-2 px-1.5 py-0.5 rounded-full bg-[#E09B30] text-[#091326] text-[8px] font-montserrat font-black uppercase">
-                          {isEs ? 'Tuya' : 'Custom'}
-                        </span>
-                      )}
                     </button>
 
-                    {/* Concise Node Label */}
-                    <div className="mt-2 text-center max-w-[200px]">
-                      <div className="font-montserrat font-bold text-xs text-[var(--text-primary)] leading-snug">
+                    <div className="mt-2.5 text-center max-w-[220px]">
+                      <div className="text-[10px] font-montserrat font-extrabold uppercase tracking-wider text-[#9A6515] dark:text-[#E09B30]">
+                        {isEs ? roleBadge.es : roleBadge.en}
+                      </div>
+                      <div className="font-montserrat font-bold text-xs sm:text-sm text-[var(--text-primary)] leading-snug mt-0.5">
                         {isEs ? node.titleEs : node.titleEn}
                       </div>
                       {result ? (
-                        <div className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
-                          {result.accuracy}% • +{result.xpEarned} XP
+                        <div className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5">
+                          {isEs ? 'Completada' : 'Completed'} • {result.accuracy}% • +{result.xpEarned} XP
                         </div>
                       ) : (
-                        <div className="text-[10px] font-inter text-[var(--text-secondary)]">
-                          {node.durationMin} min • +{node.xpReward} XP
+                        <div className="text-[10px] font-inter text-[var(--text-secondary)] mt-0.5">
+                          {isActive
+                            ? isEs
+                              ? 'Activa ahora'
+                              : 'Active now'
+                            : isEs
+                            ? 'Próxima lección'
+                            : 'Upcoming'}{' '}
+                          • {node.durationMin} min • +{node.xpReward} XP
                         </div>
                       )}
                     </div>
                   </div>
 
-                  {/* Inline Action Popover when clicked */}
+                  {/* Inline Node Details Popover */}
                   {isSelected && (
                     <div
                       id={`path-node-popover-${node.id}`}
                       className="mt-3 w-full max-w-md p-4 sm:p-5 rounded-2xl bg-[#1A3153] text-[#FAFAFA] border-2 border-[#E09B30] shadow-2xl space-y-3 animate-in fade-in duration-150 z-10"
                     >
                       <div className="flex items-start justify-between gap-3">
-                        <div className="space-y-1">
+                        <div className="space-y-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="px-2 py-0.5 rounded-full bg-[#E09B30] text-[#091326] text-[10px] font-montserrat font-black uppercase tracking-[0.15em]">
-                              CEFR {node.cefrBand}
+                            <span className="px-2 py-0.5 rounded-full bg-[#E09B30] text-[#091326] text-[10px] font-montserrat font-black uppercase tracking-[0.12em]">
+                              {node.cefrBand} • {isEs ? roleBadge.es : roleBadge.en}
                             </span>
                             <span className="text-[11px] font-mono text-[#A7C7E7] tabular-nums">
-                              {node.exercises.length}{' '}
-                              {isEs ? 'actividades' : 'exercises'} • +{node.xpReward} XP
+                              {node.exercises.length} {isEs ? 'actividades' : 'steps'} • +{node.xpReward} XP
                             </span>
                           </div>
                           <h4 className="font-montserrat font-extrabold text-sm sm:text-base text-[#FAFAFA]">
@@ -519,7 +620,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
 
                         <div className="w-12 h-12 rounded-2xl bg-[#091326] border border-[#E09B30]/40 p-0.5 shrink-0">
                           <RiggedCharacter
-                            persona={index % 2 === 0 ? 'teacher-ivan' : 'emma'}
+                            persona={persona}
                             state={isCompleted ? 'happy' : 'speaking'}
                             className="w-full h-full"
                           />
@@ -544,10 +645,10 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                           <span>
                             {isCompleted
                               ? isEs
-                                ? 'Practicar Lección'
+                                ? 'Repasar Lección'
                                 : 'Practice Again'
                               : isEs
-                              ? `Empezar +${node.xpReward} XP`
+                              ? `Comenzar +${node.xpReward} XP`
                               : `Start +${node.xpReward} XP`}
                           </span>
                         </button>
@@ -580,9 +681,68 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
               );
             })}
           </div>
+
+          {/* Previous / Next CEFR Level Switcher Footer */}
+          <div className="pt-4 mt-2 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2">
+            <button
+              id="prev-cefr-section-btn"
+              type="button"
+              disabled={activeSectionIndex <= 0}
+              onClick={() => {
+                const prev = sections[activeSectionIndex - 1];
+                if (prev) {
+                  selectSection(prev.id, prev.units[0]?.id);
+                  setSelectedNodeId(null);
+                }
+              }}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[var(--border-hairline)] text-xs font-montserrat font-bold text-[var(--text-primary)] hover:border-[#E09B30] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ChevronLeft size={14} aria-hidden="true" />
+              <span>
+                {activeSectionIndex > 0
+                  ? `${isEs ? 'Nivel' : 'Level'} ${sections[activeSectionIndex - 1].cefrBand}`
+                  : isEs
+                  ? 'Inicio A1'
+                  : 'Start A1'}
+              </span>
+            </button>
+
+            <button
+              id="map-open-voice-lab-btn"
+              type="button"
+              onClick={() => setActiveView('simulator')}
+              className="min-h-[40px] px-4 py-2 rounded-full bg-[#1A3153] text-[#FAFAFA] hover:bg-[#1E3A5F] border border-[#E09B30]/40 text-xs font-montserrat font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Headphones size={13} className="text-[#E09B30]" aria-hidden="true" />
+              <span>{isEs ? `Practicar con ${activeVoiceName} 24/7` : `Live Practice with ${activeVoiceName}`}</span>
+            </button>
+
+            <button
+              id="next-cefr-section-btn"
+              type="button"
+              disabled={activeSectionIndex >= sections.length - 1}
+              onClick={() => {
+                const next = sections[activeSectionIndex + 1];
+                if (next) {
+                  selectSection(next.id, next.units[0]?.id);
+                  setSelectedNodeId(null);
+                }
+              }}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[var(--border-hairline)] text-xs font-montserrat font-bold text-[var(--text-primary)] hover:border-[#E09B30] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>
+                {activeSectionIndex < sections.length - 1
+                  ? `${isEs ? 'Siguiente' : 'Next'}: ${sections[activeSectionIndex + 1].cefrBand}`
+                  : isEs
+                  ? 'Meta C1'
+                  : 'Goal C1'}
+              </span>
+              <ChevronRight size={14} aria-hidden="true" />
+            </button>
+          </div>
         </div>
       ) : (
-        /* 2B. WEEKLY PATH (MON–FRI) SYNCED WITH BOOKINGS & AUTONOMOUS TRACK */
+        /* 2B. WEEKLY PLAN (MON–FRI) SYNCED WITH 1-ON-1 CLASS BOOKINGS */
         <div
           id="duolingo-weekly-path-view"
           className="rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-lg p-4 sm:p-6 space-y-4"
@@ -591,153 +751,151 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
             <div>
               <h4 className="font-montserrat font-extrabold text-sm sm:text-base text-[var(--text-primary)]">
                 {isEs
-                  ? 'Ruta Semanal Sincronizada (Lunes a Viernes)'
-                  : 'Synchronized Weekly Path (Monday–Friday)'}
+                  ? 'Plan Semanal Sincronizado (Lunes a Viernes)'
+                  : 'Synchronized Weekly Plan (Monday–Friday)'}
               </h4>
               <p className="font-inter text-xs text-[var(--text-secondary)]">
                 {maxWeeklyClasses > 0
                   ? isEs
-                    ? `Plan ${userPlan.toUpperCase()} (${maxWeeklyClasses} clases 1-a-1/sem, 14:00–20:00 BOT) + práctica autónoma diaria.`
-                    : `${userPlan.toUpperCase()} Plan (${maxWeeklyClasses} live 1-on-1 classes/wk, 14:00–20:00 BOT) + daily practice nodes.`
+                    ? `Plan ${userPlan.toUpperCase()} (${maxWeeklyClasses} clases 1-a-1/sem, 14:00–20:00 BOT) + nodos progresivos del mapa.`
+                    : `${userPlan.toUpperCase()} Plan (${maxWeeklyClasses} live 1-on-1 classes/wk, 14:00–20:00 BOT) + progressive map nodes.`
                   : isEs
-                  ? 'Ruta Autónoma 24/7: completa tu lección diaria y refuerza en el Simulador de Voz o Generador de Lecciones.'
-                  : 'Autonomous 24/7 Path: complete each daily lesson and practice in the Voice Lab or Lesson Generator.'}
+                  ? 'Mapa Autónomo 24/7: completa los 4 nodos progresivos de tu unidad y refuerza en Voz 24/7.'
+                  : 'Autonomous 24/7 Map: complete all 4 progressive unit nodes and practice live in Voice Lab.'}
               </p>
             </div>
 
-            {maxWeeklyClasses > 0 && (
-              <button
-                type="button"
-                onClick={() => setActiveView('schedule')}
-                className="px-4 py-2 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-extrabold text-xs uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Calendar size={13} aria-hidden="true" />
-                <span>{isEs ? 'Gestionar Clases' : 'Manage Classes'}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setActiveView('schedule')}
+              className="min-h-[40px] px-4 py-2 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-extrabold text-xs uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Calendar size={13} aria-hidden="true" />
+              <span>{isEs ? 'Agendar Clases 1-a-1' : 'Book 1-on-1 Classes'}</span>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
             {weekdayCards.map((day, idx) => {
-              const unitNode = activeUnit.nodes[idx] || activeUnit.nodes[0];
-              const bookingForDay = myBookings.find((b) => b.dayOfWeek === day.dayKey);
-              const isNodeDone = unitNode ? completedSet.has(unitNode.id) : false;
+              const node =
+                activeUnit.nodes[day.nodeIdx] ||
+                activeUnit.nodes[activeUnit.nodes.length - 1];
+              const booking = myBookings.find((b) => b.dayOfWeek === day.dayKey);
+              const done = node ? completedSet.has(node.id) : false;
 
               return (
                 <div
                   key={day.dayKey}
-                  className={`p-4 rounded-2xl border-2 flex flex-col justify-between gap-3 ${
-                    bookingForDay
-                      ? 'bg-[#1A3153] text-[#FAFAFA] border-[#E09B30] shadow-md'
-                      : isNodeDone
-                      ? 'bg-emerald-500/10 border-emerald-500/40 text-[var(--text-primary)]'
-                      : 'bg-[var(--bg-sunken)]/60 border-[var(--border-hairline)] text-[var(--text-primary)]'
+                  className={`p-3.5 rounded-2xl border flex flex-col justify-between gap-3 ${
+                    booking
+                      ? 'bg-[#1A3153] text-[#FAFAFA] border-2 border-[#E09B30] shadow-md'
+                      : done
+                      ? 'bg-emerald-500/10 border-emerald-500/40'
+                      : 'bg-[var(--bg-sunken)] border-[var(--border-hairline)]'
                   }`}
                 >
-                  <div className="space-y-2">
+                  <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-1">
                       <span
-                        className={`text-[10px] font-montserrat font-black uppercase tracking-[0.15em] ${
-                          bookingForDay
-                            ? 'text-[#E09B30]'
-                            : 'text-[#9A6515] dark:text-[#E09B30]'
+                        className={`text-xs font-montserrat font-extrabold uppercase tracking-wider ${
+                          booking ? 'text-[#E09B30]' : 'text-[#9A6515] dark:text-[#E09B30]'
                         }`}
                       >
-                        D{idx + 1} • {isEs ? day.shortEs : day.shortEn}
+                        {isEs ? day.shortEs : day.shortEn}
                       </span>
-                      {isNodeDone && (
-                        <CheckCircle2 size={14} className="text-emerald-500 shrink-0" />
-                      )}
+                      {done && <CheckCircle2 size={14} className="text-emerald-500" />}
                     </div>
 
-                    <div className="font-montserrat font-bold text-xs leading-snug">
-                      {unitNode
-                        ? isEs
-                          ? unitNode.titleEs
-                          : unitNode.titleEn
-                        : isEs
-                        ? 'Práctica Diaria'
-                        : 'Daily Practice'}
-                    </div>
+                    {booking && (
+                      <div className="px-2 py-1 rounded-lg bg-[#E09B30]/20 border border-[#E09B30]/50 text-[10px] font-mono text-[#E09B30] flex items-center gap-1">
+                        <Video size={11} aria-hidden="true" />
+                        <span>{booking.startTime} BOT • 1-a-1</span>
+                      </div>
+                    )}
 
-                    {bookingForDay ? (
-                      <div className="p-2 rounded-xl bg-[#091326]/70 border border-[#E09B30]/40 text-[11px] space-y-1">
-                        <div className="flex items-center gap-1 text-[#E09B30] font-bold">
-                          <Video size={12} aria-hidden="true" />
-                          <span>
-                            {bookingForDay.startTime}–{bookingForDay.endTime} BOT
-                          </span>
+                    {node && (
+                      <>
+                        <div className="font-montserrat font-bold text-xs leading-snug">
+                          {idx === 4
+                            ? isEs
+                              ? `Simulación en Vivo: ${node.titleEs}`
+                              : `Live Check: ${node.titleEn}`
+                            : isEs
+                            ? node.titleEs
+                            : node.titleEn}
                         </div>
-                        <div className="text-[#A7C7E7] text-[10px]">
-                          {isEs ? 'Clase 1-a-1 en vivo' : 'Live 1-on-1 session'}
+                        <div
+                          className={`text-[10px] font-inter ${
+                            booking ? 'text-[#A7C7E7]' : 'text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {node.durationMin} min • +{node.xpReward} XP
                         </div>
-                      </div>
-                    ) : (
-                      <div
-                        className={`text-[11px] font-inter flex items-center gap-1 ${
-                          bookingForDay ? 'text-[#A7C7E7]' : 'text-[var(--text-secondary)]'
-                        }`}
-                      >
-                        <Clock size={11} aria-hidden="true" />
-                        <span>10–15 min AI</span>
-                      </div>
+                      </>
                     )}
                   </div>
 
-                  <div className="space-y-1.5 pt-1">
-                    {unitNode && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openLessonSimulator(
-                            unitNode,
-                            bookingForDay
-                              ? {
-                                  bookingId: bookingForDay.id,
-                                  studentName: user?.fullName,
-                                  isLiveClassMode: true,
-                                }
-                              : undefined
-                          )
-                        }
-                        className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-extrabold text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer"
-                      >
-                        <Play size={12} fill="currentColor" aria-hidden="true" />
-                        <span>{isEs ? 'Practicar' : 'Practice'}</span>
-                      </button>
-                    )}
-
-                    {idx === 2 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          selectScenario(unitNode?.voiceScenarioPreset || 'casual-coffee');
-                          setActiveView('simulator');
-                        }}
-                        className="w-full py-1.5 px-2.5 rounded-xl border border-[#A7C7E7]/40 text-[10px] font-montserrat font-bold text-[#9A6515] dark:text-[#A7C7E7] hover:border-[#E09B30] inline-flex items-center justify-center gap-1 cursor-pointer"
-                      >
-                        <Headphones size={11} aria-hidden="true" />
-                        <span>{isEs ? 'Voz 24/7' : 'Voice Lab'}</span>
-                      </button>
-                    )}
-
-                    {maxWeeklyClasses > 0 && !bookingForDay && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveView('schedule')}
-                        className="w-full py-1 text-[10px] font-montserrat font-bold text-[#9A6515] dark:text-[#E09B30] hover:underline inline-flex items-center justify-center gap-1 cursor-pointer"
-                      >
-                        <Target size={10} aria-hidden="true" />
-                        <span>{isEs ? '+ Reservar 1-a-1' : '+ Book 1-on-1'}</span>
-                      </button>
-                    )}
-                  </div>
+                  {node && (
+                    <button
+                      type="button"
+                      onClick={() => openLessonSimulator(node)}
+                      className={`w-full min-h-[38px] py-1.5 px-2.5 rounded-xl text-[11px] font-montserrat font-bold uppercase tracking-wider cursor-pointer transition-colors ${
+                        booking
+                          ? 'bg-[#E09B30] text-[#091326] hover:bg-[#ECAA41]'
+                          : 'bg-[#1A3153] text-[#FAFAFA] hover:bg-[#E09B30] hover:text-[#091326]'
+                      }`}
+                    >
+                      {done ? (isEs ? 'Repasar' : 'Review') : isEs ? 'Abrir' : 'Open'}
+                    </button>
+                  )}
                 </div>
               );
             })}
           </div>
         </div>
       )}
+
+      {/* 3. BOTTOM 1-ON-1 CLASS BOOKING BRIDGE CARD */}
+      <div
+        id="map-booking-integration-bar"
+        className="p-4 sm:p-5 rounded-3xl bg-[#1A3153] text-[#FAFAFA] border border-[#A7C7E7]/25 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+      >
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[#E09B30]/20 border border-[#E09B30]/50 flex items-center justify-center text-[#E09B30] shrink-0">
+            <Clock size={18} aria-hidden="true" />
+          </div>
+          <div className="space-y-0.5">
+            <div className="font-montserrat font-extrabold text-xs sm:text-sm">
+              {myBookings.length > 0
+                ? isEs
+                  ? `Próxima Clase 1-a-1: ${myBookings[0].dayOfWeek} ${myBookings[0].date} (${myBookings[0].startTime} BOT)`
+                  : `Next 1-on-1 Class: ${myBookings[0].dayOfWeek} ${myBookings[0].date} (${myBookings[0].startTime} BOT)`
+                : maxWeeklyClasses > 0
+                ? isEs
+                  ? `Tienes ${maxWeeklyClasses} clases semanales 1-a-1 disponibles (Lun–Vie 14:00–20:00 BOT)`
+                  : `You have ${maxWeeklyClasses} live 1-on-1 classes/week ready (Mon–Fri 14:00–20:00 BOT)`
+                : isEs
+                ? 'Clases en vivo 1-a-1 disponibles con Plan Pro y Executive (Lun–Vie 14:00–20:00 BOT)'
+                : 'Live 1-on-1 classes available with Pro & Executive plans (Mon–Fri 14:00–20:00 BOT)'}
+            </div>
+            <p className="font-inter text-[11px] text-[#A7C7E7]">
+              {isEs
+                ? `Tu progreso (${activeSection.cefrBand} • ${stageSnapshot.weeklyCompletionPct}%) se sincroniza automáticamente con Teacher Ivan.`
+                : `Your live stage (${activeSection.cefrBand} • ${stageSnapshot.weeklyCompletionPct}%) syncs directly into your booking card.`}
+            </p>
+          </div>
+        </div>
+
+        <button
+          id="map-go-schedule-btn"
+          type="button"
+          onClick={() => setActiveView('schedule')}
+          className="min-h-[42px] px-5 py-2 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-extrabold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 shadow-sm"
+        >
+          <Calendar size={14} aria-hidden="true" />
+          <span>{isEs ? 'Agendar Clases' : 'Class Booking'}</span>
+        </button>
+      </div>
     </div>
   );
 };

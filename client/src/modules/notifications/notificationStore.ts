@@ -5,7 +5,13 @@ import type { UserProfile } from '../auth/types';
 import { getStudentBookingsCache } from '../auth/vaultSync';
 import { evaluateAutomatedReminders, type EvaluatedReminder } from './reminderEngine';
 
-export type NotificationActionView = 'path' | 'simulator' | 'lesson-generator' | 'schedule' | '';
+export type NotificationActionView = 'map' | 'simulator' | 'schedule' | '';
+
+function normalizeNotificationActionView(raw: unknown): NotificationActionView {
+  if (raw === 'path' || raw === 'lesson-generator') return 'map';
+  if (raw === 'map' || raw === 'simulator' || raw === 'schedule') return raw;
+  return '';
+}
 
 export interface AppNotification {
   id: string;
@@ -205,7 +211,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
               titleEn: p.title,
               bodyEs: p.body,
               bodyEn: p.body,
-              actionView: p.actionView || '',
+              actionView: normalizeNotificationActionView(p.actionView),
               createdAt: p.createdAt,
               read: Boolean(p.read) || readSet.has(p.id),
             }));

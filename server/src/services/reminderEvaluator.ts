@@ -9,7 +9,7 @@ export interface AutomatedReminder {
   titleEn: string;
   bodyEs: string;
   bodyEn: string;
-  actionView: 'schedule' | 'path' | 'simulator' | 'lesson-generator';
+  actionView: 'schedule' | 'map' | 'simulator';
   createdAt: string;
 }
 
@@ -98,9 +98,9 @@ export function evaluateServerReminders(
       priority: 'normal',
       titleEs: 'Mantén activa tu racha de inglés hoy',
       titleEn: 'Keep your English study streak alive today',
-      bodyEs: 'Dedica 10 minutos en el Simulador de Voz 24/7 o en Mi Ruta para conservar tu hábito diario.',
-      bodyEn: 'Spend 10 minutes in the 24/7 Voice Lab or My Path today to protect your daily streak.',
-      actionView: 'path',
+      bodyEs: 'Dedica 10 minutos en Voz 24/7 o en el Mapa Interactivo para conservar tu hábito diario.',
+      bodyEn: 'Spend 10 minutes in the 24/7 Voice Lab or Interactive Map today to protect your daily streak.',
+      actionView: 'map',
       createdAt: now.toISOString(),
     });
   }

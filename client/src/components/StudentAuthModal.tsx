@@ -303,7 +303,7 @@ export const StudentAuthModal: React.FC = () => {
         console.warn('[StudentAuthModal] Sprint generator warning:', genErr);
       }
 
-      setActiveView('path' as any);
+      setActiveView('map');
     } catch {
       // Error handled in store
     }
@@ -332,7 +332,7 @@ export const StudentAuthModal: React.FC = () => {
       });
 
       if (signedInUser?.role !== 'admin') {
-        setActiveView('path' as any);
+        setActiveView('map');
       }
     } catch {
       // Error handled in store

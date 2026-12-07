@@ -64,12 +64,12 @@ export const SectionOverviewModal: React.FC<SectionOverviewModalProps> = ({
                 id="section-overview-modal-title"
                 className="font-montserrat font-extrabold text-base sm:text-lg"
               >
-                {isEs ? 'Secciones y Unidades MCER' : 'CEFR Sections & Units Overview'}
+                {isEs ? 'Niveles A1–C1 y Unidades del Mapa' : 'A1–C1 Interactive Map Overview'}
               </h2>
               <p className="font-inter text-xs text-[#A7C7E7]">
                 {isEs
-                  ? 'Explora tu mapa completo A1–C1 y salta a cualquier unidad activa'
-                  : 'Explore your complete A1–C1 path and jump to any active unit'}
+                  ? 'Explora tu progresión A1–C1 y salta a cualquier unidad de tu meta'
+                  : 'Explore your A1–C1 path progression and jump to any level unit'}
               </p>
             </div>
           </div>
@@ -133,7 +133,7 @@ export const SectionOverviewModal: React.FC<SectionOverviewModalProps> = ({
                 </div>
 
                 {/* Units List */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                <div className="grid grid-cols-1 gap-2 pt-1">
                   {section.units.map((unit) => {
                     const uDone = unit.nodes.filter((n) => completedSet.has(n.id)).length;
                     const uTotal = unit.nodes.length;

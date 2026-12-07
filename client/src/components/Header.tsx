@@ -8,8 +8,8 @@ import {
   Headphones,
   BookOpen,
   Calendar,
+  Compass,
   User as UserIcon,
-  Target,
   LogOut,
   X,
   Menu,
@@ -132,7 +132,7 @@ export const Header: React.FC = () => {
             surface={isDark ? 'dark' : 'light'}
             onClick={() => {
               if (isAuthenticated) {
-                setActiveView('path');
+                setActiveView('map');
               } else {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }
@@ -204,7 +204,7 @@ export const Header: React.FC = () => {
             surface={isDark ? 'dark' : 'light'}
             onClick={() => {
               if (isAuthenticated) {
-                setActiveView('path');
+                setActiveView('map');
               } else {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }
@@ -215,48 +215,35 @@ export const Header: React.FC = () => {
           {isAuthenticated ? (
             <nav className="flex items-center gap-1 bg-[#1A3153]/80 p-1 rounded-full border border-[#A7C7E7]/30 shadow-inner">
               <button
-                id="nav-tab-path"
-                onClick={() => setActiveView('path')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-montserrat font-bold uppercase tracking-wider whitespace-nowrap transition-all duration-200 cursor-pointer ${
-                  activeView === 'path'
+                id="nav-tab-map"
+                onClick={() => setActiveView('map')}
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-montserrat font-bold uppercase tracking-wider whitespace-nowrap transition-all duration-200 cursor-pointer ${
+                  activeView === 'map'
                     ? 'bg-[#E09B30] text-[#1A3153] shadow-md shadow-[#E09B30]/30 font-black'
                     : 'text-[#A7C7E7] hover:text-[#FAFAFA] hover:bg-[#FAFAFA]/5'
                 }`}
               >
-                <Target size={14} />
-                <span>{isEs ? 'Mi Ruta' : 'My Path'}</span>
+                <Compass size={14} />
+                <span>{isEs ? 'Mapa Interactivo' : 'Interactive Map'}</span>
               </button>
 
               <button
                 id="nav-tab-simulator"
                 onClick={() => setActiveView('simulator')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-montserrat font-bold uppercase tracking-wider whitespace-nowrap transition-all duration-200 cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-montserrat font-bold uppercase tracking-wider whitespace-nowrap transition-all duration-200 cursor-pointer ${
                   activeView === 'simulator'
                     ? 'bg-[#E09B30] text-[#1A3153] shadow-md shadow-[#E09B30]/30 font-black'
                     : 'text-[#A7C7E7] hover:text-[#FAFAFA] hover:bg-[#FAFAFA]/5'
                 }`}
               >
                 <Headphones size={14} />
-                <span>{isEs ? 'Simulador' : 'Simulator'}</span>
-              </button>
-
-              <button
-                id="nav-tab-lesson-generator"
-                onClick={() => setActiveView('lesson-generator')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-montserrat font-bold uppercase tracking-wider whitespace-nowrap transition-all duration-200 cursor-pointer ${
-                  activeView === 'lesson-generator' || activeView === 'resources' || activeView === 'games'
-                    ? 'bg-[#E09B30] text-[#1A3153] shadow-md shadow-[#E09B30]/30 font-black'
-                    : 'text-[#A7C7E7] hover:text-[#FAFAFA] hover:bg-[#FAFAFA]/5'
-                }`}
-              >
-                <BookOpen size={14} />
-                <span>{isEs ? 'Generador de Lecciones' : 'Lesson Generator'}</span>
+                <span>{isEs ? 'Voz 24/7' : 'Voice Lab'}</span>
               </button>
 
               <button
                 id="nav-tab-schedule"
                 onClick={() => setActiveView('schedule')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-montserrat font-bold uppercase tracking-wider whitespace-nowrap transition-all duration-200 cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-montserrat font-bold uppercase tracking-wider whitespace-nowrap transition-all duration-200 cursor-pointer ${
                   activeView === 'schedule'
                     ? 'bg-[#E09B30] text-[#1A3153] shadow-md shadow-[#E09B30]/30 font-black'
                     : 'text-[#A7C7E7] hover:text-[#FAFAFA] hover:bg-[#FAFAFA]/5'
@@ -594,17 +581,17 @@ export const Header: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      setActiveView('path');
+                      setActiveView('map');
                       setIsMobileDrawerOpen(false);
                     }}
                     className={`w-full min-h-[44px] px-4 py-3 rounded-xl text-left font-montserrat font-bold text-sm transition-colors flex items-center gap-3 cursor-pointer ${
-                      activeView === 'path'
+                      activeView === 'map'
                         ? 'bg-[#E09B30] text-[#1A3153]'
                         : 'text-[var(--text-primary)] hover:bg-current/10'
                     }`}
                   >
-                    <Target size={18} />
-                    <span>{isEs ? 'Mi Ruta (Micro-Learning)' : 'My Path (Micro-Learning)'}</span>
+                    <Compass size={18} />
+                    <span>{isEs ? 'Mapa Interactivo' : 'Interactive Map'}</span>
                   </button>
 
                   <button
@@ -620,23 +607,7 @@ export const Header: React.FC = () => {
                     }`}
                   >
                     <Headphones size={18} />
-                    <span>{isEs ? 'Simulador IA' : 'AI Simulator'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveView('lesson-generator');
-                      setIsMobileDrawerOpen(false);
-                    }}
-                    className={`w-full min-h-[44px] px-4 py-3 rounded-xl text-left font-montserrat font-bold text-sm transition-colors flex items-center gap-3 cursor-pointer ${
-                      activeView === 'lesson-generator' || activeView === 'resources' || activeView === 'games'
-                        ? 'bg-[#E09B30] text-[#1A3153]'
-                        : 'text-[var(--text-primary)] hover:bg-current/10'
-                    }`}
-                  >
-                    <BookOpen size={18} />
-                    <span>{isEs ? 'Generador de Lecciones' : 'Lesson Generator'}</span>
+                    <span>{isEs ? 'Voz 24/7 (Ivan & Emma)' : 'Voice Lab 24/7'}</span>
                   </button>
 
                   <button

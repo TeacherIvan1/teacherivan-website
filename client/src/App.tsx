@@ -12,9 +12,7 @@ import { LatencyMetricsPanel } from './components/LatencyMetricsPanel';
 import { StudentReportModal } from './components/StudentReportModal';
 import { SpokenAssessmentModal } from './components/SpokenAssessmentModal';
 import { StudentAuthModal } from './components/StudentAuthModal';
-import { WeeklyReportModal } from './components/WeeklyReportModal';
-import { WeeklySprintDashboard } from './components/WeeklySprintDashboard';
-import { CustomLessonGeneratorView } from './components/CustomLessonGeneratorView';
+import { DuolingoPathView } from './components/DuolingoPathView';
 import { ClassSchedulerView } from './components/ClassSchedulerView';
 import { LessonSimulatorModal } from './components/LessonSimulatorModal';
 import { RegisteredStudentsTable } from './components/RegisteredStudentsTable';
@@ -26,7 +24,7 @@ import { Footer } from './components/Footer';
 import { CookieConsentProvider } from './context/CookieConsentContext';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { LegalModal } from './components/LegalModal';
-import { Terminal, Headphones, Target, BookOpen, Calendar } from 'lucide-react';
+import { Terminal, Headphones, Compass, Calendar } from 'lucide-react';
 import { API_BASE_URL } from './config/api';
 import { useTranslation } from './modules/i18n/languageStore';
 import { useDevModeStore } from './modules/dev/devModeStore';
@@ -189,24 +187,18 @@ export const App: React.FC = () => {
             /* Mobile (< 768px): Zero-Scroll 100dvh App Shell | Desktop: Full Workspace */
             /* ========================================================================= */
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden md:overflow-visible animate-in fade-in duration-200">
-              {/* VIEW 1: MI RUTA (MICRO-LEARNING 5-DAY SPRINT DASHBOARD) */}
-              {activeView === 'path' ? (
+              {/* VIEW 1: DUOLINGO-STYLE INTERACTIVE LEARNING MAP */}
+              {activeView === 'map' ? (
                 <div
-                  id="view-path"
-                  className="flex-1 min-h-0 flex flex-col overflow-hidden md:overflow-visible animate-in fade-in duration-200"
+                  id="view-map"
+                  className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain md:overflow-visible animate-in fade-in duration-200"
                 >
-                  <WeeklySprintDashboard />
-                </div>
-              ) : activeView === 'lesson-generator' || activeView === 'resources' || activeView === 'games' ? (
-                /* VIEW 2: CUSTOM LESSON GENERATOR & PRINTABLE WORKSHEETS */
-                <div
-                  id="view-lesson-generator"
-                  className="flex-1 min-h-0 flex flex-col overflow-hidden md:overflow-visible animate-in fade-in duration-200"
-                >
-                  <CustomLessonGeneratorView />
+                  <div className="max-w-5xl mx-auto w-full px-3 sm:px-6 py-4 sm:py-6">
+                    <DuolingoPathView />
+                  </div>
                 </div>
               ) : activeView === 'schedule' ? (
-                /* VIEW 3: AGENDAR CLASE (14:00 - 20:00 Bolivia Time) */
+                /* VIEW 2: CLASS BOOKING (14:00 - 20:00 Bolivia Time) */
                 <div
                   id="view-schedule"
                   className="flex-1 min-h-0 flex flex-col overflow-hidden md:overflow-visible animate-in fade-in duration-200"
@@ -214,7 +206,7 @@ export const App: React.FC = () => {
                   <ClassSchedulerView />
                 </div>
               ) : (
-                /* VIEW 4: SIMULADOR IA (Mobile: 100dvh Zero-Scroll Cockpit | Desktop: Full Simulator) */
+                /* VIEW 3: VOICE LAB 24/7 (Mobile: 100dvh Zero-Scroll Cockpit | Desktop: Full Simulator) */
                 <div
                   id="view-simulator"
                   className="flex-1 min-h-0 flex flex-col overflow-hidden md:overflow-visible animate-in fade-in duration-200"
@@ -245,11 +237,6 @@ export const App: React.FC = () => {
                       </button>
                     </div>
                   )}
-
-                  {/* Compact 5-Day Sprint Tracker for registered student */}
-                  <div className="rounded-3xl overflow-hidden border border-[#A7C7E7]/25 shadow-xl">
-                    <WeeklySprintDashboard compact />
-                  </div>
 
                   {/* Flagship Voice Simulator Console */}
                   <CompactVoiceSimulator />
@@ -287,14 +274,13 @@ export const App: React.FC = () => {
           <nav
             id="mobile-portal-bottom-tabs"
             aria-label={isEs ? 'Navegación del portal' : 'Portal Navigation'}
-            className="md:hidden shrink-0 z-40 h-[60px] pb-[env(safe-area-inset-bottom)] bg-[var(--bg-surface)] border-t border-[var(--border-hairline)] grid grid-cols-4 items-center px-1.5 shadow-lg"
+            className="md:hidden shrink-0 z-40 h-[60px] pb-[env(safe-area-inset-bottom)] bg-[var(--bg-surface)] border-t border-[var(--border-hairline)] grid grid-cols-3 items-center px-2 shadow-lg"
           >
             {(
               [
-                { id: 'simulator', labelEs: 'Simulador', labelEn: 'Voice Lab', icon: Headphones },
-                { id: 'path', labelEs: 'Mi Ruta', labelEn: 'My Path', icon: Target },
-                { id: 'lesson-generator', labelEs: 'Lecciones', labelEn: 'Lessons', icon: BookOpen },
-                { id: 'schedule', labelEs: 'Clases', labelEn: 'Classes', icon: Calendar },
+                { id: 'map', labelEs: 'Mapa', labelEn: 'Map', icon: Compass },
+                { id: 'simulator', labelEs: 'Voz 24/7', labelEn: 'Voice Lab', icon: Headphones },
+                { id: 'schedule', labelEs: 'Agendar', labelEn: 'Classes', icon: Calendar },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -322,9 +308,6 @@ export const App: React.FC = () => {
 
         {/* Automatic End-of-Session Student Report Pop-Up Modal */}
         <StudentReportModal />
-
-        {/* End-of-Week Teacher Pedagogical Report Modal */}
-        <WeeklyReportModal />
 
         {/* Duolingo-Style Interactive Lesson Simulator Modal */}
         <LessonSimulatorModal />

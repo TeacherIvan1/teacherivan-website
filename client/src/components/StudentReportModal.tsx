@@ -53,7 +53,7 @@ export const StudentReportModal: React.FC = () => {
 
   const handleGoToMyPath = () => {
     dismissReport();
-    setActiveView('path');
+    setActiveView('map');
   };
 
   const handleSaveScoreAndUnlock = () => {
@@ -446,8 +446,8 @@ export const StudentReportModal: React.FC = () => {
                   </div>
                   <p className="font-inter text-xs sm:text-sm text-[#A7C7E7] leading-relaxed">
                     {isEs
-                      ? 'Tu plan activo ya incluye sesiones ilimitadas en el Laboratorio de Voz 24/7 y seguimiento en Mi Ruta.'
-                      : 'Your active plan includes unlimited 24/7 Voice Lab practice and personalized tracking in My Path.'}
+                      ? 'Tu plan activo ya incluye sesiones ilimitadas en Voz 24/7 y seguimiento completo en el Mapa Interactivo.'
+                      : 'Your active plan includes unlimited 24/7 Voice Lab practice and full Interactive Map tracking.'}
                   </p>
                   <div className="flex flex-wrap items-center gap-2.5 pt-1">
                     <button
@@ -457,7 +457,7 @@ export const StudentReportModal: React.FC = () => {
                       className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full font-montserrat font-bold text-xs uppercase tracking-wider bg-[#E09B30] text-[#091326] hover:bg-[#ECAA41] transition-all cursor-pointer"
                     >
                       <Target size={14} aria-hidden="true" />
-                      <span>{isEs ? 'Ir a Mi Ruta' : 'Go to My Path'}</span>
+                      <span>{isEs ? 'Ir al Mapa Interactivo' : 'Go to Interactive Map'}</span>
                     </button>
                   </div>
                 </div>

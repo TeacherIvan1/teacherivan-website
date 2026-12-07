@@ -1,49 +1,27 @@
 import { create } from 'zustand';
 
-export type AppView =
-  | 'path'
-  | 'simulator'
-  | 'lesson-generator'
-  | 'resources'
-  | 'games'
-  | 'schedule'
-  | 'overview'
-  | 'methodology';
+export type AppView = 'map' | 'simulator' | 'schedule';
 
-export interface LessonGeneratorPrefill {
-  cefrLevel?: string;
-  topic?: string;
-  focusSkill?: string;
-  learningGoal?: string;
+export function normalizeAppView(raw?: string | null): AppView {
+  if (raw === 'simulator' || raw === 'schedule' || raw === 'map') {
+    return raw;
+  }
+  // Route any historical/deep-linked legacy views ('path', 'lesson-generator', 'resources', 'games') to the Interactive Map
+  return 'map';
 }
 
 interface NavigationState {
   activeView: AppView;
-  lessonGeneratorPrefill: LessonGeneratorPrefill | null;
-  setActiveView: (view: AppView) => void;
-  openLessonGeneratorWith: (prefill: LessonGeneratorPrefill) => void;
-  clearLessonGeneratorPrefill: () => void;
+  setActiveView: (view: AppView | string) => void;
 }
 
 export const useNavigationStore = create<NavigationState>((set) => ({
-  activeView: 'path',
-  lessonGeneratorPrefill: null,
-  setActiveView: (view: AppView) => {
-    const normalized: AppView =
-      view === 'resources' || view === 'games' ? 'lesson-generator' : view;
+  activeView: 'map',
+  setActiveView: (view: AppView | string) => {
+    const normalized = normalizeAppView(view);
     set({ activeView: normalized });
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   },
-  openLessonGeneratorWith: (prefill) => {
-    set({
-      activeView: 'lesson-generator',
-      lessonGeneratorPrefill: prefill,
-    });
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  },
-  clearLessonGeneratorPrefill: () => set({ lessonGeneratorPrefill: null }),
 }));

@@ -25,7 +25,7 @@ export const AdminPushNotificationPanel: React.FC = () => {
   const [body, setBody] = useState('');
   const [audience, setAudience] = useState<'all' | 'free' | 'essential' | 'pro' | 'executive' | 'user'>('all');
   const [targetUserId, setTargetUserId] = useState('');
-  const [actionView, setActionView] = useState<NotificationActionView>('path');
+  const [actionView, setActionView] = useState<NotificationActionView>('map');
 
   const [students, setStudents] = useState<UserProfile[]>([]);
   const [history, setHistory] = useState<DispatchedNotification[]>([]);
@@ -225,9 +225,8 @@ export const AdminPushNotificationPanel: React.FC = () => {
                 onChange={(e) => setActionView(e.target.value as NotificationActionView)}
                 className="w-full px-3 py-2.5 rounded-xl bg-[#091326] border border-[#A7C7E7]/30 text-[#FAFAFA] text-xs font-inter focus:outline-none focus:border-[#E09B30] cursor-pointer"
               >
-                <option value="path">{isEs ? 'Ir a Mi Ruta' : 'Open My Path'}</option>
-                <option value="simulator">{isEs ? 'Abrir Simulador IA' : 'Open Voice Lab'}</option>
-                <option value="lesson-generator">{isEs ? 'Abrir Generador de Lecciones' : 'Open Lesson Generator'}</option>
+                <option value="map">{isEs ? 'Ir al Mapa Interactivo' : 'Open Interactive Map'}</option>
+                <option value="simulator">{isEs ? 'Abrir Voz 24/7' : 'Open Voice Lab'}</option>
                 <option value="schedule">{isEs ? 'Ir a Agendar Clases' : 'Open Class Booking'}</option>
                 <option value="">{isEs ? 'Solo informativo' : 'Info only (no redirect)'}</option>
               </select>

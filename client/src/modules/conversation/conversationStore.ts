@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { ConversationState, ConversationMessage } from './types';
 import { requestEphemeralToken } from '../auth/tokenService';
 import { audioManager } from '../audio/audioManager';
+import { personaVoicePlayer, getPersonaVoiceName } from '../audio/personaVoicePlayer';
 import { geminiLiveClient } from '../live/geminiLiveClient';
 import { buildSystemInstruction, useTeachingStore } from '../teaching/teachingStore';
 import { useReportStore } from '../report/reportStore';
@@ -121,7 +122,7 @@ async function attemptAutoReconnect(
         ? `${baseInstruction}\n\nCONVERSATION SO FAR:\n${conversationTurns.join('\n')}\n\nPlease resume naturally from where the conversation left off.`
         : baseInstruction;
 
-    const voiceName = teachingSettings.persona === 'emma' ? 'Aoede' : 'Puck';
+    const voiceName = getPersonaVoiceName(teachingSettings.persona || 'teacher-ivan');
 
     // 4. Re-connect WebSocket
     await geminiLiveClient.connect(
@@ -245,6 +246,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       // Clean up any lingering connections & stale transcript buffers
       stopKeepAliveLoop();
       cancelTurnEndWatchdog();
+      personaVoicePlayer.disconnect();
       audioManager.close();
       geminiLiveClient.disconnect();
       latencyTracker.reset();
@@ -289,7 +291,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         useTeachingStore.getState().lockSettings(systemInstruction);
 
         // Determine voiceName from selected tutor persona: Puck for Teacher Ivan, Aoede for Emma
-        const voiceName = teachingSettings.persona === 'emma' ? 'Aoede' : 'Puck';
+        const voiceName = getPersonaVoiceName(teachingSettings.persona || 'teacher-ivan');
         const tutorName = teachingSettings.persona === 'emma' ? 'Emma' : 'Teacher Ivan';
 
         // 4. Initialize audio playback pipeline

@@ -63,14 +63,38 @@ export const INITIAL_SCENARIOS: LessonScenario[] = [
   },
 ];
 
+const PERSONA_STORAGE_KEY = 'ti_selected_persona';
+
+function loadPersistedPersona(): TutorPersona {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(PERSONA_STORAGE_KEY);
+      if (saved === 'emma' || saved === 'teacher-ivan') {
+        return saved;
+      }
+    }
+  } catch {}
+  return 'teacher-ivan';
+}
+
+function savePersistedPersona(persona: TutorPersona): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(PERSONA_STORAGE_KEY, persona);
+    }
+  } catch {}
+}
+
 export const useTeachingStore = create<TeachingState>((set, get) => ({
   level: 'intermediate',
   correctionMode: 'conversation',
-  persona: 'teacher-ivan',
+  persona: loadPersistedPersona(),
   selectedScenarioId: 'casual-coffee',
   availableScenarios: INITIAL_SCENARIOS,
   activeInstruction: null,
   isLocked: false,
+  customTargetVocabulary: [],
+  customGrammarFocus: [],
 
   setLevel: (level: LearnerLevel) => {
     if (get().isLocked) return;
@@ -84,12 +108,66 @@ export const useTeachingStore = create<TeachingState>((set, get) => ({
 
   setPersona: (persona: TutorPersona) => {
     if (get().isLocked) return;
+    savePersistedPersona(persona);
     set({ persona });
   },
 
   selectScenario: (scenarioId: string) => {
     if (get().isLocked) return;
-    set({ selectedScenarioId: scenarioId });
+    set({
+      selectedScenarioId: scenarioId,
+      customTargetVocabulary: [],
+      customGrammarFocus: [],
+    });
+  },
+
+  applyLessonVoiceContext: ({
+    scenarioId,
+    title,
+    description,
+    level,
+    targetVocabulary,
+    grammarFocus,
+  }) => {
+    if (get().isLocked) return;
+    const state = get();
+    const resolvedId = scenarioId && state.availableScenarios.some((s) => s.id === scenarioId)
+      ? scenarioId
+      : state.selectedScenarioId;
+
+    const vocab = Array.isArray(targetVocabulary) ? targetVocabulary.filter(Boolean) : [];
+    const grammar = Array.isArray(grammarFocus) ? grammarFocus.filter(Boolean) : [];
+
+    if (title) {
+      const base = state.availableScenarios.find((s) => s.id === resolvedId) || state.availableScenarios[0];
+      const mapScenarioId = `map-lesson-${Date.now()}`;
+      const mapScenario: LessonScenario = {
+        id: mapScenarioId,
+        title,
+        category: base?.category || 'Interactive Map Practice',
+        description: description || base?.description || `Live speaking practice focused on ${title}.`,
+        targetGrammar: grammar.length > 0 ? grammar : base?.targetGrammar || [],
+        targetVocabulary: vocab.length > 0 ? vocab : base?.targetVocabulary || [],
+      };
+      set({
+        ...(level ? { level } : {}),
+        availableScenarios: [
+          mapScenario,
+          ...state.availableScenarios.filter((s) => !s.id.startsWith('map-lesson-')),
+        ],
+        selectedScenarioId: mapScenarioId,
+        customTargetVocabulary: vocab,
+        customGrammarFocus: grammar,
+      });
+      return;
+    }
+
+    set({
+      ...(level ? { level } : {}),
+      selectedScenarioId: resolvedId,
+      customTargetVocabulary: vocab,
+      customGrammarFocus: grammar,
+    });
   },
   setCustomExerciseScenario: (exerciseText: string) => {
     if (get().isLocked) return;
@@ -110,6 +188,8 @@ export const useTeachingStore = create<TeachingState>((set, get) => ({
         ...state.availableScenarios.filter((s) => !s.id.startsWith('exercise-')),
       ],
       selectedScenarioId: customId,
+      customTargetVocabulary: [],
+      customGrammarFocus: [],
     }));
   },
 
@@ -127,7 +207,15 @@ export const useTeachingStore = create<TeachingState>((set, get) => ({
   },
 
   getSettings: (): TutorSettings => {
-    const { level, correctionMode, persona, selectedScenarioId, availableScenarios } = get();
+    const {
+      level,
+      correctionMode,
+      persona,
+      selectedScenarioId,
+      availableScenarios,
+      customTargetVocabulary,
+      customGrammarFocus,
+    } = get();
     const scenario =
       availableScenarios.find((s) => s.id === selectedScenarioId) || availableScenarios[0];
 
@@ -136,6 +224,8 @@ export const useTeachingStore = create<TeachingState>((set, get) => ({
       correctionMode,
       persona,
       scenario,
+      ...(customTargetVocabulary.length > 0 ? { targetVocabulary: customTargetVocabulary } : {}),
+      ...(customGrammarFocus.length > 0 ? { grammarFocus: customGrammarFocus } : {}),
     };
   },
 }));

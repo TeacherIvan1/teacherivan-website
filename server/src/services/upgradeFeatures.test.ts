@@ -178,6 +178,13 @@ describe('Workstream 8: Server Automated Reminder Evaluator', () => {
     const wednesday = new Date('2026-12-09T15:00:00.000Z');
     const proWedReminders = evaluateServerReminders(proUser, bookings, wednesday);
     assert.strictEqual(proWedReminders.some((r) => r.kind === 'weekend_booking'), false);
+    const streakReminder = proWedReminders.find((r) => r.kind === 'streak_risk');
+    assert.ok(streakReminder);
+    assert.strictEqual(streakReminder?.actionView, 'map');
+    assert.strictEqual(
+      proSatReminders.concat(proWedReminders).some((r) => (r.actionView as string) === 'lesson-generator'),
+      false
+    );
   });
 });
 

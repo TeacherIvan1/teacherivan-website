@@ -28,7 +28,7 @@ export const Footer: React.FC = () => {
 
   const scrollToSection = (
     sectionId: string,
-    portalView?: 'path' | 'simulator' | 'lesson-generator' | 'schedule'
+    portalView?: 'map' | 'simulator' | 'schedule'
   ) => {
     if (isAuthenticated && portalView) {
       setActiveView(portalView);
@@ -119,7 +119,7 @@ export const Footer: React.FC = () => {
               <li>
                 <button
                   type="button"
-                  onClick={() => scrollToSection('chapter-1-bicronic', 'path')}
+                  onClick={() => scrollToSection('chapter-1-bicronic', 'map')}
                   className="min-h-[44px] py-1.5 hover:text-[#FAFAFA] transition-colors cursor-pointer text-left inline-flex items-center"
                 >
                   {isEs ? 'Método Bicrónico' : 'Bicronic Method'}
@@ -131,16 +131,22 @@ export const Footer: React.FC = () => {
                   onClick={() => scrollToSection('chapter-2-voicelab', 'simulator')}
                   className="min-h-[44px] py-1.5 hover:text-[#FAFAFA] transition-colors cursor-pointer text-left inline-flex items-center"
                 >
-                  Voice Lab 24/7
+                  {isEs ? 'Voz 24/7' : 'Voice Lab 24/7'}
                 </button>
               </li>
               <li>
                 <button
                   type="button"
-                  onClick={() => scrollToSection('section-2-stories', 'path')}
+                  onClick={() => scrollToSection('section-2-stories', 'map')}
                   className="min-h-[44px] py-1.5 hover:text-[#FAFAFA] transition-colors cursor-pointer text-left inline-flex items-center"
                 >
-                  {isEs ? 'Oportunidades Reales' : 'Real Opportunities'}
+                  {isAuthenticated
+                    ? isEs
+                      ? 'Mapa Interactivo'
+                      : 'Interactive Map'
+                    : isEs
+                    ? 'Oportunidades Reales'
+                    : 'Real Opportunities'}
                 </button>
               </li>
               <li>
@@ -152,21 +158,17 @@ export const Footer: React.FC = () => {
                   {isEs ? 'Planes (300–850 BOB)' : 'Plans (300–850 BOB)'}
                 </button>
               </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => scrollToSection('chapter-4-faq', 'lesson-generator')}
-                  className="min-h-[44px] py-1.5 hover:text-[#FAFAFA] transition-colors cursor-pointer text-left inline-flex items-center"
-                >
-                  {isAuthenticated
-                    ? isEs
-                      ? 'Generador de Lecciones'
-                      : 'Lesson Generator'
-                    : isEs
-                    ? 'Preguntas frecuentes'
-                    : 'FAQ'}
-                </button>
-              </li>
+              {!isAuthenticated && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => scrollToSection('chapter-4-faq')}
+                    className="min-h-[44px] py-1.5 hover:text-[#FAFAFA] transition-colors cursor-pointer text-left inline-flex items-center"
+                  >
+                    {isEs ? 'Preguntas frecuentes' : 'FAQ'}
+                  </button>
+                </li>
+              )}
               {!isAuthenticated && (
                 <li>
                   <button

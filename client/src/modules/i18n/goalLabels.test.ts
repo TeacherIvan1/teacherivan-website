@@ -40,6 +40,7 @@ describe('Workstream 2 & 5: Goal Translations & Interactive Learning Map', () =>
     assert.strictEqual(weeks[1].status, 'current');
     assert.strictEqual(weeks[2].status, 'upcoming');
     assert.ok(weeks[1].activities.some((a) => a.actionView === 'schedule'));
-    assert.ok(weeks[1].activities.some((a) => a.actionView === 'lesson-generator'));
+    assert.ok(weeks[1].activities.some((a) => a.actionView === 'map'));
+    assert.strictEqual(weeks.some((w) => w.activities.some((a) => (a.actionView as string) === 'lesson-generator')), false);
   });
 });

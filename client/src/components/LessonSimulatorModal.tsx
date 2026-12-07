@@ -1,22 +1,32 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   ArrowRight,
   Award,
   CheckCircle2,
   Flame,
   Headphones,
+  Loader2,
   RotateCcw,
   Sparkles,
   Volume2,
   X,
-  AlertCircle,
 } from 'lucide-react';
 import { usePathStore } from '../modules/curriculum/pathStore';
-import { type PathExercise } from '../modules/curriculum/pathCurriculum';
+import {
+  cefrBandToLearnerLevel,
+  type PathExercise,
+} from '../modules/curriculum/pathCurriculum';
 import { useTranslation } from '../modules/i18n/languageStore';
 import { useNavigationStore } from '../modules/navigation/navigationStore';
 import { useTeachingStore } from '../modules/teaching/teachingStore';
 import { useScrollLock } from '../hooks/useScrollLock';
+import {
+  PERSONA_VOICE_CONFIG,
+  personaVoicePlayer,
+  type PersonaVoiceState,
+} from '../modules/audio/personaVoicePlayer';
+import { CompactPersonaToggle } from './CompactPersonaToggle';
 import { RiggedCharacter } from './RiggedCharacter';
 
 interface SelectedWordToken {
@@ -27,7 +37,8 @@ interface SelectedWordToken {
 export const LessonSimulatorModal: React.FC = () => {
   const { isEs } = useTranslation();
   const setActiveView = useNavigationStore((s) => s.setActiveView);
-  const selectScenario = useTeachingStore((s) => s.selectScenario);
+  const persona = useTeachingStore((s) => s.persona);
+  const applyLessonVoiceContext = useTeachingStore((s) => s.applyLessonVoiceContext);
 
   const activeLesson = usePathStore((s) => s.activeSimulatorLesson);
   const classContext = usePathStore((s) => s.simulatorClassContext);
@@ -36,6 +47,15 @@ export const LessonSimulatorModal: React.FC = () => {
   const streakDays = usePathStore((s) => s.streakDays);
 
   useScrollLock(Boolean(activeLesson));
+
+  // Voice playback state subscribed from Ivan / Emma native player
+  const [voiceState, setVoiceState] = useState<PersonaVoiceState>(() =>
+    personaVoicePlayer.getState()
+  );
+
+  useEffect(() => {
+    return personaVoicePlayer.subscribe(setVoiceState);
+  }, []);
 
   // Exercise queue supports a "Review Missed Items" loop at the end
   const [queue, setQueue] = useState<PathExercise[]>([]);
@@ -65,7 +85,10 @@ export const LessonSimulatorModal: React.FC = () => {
 
   // Reset simulator state whenever activeLesson changes
   useEffect(() => {
-    if (!activeLesson) return;
+    if (!activeLesson) {
+      personaVoicePlayer.stop();
+      return;
+    }
     setQueue(activeLesson.exercises);
     setCurrentIndex(0);
     setIsReviewRound(false);
@@ -81,7 +104,10 @@ export const LessonSimulatorModal: React.FC = () => {
   useEffect(() => {
     if (!activeLesson) return;
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeLessonSimulator();
+      if (e.key === 'Escape') {
+        personaVoicePlayer.stop();
+        closeLessonSimulator();
+      }
     };
     window.addEventListener('keydown', handleEsc);
     return () => window.removeEventListener('keydown', handleEsc);
@@ -99,7 +125,7 @@ export const LessonSimulatorModal: React.FC = () => {
 
   const currentExercise = queue[currentIndex] || null;
 
-  // Deterministic shuffled right-hand side for matching pairs
+  // Deterministic ordering for right-hand side matching pairs
   const rightPairOptions = useMemo(() => {
     if (!currentExercise || currentExercise.type !== 'matching_pairs' || !currentExercise.pairs) {
       return [];
@@ -114,16 +140,10 @@ export const LessonSimulatorModal: React.FC = () => {
     ? 100
     : Math.round(((currentIndex + (feedback ? 1 : 0)) / totalSteps) * 100);
 
-  const speakText = (text: string) => {
-    try {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = 'en-US';
-        u.rate = 0.92;
-        window.speechSynthesis.speak(u);
-      }
-    } catch {}
+  const activeVoiceName = PERSONA_VOICE_CONFIG[persona]?.shortName || 'Ivan';
+
+  const speakWithActivePersona = (text: string, slow = false) => {
+    personaVoicePlayer.speak(text, persona, { slow });
   };
 
   const recordOutcome = (isCorrect: boolean, expectedAnswer?: string) => {
@@ -190,7 +210,7 @@ export const LessonSimulatorModal: React.FC = () => {
       setMatchedLeftItems(nextMatched);
       setActiveLeftMatch(null);
       setMatchErrorPair(null);
-      speakText(matchPair.left);
+      speakWithActivePersona(matchPair.left);
 
       if (nextMatched.length >= currentExercise.pairs.length) {
         recordOutcome(true);
@@ -203,13 +223,13 @@ export const LessonSimulatorModal: React.FC = () => {
   };
 
   const handleNextStep = () => {
+    personaVoicePlayer.stop();
     if (currentIndex + 1 < queue.length) {
       setCurrentIndex((i) => i + 1);
       resetQuestionInputs();
       return;
     }
 
-    // End of current pass: if there are missed items and not already reviewed cleanly, run Review Missed Items pass
     if (missedQueue.length > 0 && !isReviewRound) {
       setQueue(missedQueue);
       setMissedQueue([]);
@@ -230,8 +250,27 @@ export const LessonSimulatorModal: React.FC = () => {
   const finalXp = Math.max(activeLesson.xpReward, earnedXp + activeLesson.xpReward);
 
   const handleFinishAndContinuePath = () => {
+    personaVoicePlayer.stop();
     completeLesson(activeLesson, finalAccuracy, finalXp);
     closeLessonSimulator();
+  };
+
+  const handleOpenLiveVoiceLab = () => {
+    personaVoicePlayer.stop();
+    applyLessonVoiceContext({
+      scenarioId:
+        currentExercise?.voiceScenarioPreset || activeLesson.voiceScenarioPreset,
+      title: isEs ? activeLesson.titleEs : activeLesson.titleEn,
+      description: isEs ? activeLesson.subtitleEs : activeLesson.subtitleEn,
+      level: cefrBandToLearnerLevel(activeLesson.cefrBand),
+      targetVocabulary:
+        activeLesson.targetVocabulary.length > 0
+          ? activeLesson.targetVocabulary
+          : currentExercise?.speakingTargetPhrases,
+      grammarFocus: activeLesson.targetGrammar,
+    });
+    closeLessonSimulator();
+    setActiveView('simulator');
   };
 
   const canCheckCurrent =
@@ -243,6 +282,9 @@ export const LessonSimulatorModal: React.FC = () => {
       ? speakingConfirmed
       : false;
 
+  const isLoadingAudio = voiceState.status === 'loading';
+  const isSpeakingAudio = voiceState.status === 'speaking';
+
   return (
     <div
       id="lesson-simulator-modal"
@@ -252,12 +294,15 @@ export const LessonSimulatorModal: React.FC = () => {
       className="fixed inset-0 z-[140] bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col animate-in fade-in duration-150"
     >
       {/* Top Progress Bar Header */}
-      <header className="shrink-0 px-4 sm:px-8 py-3.5 bg-[var(--bg-surface)] border-b border-[var(--border-hairline)]">
-        <div className="max-w-3xl mx-auto flex items-center gap-3 sm:gap-4">
+      <header className="shrink-0 px-4 sm:px-8 py-3 bg-[var(--bg-surface)] border-b border-[var(--border-hairline)]">
+        <div className="max-w-3xl mx-auto flex flex-wrap items-center gap-3">
           <button
             id="close-lesson-simulator-btn"
             type="button"
-            onClick={closeLessonSimulator}
+            onClick={() => {
+              personaVoicePlayer.stop();
+              closeLessonSimulator();
+            }}
             aria-label={isEs ? 'Salir de la lección' : 'Exit lesson'}
             className="w-10 h-10 rounded-full bg-[var(--bg-sunken)] border border-[var(--border-hairline)] hover:border-[#E09B30] flex items-center justify-center cursor-pointer shrink-0"
           >
@@ -265,7 +310,7 @@ export const LessonSimulatorModal: React.FC = () => {
           </button>
 
           {/* Animated Progress Bar */}
-          <div className="flex-1 h-3.5 rounded-full bg-[var(--bg-sunken)] border border-[var(--border-hairline)] overflow-hidden p-0.5">
+          <div className="flex-1 min-w-[110px] h-3.5 rounded-full bg-[var(--bg-sunken)] border border-[var(--border-hairline)] overflow-hidden p-0.5">
             <div
               id="lesson-simulator-progress-fill"
               className="h-full rounded-full bg-[#E09B30] transition-all duration-500 ease-out"
@@ -274,6 +319,7 @@ export const LessonSimulatorModal: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <CompactPersonaToggle compact darkSurface={false} />
             <span className="px-2.5 py-1 rounded-full bg-[#E09B30]/15 border border-[#E09B30]/50 text-[#9A6515] dark:text-[#E09B30] font-montserrat font-black text-xs inline-flex items-center gap-1 tabular-nums">
               <Flame size={13} aria-hidden="true" />
               <span>{comboStreak}</span>
@@ -284,7 +330,6 @@ export const LessonSimulatorModal: React.FC = () => {
           </div>
         </div>
 
-        {/* Live 1-on-1 Class Context Strip */}
         {(classContext?.isLiveClassMode || isReviewRound) && (
           <div className="max-w-3xl mx-auto mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
             {classContext?.isLiveClassMode && (
@@ -305,23 +350,30 @@ export const LessonSimulatorModal: React.FC = () => {
             )}
           </div>
         )}
+
+        {/* Graceful Non-Robotic Voice Error Toast */}
+        {voiceState.status === 'error' && (
+          <div
+            role="status"
+            className="max-w-3xl mx-auto mt-2 px-3 py-1.5 rounded-xl bg-[#E09B30]/15 border border-[#E09B30]/40 text-[#9A6515] dark:text-[#E09B30] text-xs font-inter flex items-center gap-2"
+          >
+            <AlertCircle size={14} className="shrink-0" />
+            <span>{isEs ? voiceState.errorMessageEs : voiceState.errorMessageEn}</span>
+          </div>
+        )}
       </header>
 
       {/* Main Interactive Exercise Stage */}
       <main className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-6 sm:py-10">
         <div className="max-w-2xl mx-auto">
           {isCompleted ? (
-            /* LESSON COMPLETE CELEBRATION SCREEN */
             <div
               id="lesson-complete-screen"
               className="p-6 sm:p-8 rounded-3xl bg-[var(--bg-surface)] border-2 border-[#E09B30] shadow-2xl text-center space-y-6 animate-in fade-in duration-200"
             >
-              <div className="flex items-center justify-center gap-4">
+              <div className="flex items-center justify-center">
                 <div className="w-24 h-24 rounded-3xl bg-[#1A3153] border-2 border-[#E09B30] p-1 overflow-hidden shadow-lg">
-                  <RiggedCharacter persona="teacher-ivan" state="happy" className="w-full h-full" />
-                </div>
-                <div className="w-24 h-24 rounded-3xl bg-[#1A3153] border-2 border-[#E09B30] p-1 overflow-hidden shadow-lg">
-                  <RiggedCharacter persona="emma" state="happy" className="w-full h-full" />
+                  <RiggedCharacter persona={persona} state="happy" className="w-full h-full" />
                 </div>
               </div>
 
@@ -335,8 +387,8 @@ export const LessonSimulatorModal: React.FC = () => {
                 </h2>
                 <p className="font-inter text-sm text-[var(--text-secondary)]">
                   {isEs
-                    ? 'Excelente práctica. Tu progreso y nivel en Mi Ruta se han actualizado.'
-                    : 'Great practice! Your path stage, XP, and streak are now updated.'}
+                    ? 'Excelente práctica. Tu progreso en el Mapa Interactivo ha sido actualizado.'
+                    : 'Great practice! Your progress on the Interactive Map has been updated.'}
                 </p>
               </div>
 
@@ -367,19 +419,21 @@ export const LessonSimulatorModal: React.FC = () => {
                 </div>
               </div>
 
-              <button
-                id="continue-path-complete-btn"
-                type="button"
-                onClick={handleFinishAndContinuePath}
-                className="w-full min-h-[50px] px-6 py-3.5 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-black text-xs sm:text-sm uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-lg cursor-pointer"
-              >
-                <span>{isEs ? 'Continuar Mi Ruta' : 'Continue Path'}</span>
-                <ArrowRight size={16} aria-hidden="true" />
-              </button>
+              <div className="flex flex-col sm:flex-row gap-3">
+                <button
+                  id="continue-path-complete-btn"
+                  type="button"
+                  onClick={handleFinishAndContinuePath}
+                  className="flex-1 min-h-[50px] px-6 py-3.5 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-black text-xs sm:text-sm uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+                >
+                  <span>{isEs ? 'Volver al Mapa Interactivo' : 'Continue Interactive Map'}</span>
+                  <ArrowRight size={16} aria-hidden="true" />
+                </button>
+              </div>
             </div>
           ) : currentExercise ? (
             <div className="space-y-6">
-              {/* Exercise Header + Audio Button */}
+              {/* Exercise Header + Ivan / Emma Audio Controls */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="px-2.5 py-0.5 rounded-full bg-[#1A3153] text-[#E09B30] text-[10px] font-montserrat font-black uppercase tracking-[0.15em]">
@@ -408,8 +462,16 @@ export const LessonSimulatorModal: React.FC = () => {
                 <div className="flex items-start gap-3">
                   <div className="w-14 h-14 rounded-2xl bg-[#1A3153] border border-[#E09B30]/50 p-0.5 shrink-0 hidden sm:block">
                     <RiggedCharacter
-                      persona={currentIndex % 2 === 0 ? 'teacher-ivan' : 'emma'}
-                      state={feedback ? (feedback.isCorrect ? 'happy' : 'thinking') : 'idle'}
+                      persona={persona}
+                      state={
+                        isSpeakingAudio
+                          ? 'speaking'
+                          : feedback
+                          ? feedback.isCorrect
+                            ? 'happy'
+                            : 'thinking'
+                          : 'idle'
+                      }
                       className="w-full h-full"
                     />
                   </div>
@@ -418,14 +480,42 @@ export const LessonSimulatorModal: React.FC = () => {
                       {isEs ? currentExercise.promptEs : currentExercise.promptEn}
                     </h2>
                     {currentExercise.audioText && (
-                      <button
-                        type="button"
-                        onClick={() => speakText(currentExercise.audioText!)}
-                        className="px-3.5 py-1.5 rounded-full bg-[var(--bg-sunken)] border border-[var(--border-hairline)] hover:border-[#E09B30] text-xs font-montserrat font-bold text-[#9A6515] dark:text-[#E09B30] inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Volume2 size={14} aria-hidden="true" />
-                        <span>{isEs ? 'Escuchar pronunciación' : 'Listen to audio'}</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          id="lesson-listen-normal-btn"
+                          type="button"
+                          onClick={() => speakWithActivePersona(currentExercise.audioText!, false)}
+                          className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#1A3153] border border-[#E09B30]/50 hover:bg-[#1E3A5F] text-xs font-montserrat font-bold text-[#E09B30] inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {isLoadingAudio && voiceState.activeText === currentExercise.audioText ? (
+                            <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Volume2
+                              size={14}
+                              className={
+                                isSpeakingAudio && voiceState.activeText === currentExercise.audioText
+                                  ? 'animate-pulse'
+                                  : ''
+                              }
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>
+                            {isEs
+                              ? `Escuchar con ${activeVoiceName}`
+                              : `Listen with ${activeVoiceName}`}
+                          </span>
+                        </button>
+
+                        <button
+                          id="lesson-listen-slow-btn"
+                          type="button"
+                          onClick={() => speakWithActivePersona(currentExercise.audioText!, true)}
+                          className="min-h-[36px] px-3 py-1.5 rounded-full bg-[var(--bg-sunken)] border border-[var(--border-hairline)] hover:border-[#E09B30] text-xs font-montserrat font-bold text-[var(--text-secondary)] hover:text-[#9A6515] dark:hover:text-[#E09B30] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <span>{isEs ? 'Más lento' : 'Slower'}</span>
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -476,7 +566,6 @@ export const LessonSimulatorModal: React.FC = () => {
               {/* FORMAT 2: WORD-BANK SENTENCE BUILDER */}
               {currentExercise.type === 'word_bank' && currentExercise.wordBank && (
                 <div className="space-y-5">
-                  {/* Answer Tray */}
                   <div
                     id="word-bank-answer-tray"
                     className="min-h-[84px] p-4 rounded-2xl bg-[var(--bg-surface)] border-2 border-dashed border-[#A7C7E7]/60 flex flex-wrap gap-2 items-start"
@@ -506,7 +595,6 @@ export const LessonSimulatorModal: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Word Bank Pills */}
                   <div className="flex flex-wrap gap-2 justify-center">
                     {currentExercise.wordBank.map((word, idx) => {
                       const used = selectedBankWords.some((t) => t.idx === idx);
@@ -546,9 +634,9 @@ export const LessonSimulatorModal: React.FC = () => {
                           disabled={isMatched}
                           onClick={() => {
                             setActiveLeftMatch(pair.left);
-                            speakText(pair.left);
+                            speakWithActivePersona(pair.left);
                           }}
-                          className={`w-full min-h-[52px] p-3.5 rounded-2xl border-2 text-left font-montserrat font-bold text-xs sm:text-sm transition-all cursor-pointer ${
+                          className={`w-full min-h-[52px] p-3.5 rounded-2xl border-2 text-left font-montserrat font-bold text-xs sm:text-sm transition-all flex items-center justify-between gap-2 cursor-pointer ${
                             isMatched
                               ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-700 dark:text-emerald-300 opacity-70 cursor-default'
                               : isSelected
@@ -556,7 +644,8 @@ export const LessonSimulatorModal: React.FC = () => {
                               : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-hairline)] hover:border-[#E09B30]'
                           }`}
                         >
-                          {pair.left}
+                          <span>{pair.left}</span>
+                          <Volume2 size={13} className="opacity-70 shrink-0" aria-hidden="true" />
                         </button>
                       );
                     })}
@@ -590,7 +679,7 @@ export const LessonSimulatorModal: React.FC = () => {
                 </div>
               )}
 
-              {/* FORMAT 4: GUIDED SPEAKING / RECAST PROMPT */}
+              {/* FORMAT 4: GUIDED SPEAKING SIMULATION PROMPT */}
               {currentExercise.type === 'speaking_recast' && (
                 <div className="p-5 rounded-3xl bg-[#1A3153] text-[#FAFAFA] border-2 border-[#E09B30]/50 space-y-4">
                   {currentExercise.speakingTargetPhrases && (
@@ -599,7 +688,7 @@ export const LessonSimulatorModal: React.FC = () => {
                         <button
                           key={phrase}
                           type="button"
-                          onClick={() => speakText(phrase)}
+                          onClick={() => speakWithActivePersona(phrase)}
                           className="px-3 py-1 rounded-full bg-[#091326] border border-[#E09B30]/50 text-[#E09B30] text-xs font-montserrat font-bold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#E09B30] hover:text-[#091326]"
                         >
                           <Volume2 size={12} aria-hidden="true" />
@@ -632,18 +721,17 @@ export const LessonSimulatorModal: React.FC = () => {
                     </button>
 
                     <button
+                      id="simulator-open-live-voice-btn"
                       type="button"
-                      onClick={() => {
-                        if (currentExercise.voiceScenarioPreset) {
-                          selectScenario(currentExercise.voiceScenarioPreset);
-                        }
-                        closeLessonSimulator();
-                        setActiveView('simulator');
-                      }}
+                      onClick={handleOpenLiveVoiceLab}
                       className="min-h-[44px] px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-[#FAFAFA] font-montserrat font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Headphones size={14} className="text-[#E09B30]" aria-hidden="true" />
-                      <span>{isEs ? 'Abrir Simulador 24/7' : 'Open 24/7 Voice Lab'}</span>
+                      <span>
+                        {isEs
+                          ? `Practicar en Vivo con ${activeVoiceName}`
+                          : `Practice Live with ${activeVoiceName}`}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -681,11 +769,19 @@ export const LessonSimulatorModal: React.FC = () => {
                           : 'Great job!'
                         : isEs
                         ? 'Corrección Natural al Instante'
-                        : 'Quick Correction'}
+                        : 'Natural Correction'}
                     </div>
                     {feedback.expectedAnswer && (
-                      <div className="font-inter text-[#E09B30] font-semibold">
-                        &ldquo;{feedback.expectedAnswer}&rdquo;
+                      <div className="flex flex-wrap items-center gap-2 font-inter text-[#E09B30] font-semibold">
+                        <span>&ldquo;{feedback.expectedAnswer}&rdquo;</span>
+                        <button
+                          type="button"
+                          onClick={() => speakWithActivePersona(feedback.expectedAnswer!)}
+                          aria-label={`Hear correction with ${activeVoiceName}`}
+                          className="p-1.5 rounded-full bg-[#091326]/70 border border-[#E09B30]/50 text-[#E09B30] hover:bg-[#E09B30] hover:text-[#091326] cursor-pointer"
+                        >
+                          <Volume2 size={13} aria-hidden="true" />
+                        </button>
                       </div>
                     )}
                     <p className="font-inter text-xs text-[#A7C7E7]">{feedback.message}</p>

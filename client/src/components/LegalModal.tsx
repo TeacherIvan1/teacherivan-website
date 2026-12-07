@@ -135,8 +135,8 @@ export const LegalModal: React.FC = () => {
               </h3>
               <p>
                 {isEs
-                  ? 'teacherivan.com brinda acceso educativo al Laboratorio de Voz IA 24/7 con Teacher Ivan y Emma, el Generador de Lecciones y Fichas Imprimibles MCER (A1–C1), el Mapa de Aprendizaje autónomo en Mi Ruta y clases 1-a-1 en vivo mediante reserva previa.'
-                  : 'teacherivan.com provides educational access to the 24/7 AI Voice Lab with Teacher Ivan and Emma, the CEFR (A1–C1) Custom Lesson & Printable Worksheet Generator, the interactive My Path Learning Map, and scheduled 1-on-1 live coaching.'}
+                  ? 'teacherivan.com brinda acceso educativo al Laboratorio de Voz IA 24/7 con Teacher Ivan y Emma, el Mapa Interactivo A1–C1 con rutas personalizadas según tu objetivo de estudio, y clases 1-a-1 en vivo mediante reserva previa.'
+                  : 'teacherivan.com provides educational access to the 24/7 AI Voice Lab with Teacher Ivan and Emma, the goal-tailored Interactive Map (CEFR A1–C1), and scheduled 1-on-1 live coaching.'}
               </p>
             </div>
 
@@ -154,8 +154,8 @@ export const LegalModal: React.FC = () => {
                 <li>
                   <strong>Essential (300 BOB / $45 USD):</strong>{' '}
                   {isEs
-                    ? 'Acceso 24/7 ilimitado al Laboratorio de Voz, Mapa de Aprendizaje y Generador de Lecciones/Fichas (0 clases 1-a-1 en vivo).'
-                    : 'Unlimited 24/7 access to Voice Lab, Learning Map, and Custom Lesson/Worksheet Generator (0 live 1-on-1 classes).'}
+                    ? 'Acceso 24/7 ilimitado al Laboratorio de Voz y al Mapa Interactivo con rutas personalizadas A1–C1 (0 clases 1-a-1 en vivo).'
+                    : 'Unlimited 24/7 access to Voice Lab and the goal-tailored Interactive Map A1–C1 (0 live 1-on-1 classes).'}
                 </li>
                 <li>
                   <strong>Pro (580 BOB / $85 USD):</strong>{' '}
@@ -191,8 +191,8 @@ export const LegalModal: React.FC = () => {
               </h3>
               <p>
                 {isEs
-                  ? 'Para brindarte acceso a tu ruta personalizada de aprendizaje, al Generador de Lecciones, al Laboratorio de Voz 24/7 y al calendario de clases 1-a-1 con Teacher Ivan, recopilamos únicamente la información necesaria:'
-                  : 'To provide your personalized learning roadmap, Custom Lesson Generator, 24/7 Voice Lab access, and 1-on-1 class scheduling with Teacher Ivan, we collect only essential information:'}
+                  ? 'Para brindarte acceso a tu Mapa Interactivo según tu objetivo, al Laboratorio de Voz 24/7 y al calendario de clases 1-a-1 con Teacher Ivan, recopilamos únicamente la información necesaria:'
+                  : 'To provide your goal-tailored Interactive Map, 24/7 Voice Lab access, and 1-on-1 class scheduling with Teacher Ivan, we collect only essential information:'}
               </p>
               <ul className="list-disc pl-5 space-y-1">
                 <li>
@@ -248,8 +248,8 @@ export const LegalModal: React.FC = () => {
               </h3>
               <p>
                 {isEs
-                  ? 'Utilizamos la cookie de sesión HttpOnly "ti_session" (duración: 7 días) para autenticar tu cuenta de estudiante de forma segura sin exponer credenciales en scripts externos. Además guardamos en el almacenamiento local de tu navegador tus preferencias de idioma (ES/EN), tema claro/oscuro, elección de cookies, progreso de lecciones en Mi Ruta, fichas generadas y estado de lectura de notificaciones.'
-                  : 'We use the HttpOnly session cookie "ti_session" (7-day duration) to authenticate your account securely without exposing secrets to scripts. We also store non-sensitive browser preferences (ES/EN language, light/dark theme, cookie consent, My Path progress, saved custom lessons, and notification read/dismiss state) locally in your browser.'}
+                  ? 'Utilizamos la cookie de sesión HttpOnly "ti_session" (duración: 7 días) para autenticar tu cuenta de estudiante de forma segura sin exponer credenciales en scripts externos. Además guardamos en el almacenamiento local de tu navegador tus preferencias de idioma (ES/EN), tema claro/oscuro, elección de cookies, preferencia de voz (Ivan/Emma), progreso de lecciones en el Mapa Interactivo y estado de lectura de notificaciones.'
+                  : 'We use the HttpOnly session cookie "ti_session" (7-day duration) to authenticate your account securely without exposing secrets to scripts. We also store non-sensitive browser preferences (ES/EN language, light/dark theme, cookie consent, tutor voice preference, Interactive Map progress, and notification read/dismiss state) locally in your browser.'}
               </p>
             </div>
 

@@ -13,6 +13,7 @@ import {
 } from '../modules/auth/vaultSync';
 import {
   buildPersonalizedPathSections,
+  findLessonAcrossAllGoalPaths,
   findPathLessonById,
 } from '../modules/curriculum/pathCurriculum';
 import { usePathStore } from '../modules/curriculum/pathStore';
@@ -31,7 +32,6 @@ export const AdminBookingsTable: React.FC = () => {
   } | null>(null);
   const { isEs } = useTranslation();
   const openLessonSimulator = usePathStore((s) => s.openLessonSimulator);
-  const customPathLessons = usePathStore((s) => s.customPathLessons);
   const ensureSessionToken = useAuthStore((s) => s.ensureSessionToken);
   const rosterUsers = getAdminRosterVault();
 
@@ -118,14 +118,13 @@ export const AdminBookingsTable: React.FC = () => {
       primaryGoal: matchedStudent?.learningGoals?.primaryGoal || b.learningGoal,
       focusSkill: matchedStudent?.learningGoals?.focusSkill,
       personalObjective: matchedStudent?.learningGoals?.personalObjective,
-      customLessons: customPathLessons,
     });
     const stage = b.studentStageSnapshot || matchedStudent?.learningStage;
     const lessonId =
-      specificLessonId || b.focusLessons?.[0]?.id || stage?.currentLessonId || 'sec-2-u-1-l-1';
+      specificLessonId || b.focusLessons?.[0]?.id || stage?.currentLessonId || sections[0]?.units[0]?.nodes[0]?.id || '';
     const found =
       findPathLessonById(sections, lessonId) ||
-      customPathLessons.find((c) => c.id === lessonId) ||
+      findLessonAcrossAllGoalPaths(lessonId) ||
       sections[0].units[0].nodes[0];
 
     if (found) {
@@ -150,7 +149,6 @@ export const AdminBookingsTable: React.FC = () => {
       primaryGoal: matchedStudent?.learningGoals?.primaryGoal || b.learningGoal,
       focusSkill: matchedStudent?.learningGoals?.focusSkill,
       personalObjective: matchedStudent?.learningGoals?.personalObjective,
-      customLessons: customPathLessons,
     });
     const found = findPathLessonById(sections, lessonId);
     if (!found) return;
@@ -337,9 +335,8 @@ export const AdminBookingsTable: React.FC = () => {
                           matchedStudent?.cefrLevel ||
                           'B1',
                         primaryGoal: matchedStudent?.learningGoals?.primaryGoal || b.learningGoal,
-                        customLessons: customPathLessons,
                       });
-                      const allUnitNodes = sections[0]?.units[0]?.nodes || [];
+                      const allUnitNodes = sections.flatMap((s) => s.units.flatMap((u) => u.nodes)).slice(0, 8);
                       return (
                         <div className="space-y-1.5 min-w-[160px]">
                           {b.focusLessons && b.focusLessons.length > 0 ? (
