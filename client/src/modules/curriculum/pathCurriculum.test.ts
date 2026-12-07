@@ -1,7 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   GOAL_TRACKS,
+  WEEKDAY_SCHEDULE,
   buildPersonalizedPathSections,
   findLessonAcrossAllGoalPaths,
   findPathLessonById,
@@ -14,11 +17,24 @@ import {
   getPersonaVoiceName,
 } from '../audio/personaVoicePlayer';
 import { normalizeAppView } from '../navigation/navigationStore';
+import { getMascotAlt, getMascotAssetUrl } from '../../config/mascotAssets';
 
-describe('Goal-Tailored Interactive Map Curricula, Anti-Repetition & Tutor Voices', () => {
-  it('builds all 5 Goal Tracks across A1–C1 with progressive 4-role units and zero intra-unit repetition', () => {
-    const unitTitlesByCefr = new Map<string, Set<string>>();
+function collectCodeFiles(dir: string, acc: string[] = []): string[] {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      collectCodeFiles(full, acc);
+    } else if (/\.(ts|tsx)$/.test(entry.name) && !entry.name.endsWith('.test.ts')) {
+      acc.push(full);
+    }
+  }
+  return acc;
+}
+
+describe('8-Week × 5-Day Curriculum Architecture & Canonical Mascot Models', () => {
+  it('builds all 5 Goal Tracks with 8 Weekly Sections × 5 Mon–Fri Daily Units (=40 units/goal), zero duplicates, and neutral LATAM tuteo', () => {
     const forbiddenVoseo = /\b(hablá|probá|tenés|podés|vos|sos|elegí|agendá)\b/i;
+    const expectedDays = WEEKDAY_SCHEDULE.map((w) => w.dayOfWeek);
 
     for (const track of GOAL_TRACKS) {
       const sections = buildPersonalizedPathSections({
@@ -28,83 +44,165 @@ describe('Goal-Tailored Interactive Map Curricula, Anti-Repetition & Tutor Voice
         personalObjective: 'Communicate clearly under real-world pressure',
       });
 
-      assert.equal(sections.length, 5, `${track.key} must cover A1–C1`);
+      assert.equal(sections.length, 8, `${track.key} must have exactly 8 Weekly Sections`);
       assert.deepEqual(
-        sections.map((s) => s.cefrBand),
-        ['A1', 'A2', 'B1', 'B2', 'C1']
+        sections.map((s) => s.weekNumber),
+        [1, 2, 3, 4, 5, 6, 7, 8]
       );
-      assert.equal(getDefaultSectionIdForBand(sections, 'B1'), 'sec-3');
+      assert.equal(getDefaultSectionIdForBand(sections, 'B1'), 'week-1');
+
+      const seenUnitTitles = new Set<string>();
+      const seenUnitTargets = new Set<string>();
+      let totalGoalUnits = 0;
 
       for (const section of sections) {
-        assert.equal(section.units.length, 1);
-        const unit = section.units[0];
-
-        if (!unitTitlesByCefr.has(section.cefrBand)) {
-          unitTitlesByCefr.set(section.cefrBand, new Set());
-        }
-        unitTitlesByCefr.get(section.cefrBand)!.add(unit.titleEn);
-
-        assert.ok(unit.guidebook.keyPhrases.length >= 4);
-        assert.ok(unit.guidebook.grammarTips.length >= 2);
-        assert.equal(unit.nodes.length, 4);
-
+        assert.equal(section.units.length, 5, `${track.key} week-${section.weekNumber} must have 5 Mon–Fri units`);
         assert.deepEqual(
-          unit.nodes.map((n) => n.pedagogicalRole),
-          ['foundation', 'collocations', 'production', 'simulation']
+          section.units.map((u) => u.dayOfWeek),
+          expectedDays,
+          `${track.key} week-${section.weekNumber} must match Monday–Friday order`
         );
+        assert.equal(forbiddenVoseo.test(section.titleEs), false, `Voseo leak in ${track.key} ${section.id}`);
+        assert.equal(forbiddenVoseo.test(section.milestoneEs), false, `Voseo leak in ${track.key} ${section.id} milestone`);
 
-        const seenPrompts = new Set<string>();
-        const seenAnswers = new Set<string>();
-        const seenPairs = new Set<string>();
+        const seenWeekPrompts = new Set<string>();
+        const seenWeekAnswers = new Set<string>();
+        const seenWeekPairs = new Set<string>();
 
-        for (const node of unit.nodes) {
-          assert.ok(node.exercises.length >= 3);
-          for (const ex of node.exercises) {
-            const normPrompt = ex.promptEn.trim().toLowerCase();
-            assert.equal(
-              seenPrompts.has(normPrompt),
-              false,
-              `Duplicate prompt inside ${track.key} ${section.cefrBand}: ${ex.promptEn}`
-            );
-            seenPrompts.add(normPrompt);
+        for (const unit of section.units) {
+          totalGoalUnits += 1;
+          assert.ok(unit.dayLabelEn.length > 0);
+          assert.ok(unit.dayLabelEs.length > 0);
+          assert.equal(
+            seenUnitTitles.has(unit.titleEn),
+            false,
+            `Duplicate unit title inside ${track.key}: ${unit.titleEn}`
+          );
+          seenUnitTitles.add(unit.titleEn);
 
-            if (ex.correctAnswer) {
-              const normAns = ex.correctAnswer.trim().toLowerCase();
+          assert.equal(
+            seenUnitTargets.has(unit.canDoEn),
+            false,
+            `Duplicate unit target inside ${track.key}: ${unit.canDoEn}`
+          );
+          seenUnitTargets.add(unit.canDoEn);
+
+          assert.equal(unit.guidebook.keyPhrases.length, 4);
+          assert.equal(unit.guidebook.grammarTips.length, 2);
+          assert.equal(unit.nodes.length, 3);
+          assert.deepEqual(
+            unit.nodes.map((n) => n.pedagogicalRole),
+            ['foundation', 'collocations', 'simulation']
+          );
+
+          assert.equal(forbiddenVoseo.test(unit.titleEs), false, `Voseo leak in ${unit.id} titleEs`);
+          assert.equal(forbiddenVoseo.test(unit.canDoEs), false, `Voseo leak in ${unit.id} canDoEs`);
+          assert.equal(/recasting/i.test(unit.canDoEs), false, `Recasting jargon in ${unit.id}`);
+
+          for (const tip of unit.guidebook.grammarTips) {
+            assert.equal(forbiddenVoseo.test(tip.titleEs), false, `Voseo leak in ${unit.id} tip title`);
+            assert.equal(forbiddenVoseo.test(tip.bodyEs), false, `Voseo leak in ${unit.id} tip body`);
+          }
+
+          for (const node of unit.nodes) {
+            assert.ok(node.exercises.length >= 2);
+            assert.equal(forbiddenVoseo.test(node.titleEs), false, `Voseo leak in ${node.id} title`);
+            assert.equal(forbiddenVoseo.test(node.subtitleEs), false, `Voseo leak in ${node.id} subtitle`);
+
+            for (const ex of node.exercises) {
+              const normPrompt = ex.promptEn.trim().toLowerCase();
               assert.equal(
-                seenAnswers.has(normAns),
+                seenWeekPrompts.has(normPrompt),
                 false,
-                `Duplicate correctAnswer inside ${track.key} ${section.cefrBand}: ${ex.correctAnswer}`
+                `Duplicate prompt inside ${track.key} week-${section.weekNumber}: ${ex.promptEn}`
               );
-              seenAnswers.add(normAns);
-            }
+              seenWeekPrompts.add(normPrompt);
 
-            if (ex.pairs && ex.pairs.length > 0) {
-              const pairSig = ex.pairs.map((p) => `${p.left}=>${p.right}`).join('|');
-              assert.equal(
-                seenPairs.has(pairSig),
-                false,
-                `Duplicate matching pairs inside ${track.key} ${section.cefrBand}`
-              );
-              seenPairs.add(pairSig);
-            }
+              if (ex.correctAnswer) {
+                const normAns = ex.correctAnswer.trim().toLowerCase();
+                assert.equal(
+                  seenWeekAnswers.has(normAns),
+                  false,
+                  `Duplicate correctAnswer inside ${track.key} week-${section.weekNumber}: ${ex.correctAnswer}`
+                );
+                seenWeekAnswers.add(normAns);
+              }
 
-            assert.equal(forbiddenVoseo.test(ex.promptEs), false, `Voseo leak in ${ex.id}`);
-            assert.equal(forbiddenVoseo.test(ex.explanationEs), false, `Voseo leak in ${ex.id} explain`);
-            assert.equal(/recasting/i.test(ex.promptEs), false, `Recasting jargon in ${ex.id}`);
-            assert.equal(/recasting/i.test(ex.explanationEs), false, `Recasting jargon in ${ex.id}`);
+              if (ex.pairs && ex.pairs.length > 0) {
+                const pairSig = ex.pairs.map((p) => `${p.left}=>${p.right}`).join('|');
+                assert.equal(
+                  seenWeekPairs.has(pairSig),
+                  false,
+                  `Duplicate matching pairs inside ${track.key} week-${section.weekNumber}`
+                );
+                seenWeekPairs.add(pairSig);
+              }
+
+              assert.equal(forbiddenVoseo.test(ex.promptEs), false, `Voseo leak in ${ex.id}`);
+              assert.equal(forbiddenVoseo.test(ex.explanationEs), false, `Voseo leak in ${ex.id} explain`);
+              assert.equal(/recasting/i.test(ex.promptEs), false, `Recasting jargon in ${ex.id}`);
+              assert.equal(/recasting/i.test(ex.explanationEs), false, `Recasting jargon in ${ex.id} explain`);
+            }
           }
         }
       }
+
+      assert.equal(totalGoalUnits, 40, `${track.key} must compile exactly 40 daily units`);
     }
 
-    // Ensure distinct unit titles across the 5 goals at every CEFR band
-    for (const [band, titles] of unitTitlesByCefr.entries()) {
-      assert.equal(titles.size, GOAL_TRACKS.length, `Expected unique goal titles at ${band}`);
-    }
-
-    const crossGoalHit = findLessonAcrossAllGoalPaths('ielts-prep-sec-3-u-1-n-4-simulation');
+    const crossGoalHit = findLessonAcrossAllGoalPaths('ielts-prep-week-3-wed-n-3-simulation');
     assert.ok(crossGoalHit);
-    assert.equal(crossGoalHit?.cefrBand, 'B1');
+    assert.equal(crossGoalHit?.weekNumber, 3);
+    assert.equal(crossGoalHit?.dayOfWeek, 'Wednesday');
+  });
+
+  it('standardizes canonical Golden Retriever Ivan & Tabby Kitten Emma mascot assets with zero stale human chibi paths', () => {
+    assert.ok(getMascotAssetUrl('teacher-ivan').startsWith('/assets/teacher-ivan-rig.svg?v='));
+    assert.ok(getMascotAssetUrl('emma').startsWith('/assets/emma-rig.svg?v='));
+    assert.ok(getMascotAlt('teacher-ivan').includes('Golden Retriever'));
+    assert.ok(getMascotAlt('emma').includes('Tabby Kitten'));
+
+    const clientRoot = path.resolve(process.cwd());
+    const publicAssetsDir = path.join(clientRoot, 'public', 'assets');
+    assert.equal(
+      fs.existsSync(path.join(publicAssetsDir, 'characters')),
+      false,
+      'Obsolete public/assets/characters directory must be removed'
+    );
+
+    const svgFiles = [
+      { file: 'teacher-ivan-rig.svg', expected: 'Golden Retriever' },
+      { file: 'teacher-ivan.svg', expected: 'Golden Retriever' },
+      { file: 'emma-rig.svg', expected: 'Tabby Kitten' },
+      { file: 'emma.svg', expected: 'Tabby Kitten' },
+    ];
+    for (const item of svgFiles) {
+      const content = fs.readFileSync(path.join(publicAssetsDir, item.file), 'utf8');
+      assert.ok(content.includes(item.expected), `${item.file} must contain ${item.expected}`);
+      assert.equal(content.includes('Chibi Teacher Ivan'), false, `${item.file} contains old human Ivan`);
+      assert.equal(content.includes('emmaSkin'), false, `${item.file} contains old human Emma`);
+    }
+
+    const codeFiles = collectCodeFiles(path.join(clientRoot, 'src'));
+    for (const codeFile of codeFiles) {
+      if (codeFile.endsWith(`${path.sep}mascotAssets.ts`)) continue;
+      const src = fs.readFileSync(codeFile, 'utf8');
+      assert.equal(
+        src.includes('/assets/characters/'),
+        false,
+        `${codeFile} must not reference obsolete /assets/characters/`
+      );
+      assert.equal(
+        /\/assets\/teacher-ivan\.svg/.test(src),
+        false,
+        `${codeFile} must use canonical mascotAssets instead of /assets/teacher-ivan.svg`
+      );
+      assert.equal(
+        /\/assets\/emma\.svg/.test(src),
+        false,
+        `${codeFile} must use canonical mascotAssets instead of /assets/emma.svg`
+      );
+    }
   });
 
   it('maps Teacher Ivan to Puck and Emma to Aoede and handles unavailable voice audio without robotic SpeechSynthesis', async () => {
@@ -123,7 +221,7 @@ describe('Goal-Tailored Interactive Map Curricula, Anti-Repetition & Tutor Voice
     isolatedPlayer.disconnect();
   });
 
-  it('normalizes legacy routes cleanly to Interactive Map and preserves stage tracking + Bearer headers', () => {
+  it('tracks 8-Week × 5-Day stage snapshots cleanly and gracefully handles legacy stored section IDs', () => {
     assert.equal(normalizeAppView('path'), 'map');
     assert.equal(normalizeAppView('lesson-generator'), 'map');
     assert.equal(normalizeAppView('schedule'), 'schedule');
@@ -133,29 +231,48 @@ describe('Goal-Tailored Interactive Map Curricula, Anti-Repetition & Tutor Voice
       targetLevel: 'B1',
       primaryGoal: 'Tech & Job Interviews',
     });
-    const b1Unit = sections[2].units[0];
-    const completed = [b1Unit.nodes[0].id, b1Unit.nodes[1].id];
 
-    assert.ok(findPathLessonById(sections, b1Unit.nodes[2].id));
+    // Complete all 3 nodes of Week 3 Wednesday
+    const week3Wed = sections[2].units[2];
+    assert.equal(week3Wed.dayOfWeek, 'Wednesday');
+    const completed = week3Wed.nodes.map((n) => n.id);
+    assert.ok(findPathLessonById(sections, week3Wed.nodes[2].id));
 
     const stage = computeStudentStageSnapshot({
       sections,
-      selectedSectionId: 'sec-3',
-      selectedUnitId: b1Unit.id,
+      selectedSectionId: 'week-3',
+      selectedUnitId: week3Wed.id,
       targetLevel: 'B1',
       completedLessonIds: completed,
-      completedSprintStages: [0, 1, 2],
+      completedSprintStages: [0],
       focusSkill: 'STAR Behavioral Structure',
       weakCompetency: 'Past Tense Transitions',
       isEs: false,
     });
 
     assert.equal(stage.sectionNumber, 3);
-    assert.equal(stage.lessonNumber, 3);
-    assert.equal(stage.completedLessonsCount, 2);
-    assert.equal(stage.totalLessonsCount, 20);
-    assert.equal(stage.weeklyCompletionPct, 60);
+    assert.equal(stage.unitNumber, 3);
+    assert.equal(stage.dayOfWeek, 'Wednesday');
+    assert.equal(stage.dayLabelEn, 'Wednesday');
+    assert.equal(stage.completedLessonsCount, 3);
+    assert.equal(stage.totalLessonsCount, 120);
+    assert.equal(stage.completedUnitsCount, 1);
+    assert.equal(stage.totalUnitsCount, 40);
+    assert.equal(stage.weeklyCompletionPct, 20);
     assert.equal(stage.weakSpot, 'Past Tense Transitions');
+
+    // Legacy sec-3 localStorage fallback resolves cleanly to week-1 without error
+    const fallbackStage = computeStudentStageSnapshot({
+      sections,
+      selectedSectionId: 'sec-3',
+      selectedUnitId: 'sec-3-u-1',
+      targetLevel: 'B1',
+      completedLessonIds: [],
+      isEs: true,
+    });
+    assert.equal(fallbackStage.sectionNumber, 1);
+    assert.equal(fallbackStage.unitNumber, 1);
+    assert.equal(fallbackStage.dayOfWeek, 'Monday');
 
     setEphemeralSessionToken('ephemeral_jwt_test_123');
     const authedHeaders = getAuthHeaders({ 'Content-Type': 'application/json' });

@@ -154,11 +154,12 @@ export const AdminBookingsTable: React.FC = () => {
     if (!found) return;
 
     const existing = b.focusLessons || [];
+    const dayTag = isEs ? found.dayLabelEs.slice(0, 3) : found.dayLabelEn.slice(0, 3);
     const nextItem = {
       id: found.id,
       title: isEs ? found.titleEs : found.titleEn,
       cefrBand: found.cefrBand,
-      unitLabel: `S${found.sectionNumber}·U${found.unitNumber}`,
+      unitLabel: `${isEs ? 'S' : 'W'}${found.weekNumber}·${dayTag}`,
       source: found.source || 'path',
     };
     const merged = existing.some((f) => f.id === found.id)
@@ -315,7 +316,9 @@ export const AdminBookingsTable: React.FC = () => {
                           </span>
                           {stage && (
                             <div className="text-[10px] font-mono text-[#E09B30]">
-                              S{stage.sectionNumber}·U{stage.unitNumber}·L{stage.lessonNumber} ({stage.weeklyCompletionPct}%)
+                              {isEs
+                                ? `S${stage.sectionNumber}·${stage.dayLabelEs?.slice(0, 3) || `U${stage.unitNumber}`} (${stage.weeklyCompletionPct}%)`
+                                : `W${stage.sectionNumber}·${stage.dayLabelEn?.slice(0, 3) || `D${stage.unitNumber}`} (${stage.weeklyCompletionPct}%)`}
                             </div>
                           )}
                         </div>

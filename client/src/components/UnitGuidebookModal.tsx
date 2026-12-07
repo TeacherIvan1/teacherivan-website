@@ -90,8 +90,8 @@ export const UnitGuidebookModal: React.FC<UnitGuidebookModalProps> = ({
               <BookOpen size={13} aria-hidden="true" />
               <span>
                 {isEs
-                  ? `Guía de Estudio • Nivel ${unit.cefrBand} (${sectionNumber}/5)`
-                  : `Unit Guidebook • Level ${unit.cefrBand} (${sectionNumber}/5)`}
+                  ? `Guía • Semana ${sectionNumber}/8 • ${unit.dayLabelEs} (${unit.cefrBand})`
+                  : `Guidebook • Week ${sectionNumber}/8 • ${unit.dayLabelEn} (${unit.cefrBand})`}
               </span>
             </div>
             <h2

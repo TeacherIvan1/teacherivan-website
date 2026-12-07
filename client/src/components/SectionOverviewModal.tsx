@@ -38,6 +38,10 @@ export const SectionOverviewModal: React.FC<SectionOverviewModalProps> = ({
   if (!isOpen) return null;
 
   const completedSet = new Set(completedLessonIds);
+  const allUnits = sections.flatMap((s) => s.units);
+  const totalCompletedUnits = allUnits.filter(
+    (u) => u.nodes.length > 0 && u.nodes.every((n) => completedSet.has(n.id))
+  ).length;
 
   return (
     <div
@@ -53,7 +57,7 @@ export const SectionOverviewModal: React.FC<SectionOverviewModalProps> = ({
       <div
         id="section-overview-modal-card"
         data-lenis-prevent
-        className="w-full max-w-2xl max-h-[88dvh] overflow-y-auto overscroll-contain rounded-3xl bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-hairline)] shadow-2xl flex flex-col"
+        className="w-full max-w-4xl max-h-[88dvh] overflow-y-auto overscroll-contain rounded-3xl bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-hairline)] shadow-2xl flex flex-col"
       >
         {/* Top Bar */}
         <div className="px-6 py-4 bg-[#1A3153] text-[#FAFAFA] border-b border-[#A7C7E7]/25 flex items-center justify-between gap-3">
@@ -64,12 +68,14 @@ export const SectionOverviewModal: React.FC<SectionOverviewModalProps> = ({
                 id="section-overview-modal-title"
                 className="font-montserrat font-extrabold text-base sm:text-lg"
               >
-                {isEs ? 'Niveles A1–C1 y Unidades del Mapa' : 'A1–C1 Interactive Map Overview'}
+                {isEs
+                  ? 'Ruta de 8 Semanas × 5 Unidades (Lun–Vie)'
+                  : '8-Week Roadmap × 5 Daily Units (Mon–Fri)'}
               </h2>
               <p className="font-inter text-xs text-[#A7C7E7]">
                 {isEs
-                  ? 'Explora tu progresión A1–C1 y salta a cualquier unidad de tu meta'
-                  : 'Explore your A1–C1 path progression and jump to any level unit'}
+                  ? `${totalCompletedUnits}/${allUnits.length} unidades completadas — salta a cualquier semana o día`
+                  : `${totalCompletedUnits}/${allUnits.length} daily units completed — jump to any week or day`}
               </p>
             </div>
           </div>
@@ -85,20 +91,24 @@ export const SectionOverviewModal: React.FC<SectionOverviewModalProps> = ({
           </button>
         </div>
 
-        {/* Sections Accordion/Cards */}
-        <div className="p-5 sm:p-6 space-y-4">
+        {/* 8 Weekly Sections × 5 Mon–Fri Units */}
+        <div className="p-4 sm:p-6 space-y-4">
           {sections.map((section) => {
             const totalInSec = section.units.reduce((acc, u) => acc + u.nodes.length, 0);
             const doneInSec = section.units.reduce(
               (acc, u) => acc + u.nodes.filter((n) => completedSet.has(n.id)).length,
               0
             );
+            const doneUnitsInSec = section.units.filter(
+              (u) => u.nodes.length > 0 && u.nodes.every((n) => completedSet.has(n.id))
+            ).length;
             const secPct = totalInSec > 0 ? Math.round((doneInSec / totalInSec) * 100) : 0;
             const isActiveSec = section.id === activeSectionId;
 
             return (
               <div
                 key={section.id}
+                id={`overview-week-section-${section.weekNumber}`}
                 className={`p-4 rounded-2xl border-2 space-y-3 transition-all ${
                   isActiveSec
                     ? 'bg-[var(--bg-surface)] border-[#E09B30] shadow-md'
@@ -109,17 +119,17 @@ export const SectionOverviewModal: React.FC<SectionOverviewModalProps> = ({
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="px-2.5 py-0.5 rounded-full bg-[#1A3153] text-[#E09B30] text-[10px] font-montserrat font-black uppercase tracking-[0.15em]">
-                        CEFR {section.cefrBand}
+                        {isEs ? `Semana ${section.weekNumber}/8` : `Week ${section.weekNumber}/8`} • {section.cefrBand}
                       </span>
                       <span className="text-xs font-mono font-bold text-[#9A6515] dark:text-[#E09B30] tabular-nums">
-                        {doneInSec}/{totalInSec} ({secPct}%)
+                        {doneUnitsInSec}/{section.units.length} {isEs ? 'días' : 'days'} ({secPct}%)
                       </span>
                     </div>
                     <h3 className="font-montserrat font-extrabold text-sm sm:text-base text-[var(--text-primary)] mt-1">
                       {isEs ? section.titleEs : section.titleEn}
                     </h3>
                     <p className="font-inter text-xs text-[var(--text-secondary)]">
-                      {isEs ? section.descriptionEs : section.descriptionEn}
+                      {isEs ? section.milestoneEs : section.milestoneEn}
                     </p>
                   </div>
                 </div>
@@ -132,13 +142,14 @@ export const SectionOverviewModal: React.FC<SectionOverviewModalProps> = ({
                   />
                 </div>
 
-                {/* Units List */}
-                <div className="grid grid-cols-1 gap-2 pt-1">
+                {/* 5 Mon–Fri Daily Units Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 pt-1">
                   {section.units.map((unit) => {
                     const uDone = unit.nodes.filter((n) => completedSet.has(n.id)).length;
                     const uTotal = unit.nodes.length;
                     const uCompleted = uTotal > 0 && uDone === uTotal;
-                    const isUnitActive = unit.id === activeUnitId;
+                    const isUnitActive =
+                      section.id === activeSectionId && unit.id === activeUnitId;
 
                     return (
                       <button
@@ -151,7 +162,7 @@ export const SectionOverviewModal: React.FC<SectionOverviewModalProps> = ({
                         }}
                         className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
                           isUnitActive
-                            ? 'bg-[#1A3153] text-[#FAFAFA] border-[#E09B30]'
+                            ? 'bg-[#1A3153] text-[#FAFAFA] border-[#E09B30] ring-1 ring-[#E09B30]'
                             : uCompleted
                             ? 'bg-emerald-500/10 border-emerald-500/40 text-[var(--text-primary)]'
                             : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-primary)] hover:border-[#E09B30]'
@@ -159,27 +170,33 @@ export const SectionOverviewModal: React.FC<SectionOverviewModalProps> = ({
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span
-                            className={`text-[10px] font-montserrat font-bold uppercase tracking-wider ${
-                              isUnitActive ? 'text-[#E09B30]' : 'text-[#9A6515] dark:text-[#E09B30]'
+                            className={`text-[10px] font-montserrat font-black uppercase tracking-wider ${
+                              isUnitActive
+                                ? 'text-[#E09B30]'
+                                : 'text-[#9A6515] dark:text-[#E09B30]'
                             }`}
                           >
-                            {isEs ? `Unidad ${unit.unitNumber}` : `Unit ${unit.unitNumber}`} • {unit.cefrCode}
+                            {isEs ? unit.dayLabelEs : unit.dayLabelEn}
                           </span>
                           {uCompleted ? (
-                            <CheckCircle2 size={14} className="text-emerald-500 shrink-0" />
+                            <CheckCircle2 size={13} className="text-emerald-500 shrink-0" />
                           ) : isUnitActive ? (
-                            <Play size={13} className="text-[#E09B30] shrink-0" fill="currentColor" />
+                            <Play size={12} className="text-[#E09B30] shrink-0" fill="currentColor" />
                           ) : uDone > 0 ? (
-                            <Award size={13} className="text-[#9A6515] dark:text-[#E09B30] shrink-0" />
+                            <Award size={12} className="text-[#9A6515] dark:text-[#E09B30] shrink-0" />
                           ) : (
-                            <Lock size={12} className="opacity-45 shrink-0" />
+                            <Lock size={11} className="opacity-45 shrink-0" />
                           )}
                         </div>
                         <div className="font-montserrat font-bold text-xs leading-snug line-clamp-2">
                           {isEs ? unit.titleEs : unit.titleEn}
                         </div>
-                        <div className={`text-[10px] font-mono tabular-nums ${isUnitActive ? 'text-[#A7C7E7]' : 'text-[var(--text-secondary)]'}`}>
-                          {uDone}/{uTotal} {isEs ? 'lecciones' : 'lessons'}
+                        <div
+                          className={`text-[10px] font-mono tabular-nums ${
+                            isUnitActive ? 'text-[#A7C7E7]' : 'text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {uDone}/{uTotal} {isEs ? 'act.' : 'steps'}
                         </div>
                       </button>
                     );

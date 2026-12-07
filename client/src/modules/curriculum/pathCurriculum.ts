@@ -1,5 +1,6 @@
 import {
   GOAL_TRACKS,
+  WEEKDAY_SCHEDULE,
   cefrBandToLearnerLevel,
   getGoalTrackMeta,
   normalizeCefrBand,
@@ -13,6 +14,7 @@ import {
   type PathUnit,
   type StudyGoalKey,
   type UnitGuidebook,
+  type WeekdayKey,
 } from './pathTypes';
 import { buildDailyFluencyPath } from './paths/dailyFluencyPath';
 import { buildJobInterviewsPath } from './paths/jobInterviewsPath';
@@ -30,9 +32,11 @@ export type {
   PathUnit,
   StudyGoalKey,
   UnitGuidebook,
+  WeekdayKey,
 };
 export {
   GOAL_TRACKS,
+  WEEKDAY_SCHEDULE,
   cefrBandToLearnerLevel,
   getGoalTrackMeta,
   normalizeCefrBand,
@@ -93,10 +97,12 @@ export function buildPersonalizedPathSections(params: {
 }
 
 export function getDefaultSectionIdForBand(sections: PathSection[], targetLevel?: string): string {
+  const weekOne = sections.find((s) => s.weekNumber === 1 || s.id === 'week-1');
+  if (weekOne) return weekOne.id;
   const band = normalizeCefrBand(targetLevel);
   const match = sections.find((s) => s.cefrBand === band);
   if (match) return match.id;
-  return sections[2]?.id || sections[0]?.id || 'sec-3';
+  return sections[0]?.id || 'week-1';
 }
 
 export function findPathLessonById(

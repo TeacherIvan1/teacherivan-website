@@ -12,11 +12,16 @@ export interface StudentLearningStage {
   sectionTitle: string;
   unitNumber: number;
   unitTitle: string;
+  dayOfWeek?: string;
+  dayLabelEn?: string;
+  dayLabelEs?: string;
   lessonNumber: number;
   currentLessonId?: string;
   currentLessonTitle?: string;
   completedLessonsCount: number;
   totalLessonsCount: number;
+  completedUnitsCount?: number;
+  totalUnitsCount?: number;
   weeklyCompletionPct: number;
   currentFocus?: string;
   weakSpot?: string;

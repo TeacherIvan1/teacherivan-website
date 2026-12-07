@@ -3,6 +3,7 @@ import { Check, Lock, UserCheck } from 'lucide-react';
 import { useTeachingStore } from '../modules/teaching/teachingStore';
 import { TutorPersona } from '../modules/teaching/types';
 import { useTranslation } from '../modules/i18n/languageStore';
+import { getMascotAssetUrl } from '../config/mascotAssets';
 
 export interface TutorPersonaSelectorProps {
   className?: string;
@@ -30,7 +31,7 @@ export const TutorPersonaSelector: React.FC<TutorPersonaSelectorProps> = ({
         voiceBadge: t.persona.teacherIvan.voiceLabel,
         role: t.persona.teacherIvan.role,
         desc: t.persona.teacherIvan.desc,
-        avatarSrc: '/assets/teacher-ivan.svg',
+        avatarSrc: getMascotAssetUrl('teacher-ivan'),
       },
       {
         id: 'emma',
@@ -38,7 +39,7 @@ export const TutorPersonaSelector: React.FC<TutorPersonaSelectorProps> = ({
         voiceBadge: t.persona.emma.voiceLabel,
         role: t.persona.emma.role,
         desc: t.persona.emma.desc,
-        avatarSrc: '/assets/emma.svg',
+        avatarSrc: getMascotAssetUrl('emma'),
       },
     ];
 

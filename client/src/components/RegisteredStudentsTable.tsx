@@ -389,17 +389,19 @@ export const RegisteredStudentsTable: React.FC = () => {
                       {student.learningStage ? (
                         <div className="space-y-0.5 text-[11px]">
                           <div className="font-mono font-bold text-[#E09B30] tabular-nums">
-                            S{student.learningStage.sectionNumber}·U{student.learningStage.unitNumber}·L{student.learningStage.lessonNumber}{' '}
+                            {isEs
+                              ? `S${student.learningStage.sectionNumber}·${student.learningStage.dayLabelEs?.slice(0, 3) || `U${student.learningStage.unitNumber}`}`
+                              : `W${student.learningStage.sectionNumber}·${student.learningStage.dayLabelEn?.slice(0, 3) || `D${student.learningStage.unitNumber}`}`}{' '}
                             <span className="text-[#FAFAFA]">({student.learningStage.weeklyCompletionPct}%)</span>
                           </div>
                           <div className="text-[10px] text-[#A7C7E7] truncate max-w-[160px]">
-                            {student.learningStage.completedLessonsCount}/{student.learningStage.totalLessonsCount}{' '}
-                            {isEs ? 'lecciones' : 'lessons'}
+                            {student.learningStage.completedUnitsCount ?? student.learningStage.completedLessonsCount}/{student.learningStage.totalUnitsCount ?? student.learningStage.totalLessonsCount}{' '}
+                            {isEs ? 'unidades' : 'units'}
                           </div>
                         </div>
                       ) : (
                         <span className="text-[11px] text-[#A7C7E7]/70">
-                          {student.cefrLevel || student.learningGoals?.targetLevel || 'B1'} • S1·U1·L1
+                          {student.cefrLevel || student.learningGoals?.targetLevel || 'B1'} • {isEs ? 'S1·Lun' : 'W1·Mon'}
                         </span>
                       )}
                     </TableCell>

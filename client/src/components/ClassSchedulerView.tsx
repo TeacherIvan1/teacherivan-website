@@ -416,14 +416,10 @@ export const ClassSchedulerView: React.FC = () => {
     pathSections[0];
   const activeUnitObj =
     activeSecObj.units.find((u) => u.id === selectedUnitId) || activeSecObj.units[0];
-  const nextSecIdx = Math.min(pathSections.length - 1, pathSections.indexOf(activeSecObj) + 1);
-  const nextSecNodes =
-    nextSecIdx > pathSections.indexOf(activeSecObj)
-      ? pathSections[nextSecIdx]?.units[0]?.nodes || []
-      : [];
+  const weekAllNodes = activeSecObj.units.flatMap((u) => u.nodes);
   const selectableLessons = [
     ...activeUnitObj.nodes,
-    ...nextSecNodes.filter((n) => !activeUnitObj.nodes.some((curr) => curr.id === n.id)),
+    ...weekAllNodes.filter((n) => !activeUnitObj.nodes.some((curr) => curr.id === n.id)),
   ];
 
   const handleToggleFocusLesson = async (
@@ -946,11 +942,13 @@ export const ClassSchedulerView: React.FC = () => {
               <span>{isEs ? 'Tu Etapa Actual en el Mapa Interactivo' : 'Your Live Interactive Map Stage'}</span>
             </span>
             <span className="text-xs font-mono font-bold text-[#9A6515] dark:text-[#E09B30] tabular-nums">
-              S{liveStage.sectionNumber} · U{liveStage.unitNumber} · L{liveStage.lessonNumber}
+              {isEs
+                ? `Semana ${liveStage.sectionNumber}/8 • ${liveStage.dayLabelEs || `Día ${liveStage.unitNumber}`}`
+                : `Week ${liveStage.sectionNumber}/8 • ${liveStage.dayLabelEn || `Day ${liveStage.unitNumber}`}`}
             </span>
             <span className="text-xs font-inter text-[var(--text-secondary)] tabular-nums">
-              {liveStage.completedLessonsCount}/{liveStage.totalLessonsCount}{' '}
-              {isEs ? 'lecciones completadas' : 'lessons completed'} •{' '}
+              {liveStage.completedUnitsCount ?? liveStage.completedLessonsCount}/{liveStage.totalUnitsCount ?? liveStage.totalLessonsCount}{' '}
+              {isEs ? 'unidades completadas' : 'units completed'} •{' '}
               <strong>{liveStage.weeklyCompletionPct}%</strong>{' '}
               {isEs ? 'progreso semanal' : 'weekly progress'}
             </span>
@@ -1066,11 +1064,14 @@ export const ClassSchedulerView: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
-                  {selectableLessons.slice(0, 8).map((lessonOpt) => {
+                  {selectableLessons.slice(0, 10).map((lessonOpt) => {
                     const isPinned = Boolean(
                       booking.focusLessons?.some((f) => f.id === lessonOpt.id)
                     );
-                    const label = isEs ? lessonOpt.titleEs : lessonOpt.titleEn;
+                    const dayTag = isEs
+                      ? lessonOpt.dayLabelEs.slice(0, 3)
+                      : lessonOpt.dayLabelEn.slice(0, 3);
+                    const label = `${dayTag}: ${isEs ? lessonOpt.titleEs : lessonOpt.titleEn}`;
                     return (
                       <button
                         key={lessonOpt.id}
@@ -1078,9 +1079,9 @@ export const ClassSchedulerView: React.FC = () => {
                         onClick={() =>
                           handleToggleFocusLesson(booking, {
                             id: lessonOpt.id,
-                            title: label,
+                            title: isEs ? lessonOpt.titleEs : lessonOpt.titleEn,
                             cefrBand: lessonOpt.cefrBand,
-                            unitLabel: `S${lessonOpt.sectionNumber}·U${lessonOpt.unitNumber}`,
+                            unitLabel: `${isEs ? 'S' : 'W'}${lessonOpt.weekNumber}·${dayTag}`,
                             source: lessonOpt.source || 'path',
                           })
                         }

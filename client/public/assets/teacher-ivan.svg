@@ -1,258 +1,444 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="100%" height="100%" role="img" aria-labelledby="ivan-title">
-  <title id="ivan-title">Chibi Teacher Ivan - Vivid Full-Body Rigged SVG</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600" role="img" aria-label="Teacher Ivan — Golden Retriever Puppy Tutor">
   <defs>
-    <style>
-      .rig-layer {
-        transform-box: view-box;
-        transition: transform 0.25s ease-out, opacity 0.15s ease-in-out;
-      }
-      @keyframes auraPulse {
-        0%, 100% { transform: scale(1); opacity: 0.95; }
-        50% { transform: scale(1.03); opacity: 1; }
-      }
-      #bg-aura {
-        animation: auraPulse 3.5s ease-in-out infinite;
-      }
-    </style>
-
-    <!-- Vivid Woven Chambray Shirt Texture -->
-    <pattern id="chambray-weave" width="8" height="8" patternUnits="userSpaceOnUse">
-      <rect width="8" height="8" fill="#8CC2F8" />
-      <path d="M 0 0 L 8 0 M 0 4 L 8 4 M 0 0 L 0 8 M 4 0 L 4 8" stroke="#FAFAFA" stroke-width="1.1" stroke-opacity="0.55" />
-      <path d="M 2 0 L 2 8 M 6 0 L 6 8 M 0 2 L 8 2 M 0 6 L 8 6" stroke="#285EA8" stroke-width="0.7" stroke-opacity="0.18" />
-    </pattern>
-
-    <!-- Subtle Warm Glow Gradient for Background Aura -->
+    <!-- Soft Fur & Uniform Gradients -->
     <radialGradient id="ivan-aura-grad" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#FAFAFA" stop-opacity="1" />
-      <stop offset="75%" stop-color="#EBF5FF" stop-opacity="1" />
-      <stop offset="100%" stop-color="#A7C7E7" stop-opacity="0.45" />
+      <stop offset="0%" stop-color="#A7C7E7" stop-opacity="0.34" />
+      <stop offset="68%" stop-color="#A7C7E7" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#A7C7E7" stop-opacity="0" />
     </radialGradient>
+
+    <radialGradient id="ivan-aura-amber" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#E09B30" stop-opacity="0.36" />
+      <stop offset="68%" stop-color="#E09B30" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#E09B30" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="ivan-fur-grad" x1="25%" y1="10%" x2="75%" y2="95%">
+      <stop offset="0%" stop-color="#FCE1AC" />
+      <stop offset="42%" stop-color="#F5C276" />
+      <stop offset="100%" stop-color="#E6A654" />
+    </linearGradient>
+
+    <linearGradient id="ivan-ear-grad" x1="30%" y1="5%" x2="70%" y2="95%">
+      <stop offset="0%" stop-color="#FAD48E" />
+      <stop offset="55%" stop-color="#F2B864" />
+      <stop offset="100%" stop-color="#DC9846" />
+    </linearGradient>
+
+    <linearGradient id="ivan-shirt-grad" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#E4F1FE" />
+      <stop offset="55%" stop-color="#CBE2FA" />
+      <stop offset="100%" stop-color="#A7C7E7" />
+    </linearGradient>
+
+    <linearGradient id="ivan-jeans-grad" x1="20%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#3B6294" />
+      <stop offset="60%" stop-color="#2C4C78" />
+      <stop offset="100%" stop-color="#1E3659" />
+    </linearGradient>
+
+    <!-- Eye Clip Paths for Smooth Gaze Tracking -->
+    <clipPath id="ivan-eye-left-clip">
+      <ellipse cx="246" cy="236" rx="22" ry="25" />
+    </clipPath>
+    <clipPath id="ivan-eye-right-clip">
+      <ellipse cx="334" cy="236" rx="22" ry="25" />
+    </clipPath>
   </defs>
 
-  <!-- ======================================================== -->
-  <!-- 1. BACKGROUND AURA & GROUND SHADOW (#A7C7E7 / #E09B30)   -->
-  <!-- ======================================================== -->
-  <g id="bg-aura" class="rig-layer" transform-origin="300 320" style="transform-origin: 300px 320px;">
-    <circle cx="300" cy="300" r="245" fill="url(#ivan-aura-grad)" stroke="#68A8F0" stroke-width="4" stroke-opacity="0.7" />
-    <circle cx="300" cy="300" r="220" fill="none" stroke="#F59E0B" stroke-width="3.5" stroke-dasharray="18 14" stroke-opacity="0.85" />
-    <!-- Ground Cast Shadow -->
-    <ellipse cx="300" cy="542" rx="96" ry="14" fill="#1A3153" fill-opacity="0.18" />
+  <!-- 1. REACTIVE ACOUSTIC AURA (Pivot: 300, 320) -->
+  <g id="bg-aura" transform="translate(0, 0)">
+    <circle id="aura-ambient" cx="300" cy="320" r="236" fill="url(#ivan-aura-grad)" opacity="0.65" />
+    <circle id="aura-speaking" cx="300" cy="320" r="244" fill="url(#ivan-aura-amber)" opacity="0" />
+    <circle id="aura-ring-1" cx="300" cy="320" r="204" fill="none" stroke="#A7C7E7" stroke-width="2" stroke-opacity="0.24" stroke-dasharray="10 10" />
+    <circle id="aura-ring-2" cx="300" cy="320" r="234" fill="none" stroke="#E09B30" stroke-width="1.8" stroke-opacity="0" />
   </g>
 
-  <!-- ======================================================== -->
-  <!-- 2. TORSO, CHAMBRAY SHIRT, BELT, JEANS & SHOES            -->
-  <!-- ======================================================== -->
-  <g id="torso" class="rig-layer" transform-origin="300 430" style="transform-origin: 300px 430px;">
+  <!-- 2. GROUND SHADOW (cx=300, cy=518) -->
+  <g id="ground-shadow" transform="translate(0, 0)">
+    <ellipse cx="300" cy="518" rx="134" ry="20" fill="#1A3153" opacity="0.22" />
+  </g>
 
-    <!-- Rich Espresso Leather Shoes (#4E3220) -->
-    <g id="shoes">
-      <!-- Left Shoe -->
-      <path d="M 234 514 C 216 516 206 526 208 535 C 210 541 248 541 260 535 L 264 514 Z" fill="#4E3220" stroke="#1A3153" stroke-width="5.5" stroke-linejoin="round" />
-      <path d="M 214 526 Q 230 520 250 524" fill="none" stroke="#6E4730" stroke-width="3" stroke-linecap="round" />
-      <!-- Right Shoe -->
-      <path d="M 332 514 L 334 536 C 344 543 376 542 380 534 C 384 524 374 515 358 514 Z" fill="#4E3220" stroke="#1A3153" stroke-width="5.5" stroke-linejoin="round" />
-      <path d="M 344 524 Q 362 520 374 526" fill="none" stroke="#6E4730" stroke-width="3" stroke-linecap="round" />
-    </g>
+  <!-- 3. CURLED FLUFFY GOLDEN TAIL (Pivot: 398, 468) -->
+  <g id="tail-group" transform="rotate(0, 398, 468)">
+    <!-- Tail Base & Sweeping Plume -->
+    <path
+      d="M 384 468 C 414 480, 462 466, 480 426 C 494 394, 482 352, 444 344 C 424 340, 412 346, 416 355 C 436 364, 446 384, 438 408 C 432 426, 414 438, 386 436 Z"
+      fill="url(#ivan-fur-grad)"
+      stroke="#1A3153"
+      stroke-width="5.5"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <!-- Fluffy Tail Cel Shadow -->
+    <path
+      d="M 392 464 C 424 470, 458 452, 472 418 C 476 408, 478 396, 475 384 C 464 416, 440 444, 396 446 Z"
+      fill="#E6A654"
+      opacity="0.72"
+    />
+    <!-- Tail Outer Fur Tuft Accent -->
+    <path
+      d="M 466 368 C 474 374, 476 384, 470 392"
+      fill="none"
+      stroke="#FCE1AC"
+      stroke-width="4"
+      stroke-linecap="round"
+    />
+    <path
+      d="M 454 446 C 446 456, 434 462, 422 463"
+      fill="none"
+      stroke="#1A3153"
+      stroke-width="3.2"
+      stroke-linecap="round"
+      opacity="0.45"
+    />
+  </g>
 
-    <!-- Saturated Classic Indigo Denim Jeans (#2B63AC) -->
-    <g id="jeans">
-      <path d="M 238 422 L 362 422 C 366 456 364 490 362 520 L 330 520 L 302 464 L 296 464 L 268 520 L 232 520 C 230 490 234 456 238 422 Z" fill="#2B63AC" stroke="#1A3153" stroke-width="5.5" stroke-linejoin="round" />
-      <!-- Inner Leg Shading -->
-      <path d="M 294 464 L 268 520 L 258 520 L 286 458 Z" fill="#1E4B85" />
-      <path d="M 304 464 L 330 520 L 340 520 L 312 458 Z" fill="#1E4B85" />
-      <!-- Pocket Seams & Fly Details -->
-      <path d="M 236 446 Q 254 448 258 432" fill="none" stroke="#1A3153" stroke-width="4" stroke-linecap="round" />
-      <path d="M 364 446 Q 346 448 342 432" fill="none" stroke="#1A3153" stroke-width="4" stroke-linecap="round" />
-      <line x1="296" y1="434" x2="296" y2="462" stroke="#1A3153" stroke-width="4" stroke-linecap="round" />
-      <line x1="288" y1="458" x2="308" y2="458" stroke="#1A3153" stroke-width="3.5" stroke-linecap="round" />
-      <line x1="306" y1="468" x2="318" y2="468" stroke="#1A3153" stroke-width="3" stroke-linecap="round" />
-    </g>
+  <!-- 4. CHARACTER BODY ROOT (Breathing & Bounce Pivot: 300, 440) -->
+  <g id="character-body" transform="translate(0, 0)">
+    <!-- 4A. TORSO & COORDINATED TEACHER IVAN UNIFORM -->
+    <g id="torso-uniform">
+      <!-- Seated Dark Denim Jeans (Lower Body & Right Haunch) -->
+      <path
+        d="M 232 430 L 388 412 C 414 430, 424 466, 408 498 C 398 514, 372 518, 344 516 L 260 512 C 236 508, 224 482, 232 430 Z"
+        fill="url(#ivan-jeans-grad)"
+        stroke="#1A3153"
+        stroke-width="5.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+      <!-- Jeans Inner Shadow & Thigh Crease -->
+      <path
+        d="M 340 448 C 330 468, 336 496, 356 510"
+        fill="none"
+        stroke="#1A3153"
+        stroke-width="4.5"
+        stroke-linecap="round"
+      />
+      <!-- Rear Jeans Pocket Curve -->
+      <path
+        d="M 358 446 C 374 442, 392 446, 404 456"
+        fill="none"
+        stroke="#1A3153"
+        stroke-width="3.4"
+        stroke-linecap="round"
+      />
+      <!-- Front Jeans Fly & Center Seam -->
+      <path
+        d="M 272 448 L 272 496"
+        fill="none"
+        stroke="#1A3153"
+        stroke-width="3.2"
+        stroke-linecap="round"
+      />
+      <path
+        d="M 280 448 L 280 474 C 280 480, 276 484, 272 484"
+        fill="none"
+        stroke="#1A3153"
+        stroke-width="2.6"
+        stroke-linecap="round"
+      />
 
-    <!-- Neck Base (Vivid Warm Peach Skin #FFCC99) -->
-    <path d="M 276 310 L 324 310 L 320 348 L 280 348 Z" fill="#FFCC99" stroke="#1A3153" stroke-width="5" />
-    <path d="M 280 314 Q 300 326 320 314" fill="none" stroke="#F0A36A" stroke-width="4" />
+      <!-- Back-Right Seated Golden Paw Peeking Under Haunch -->
+      <path
+        d="M 336 508 C 336 492, 354 486, 374 488 C 390 490, 400 498, 398 510 C 396 518, 378 520, 356 520 C 342 520, 336 516, 336 508 Z"
+        fill="#F5C276"
+        stroke="#1A3153"
+        stroke-width="5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+      <path d="M 358 518 C 357 510, 360 504, 363 502" fill="none" stroke="#1A3153" stroke-width="3.5" stroke-linecap="round" />
+      <path d="M 376 518 C 376 510, 378 505, 380 503" fill="none" stroke="#1A3153" stroke-width="3.5" stroke-linecap="round" />
 
-    <!-- Vivid Sky-Blue Chambray Button-Up Shirt -->
-    <g id="shirt-body">
-      <path d="M 250 318 C 234 326 232 372 236 420 Q 300 432 364 420 C 368 372 366 326 350 318 Z" fill="url(#chambray-weave)" stroke="#1A3153" stroke-width="5.5" stroke-linejoin="round" />
-      <!-- Subtle Side Torso Shading -->
-      <path d="M 240 340 C 236 368 236 396 239 418 L 252 420 C 248 394 248 366 250 340 Z" fill="#5B9BD5" fill-opacity="0.35" />
-      <path d="M 360 340 C 364 368 364 396 361 418 L 348 420 C 352 394 352 366 350 340 Z" fill="#5B9BD5" fill-opacity="0.35" />
+      <!-- Hidden Rear-Left Paw Accent -->
+      <path
+        d="M 244 504 C 244 494, 256 490, 270 492 C 280 494, 286 500, 284 510 C 282 515, 258 516, 244 512 Z"
+        fill="#E6A654"
+        stroke="#1A3153"
+        stroke-width="4.5"
+        stroke-linejoin="round"
+      />
 
-      <!-- Open V-Neck Skin Triangle -->
-      <polygon points="285,316 296,342 315,316" fill="#FFCC99" stroke="#1A3153" stroke-width="5" stroke-linejoin="round" />
-
-      <!-- Shirt Collar Flaps (#74B3F0) -->
-      <polygon points="274,315 268,339 291,330 285,316" fill="#74B3F0" stroke="#1A3153" stroke-width="4.5" stroke-linejoin="round" />
-      <polygon points="326,315 332,339 309,330 315,316" fill="#74B3F0" stroke="#1A3153" stroke-width="4.5" stroke-linejoin="round" />
-
-      <!-- Center Placket & 4 Buttons -->
-      <path d="M 296 342 Q 293 382 294 422" fill="none" stroke="#1A3153" stroke-width="4" stroke-linecap="round" />
-      <circle cx="299" cy="355" r="3" fill="#1A3153" />
-      <circle cx="298" cy="374" r="3" fill="#1A3153" />
-      <circle cx="298" cy="393" r="3" fill="#1A3153" />
-      <circle cx="298" cy="411" r="3" fill="#1A3153" />
-    </g>
-
-    <!-- Rich Saddle-Brown Leather Belt & Silver Buckle (#7C4722) -->
-    <g id="belt">
-      <path d="M 235 415 Q 300 429 365 415 L 364 427 Q 300 441 236 427 Z" fill="#7C4722" stroke="#1A3153" stroke-width="4.5" stroke-linejoin="round" />
+      <!-- Brown Leather Belt + Metallic Square Buckle -->
+      <path
+        d="M 232 426 C 276 440, 344 436, 396 406 L 403 418 C 348 450, 276 454, 230 440 Z"
+        fill="#7C4F2B"
+        stroke="#1A3153"
+        stroke-width="4.5"
+        stroke-linejoin="round"
+      />
       <!-- Belt Loops -->
-      <rect x="252" y="417" width="6" height="13" rx="2" fill="#1A3153" />
-      <rect x="342" y="417" width="6" height="13" rx="2" fill="#1A3153" />
-      <!-- Belt Buckle -->
-      <rect x="282" y="420" width="24" height="12" rx="3" fill="#FAFAFA" stroke="#1A3153" stroke-width="4" />
-      <rect x="288" y="423" width="12" height="6" rx="1.5" fill="#7C4722" />
-    </g>
-  </g>
+      <rect x="242" y="427" width="8" height="17" rx="2" fill="#2C4C78" stroke="#1A3153" stroke-width="3" />
+      <rect x="372" y="414" width="8" height="17" rx="2" transform="rotate(-18 376 422)" fill="#2C4C78" stroke="#1A3153" stroke-width="3" />
+      <!-- Metallic Square Buckle -->
+      <rect x="260" y="432" width="22" height="17" rx="3.5" fill="#A7C7E7" stroke="#1A3153" stroke-width="3.8" />
+      <rect x="266" y="436" width="10" height="9" rx="1.5" fill="#7C4F2B" stroke="#1A3153" stroke-width="2.2" />
 
-  <!-- ======================================================== -->
-  <!-- 3. LEFT ARM & ROLLED CUFF + COMPACT CEFR PROP            -->
-  <!-- ======================================================== -->
-  <g id="left-arm-prop" class="rig-layer" transform-origin="242 332" style="transform-origin: 242px 332px;">
-    <!-- Left Forearm & Hand (Vivid Warm Peach Skin #FFCC99) -->
-    <path d="M 206 386 C 202 406 202 426 208 438 C 214 447 232 446 234 432 C 236 418 234 402 234 388 Z" fill="#FFCC99" stroke="#1A3153" stroke-width="5.5" stroke-linejoin="round" />
-    <!-- Inner Arm Shading & Finger Curl -->
-    <path d="M 228 390 C 230 408 230 424 226 436" fill="none" stroke="#F59E6C" stroke-width="4" stroke-linecap="round" />
-    <path d="M 216 423 C 216 434 225 435 225 422" fill="none" stroke="#1A3153" stroke-width="4" stroke-linecap="round" />
+      <!-- Collared Light-Blue Button-Up Shirt Body -->
+      <path
+        d="M 222 318 C 202 338, 194 378, 198 418 C 214 432, 248 438, 288 438 C 334 438, 376 428, 400 404 C 394 366, 374 334, 348 310 Z"
+        fill="url(#ivan-shirt-grad)"
+        stroke="#1A3153"
+        stroke-width="5.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+      <!-- Shirt Subtle Soft Denim Side Shading -->
+      <path
+        d="M 352 342 C 366 368, 372 396, 368 418 C 382 414, 392 408, 398 402 C 390 368, 372 336, 348 314 Z"
+        fill="#A7C7E7"
+        opacity="0.55"
+      />
+      <!-- Center Button Placket & 3 Subtle Buttons -->
+      <path
+        d="M 264 342 C 258 374, 258 406, 264 436"
+        fill="none"
+        stroke="#1A3153"
+        stroke-width="3.8"
+        stroke-linecap="round"
+      />
+      <circle cx="271" cy="368" r="3.4" fill="#8EB2D6" />
+      <circle cx="270" cy="392" r="3.4" fill="#8EB2D6" />
+      <circle cx="272" cy="416" r="3.4" fill="#8EB2D6" />
 
-    <!-- Left Short Sleeve & Vivid Rolled Cuff -->
-    <path d="M 248 320 C 224 328 210 352 206 380 L 238 384 L 242 348 Z" fill="url(#chambray-weave)" stroke="#1A3153" stroke-width="5.5" stroke-linejoin="round" />
-    <path d="M 201 374 Q 220 371 239 379 L 237 392 Q 219 385 201 388 Z" fill="#74B3F0" stroke="#1A3153" stroke-width="5" stroke-linejoin="round" />
+      <!-- Shirt Collar V-Neck Golden Chest Fur -->
+      <path
+        d="M 244 316 L 265 344 L 288 320 Z"
+        fill="#E6A654"
+      />
 
-    <!-- Floating / Clip-On Mini CEFR Badge Prop -->
-    <g transform="translate(116, 388) rotate(-6)">
-      <rect x="0" y="0" width="76" height="54" rx="10" fill="#FAFAFA" stroke="#1A3153" stroke-width="4" />
-      <rect x="6" y="6" width="64" height="18" rx="6" fill="#1A3153" />
-      <text x="38" y="19" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="9.5" fill="#F59E0B">CEFR A1-C1</text>
-      <text x="12" y="38" font-family="Montserrat, sans-serif" font-weight="700" font-size="10" fill="#1A3153">English</text>
-      <path d="M 54 31 L 59 36 L 67 27" fill="none" stroke="#F59E0B" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
-    </g>
-  </g>
-
-  <!-- ======================================================== -->
-  <!-- 4. RIGHT ARM GESTURE (PIVOTS AT SHOULDER: 358, 332)      -->
-  <!-- ======================================================== -->
-  <g id="right-arm-gesture" class="rig-layer" transform-origin="358 332" style="transform-origin: 358px 332px;">
-    <!-- Right Forearm & Hand (Vivid Warm Peach Skin #FFCC99) -->
-    <path d="M 394 386 C 398 406 398 426 392 438 C 386 447 368 446 366 432 C 364 418 366 402 366 388 Z" fill="#FFCC99" stroke="#1A3153" stroke-width="5.5" stroke-linejoin="round" />
-    <path d="M 372 390 C 370 408 370 424 374 436" fill="none" stroke="#F59E6C" stroke-width="4" stroke-linecap="round" />
-    <!-- Thumb Tucked Detail -->
-    <path d="M 366 420 C 372 424 374 432 368 436" fill="none" stroke="#1A3153" stroke-width="4" stroke-linecap="round" />
-
-    <!-- Right Short Sleeve & Rolled Cuff -->
-    <path d="M 352 320 C 376 328 390 352 394 380 L 362 384 L 358 348 Z" fill="url(#chambray-weave)" stroke="#1A3153" stroke-width="5.5" stroke-linejoin="round" />
-    <path d="M 361 379 Q 380 371 399 374 L 399 388 Q 381 385 363 392 Z" fill="#74B3F0" stroke="#1A3153" stroke-width="5" stroke-linejoin="round" />
-  </g>
-
-  <!-- ======================================================== -->
-  <!-- 5. HEAD GROUP (VIVID SKIN, ESPRESSO HAIR, BROWS, MIC)    -->
-  <!-- ======================================================== -->
-  <g id="head-group" class="rig-layer" transform-origin="300 310" style="transform-origin: 300px 310px;">
-
-    <!-- Rounded Side Ears (Vivid Warm Peach Skin #FFCC99 + Inner Shading) -->
-    <g id="ears">
-      <circle cx="188" cy="252" r="24" fill="#FFCC99" stroke="#1A3153" stroke-width="6" />
-      <circle cx="188" cy="252" r="12" fill="#F59E6C" fill-opacity="0.45" />
-      <circle cx="412" cy="252" r="24" fill="#FFCC99" stroke="#1A3153" stroke-width="6" />
-      <circle cx="412" cy="252" r="12" fill="#F59E6C" fill-opacity="0.45" />
+      <!-- Shirt Folded Collar Flaps -->
+      <path
+        d="M 224 316 C 234 328, 244 342, 254 352 C 258 344, 263 336, 266 334 C 254 322, 244 314, 232 308 Z"
+        fill="#DCECFD"
+        stroke="#1A3153"
+        stroke-width="4.8"
+        stroke-linejoin="round"
+      />
+      <path
+        d="M 352 310 C 338 334, 314 348, 286 356 C 280 348, 274 340, 270 336 C 296 328, 326 318, 342 302 Z"
+        fill="#DCECFD"
+        stroke="#1A3153"
+        stroke-width="4.8"
+        stroke-linejoin="round"
+      />
     </g>
 
-    <!-- Wide Rounded-Square Chibi Head (Vivid Warm Peach #FFCC99) -->
-    <path d="M 192 170 C 188 232 190 278 214 300 C 238 318 268 322 300 322 C 332 322 362 318 386 300 C 410 278 412 232 408 170 C 404 130 360 116 300 116 C 240 116 196 130 192 170 Z" fill="#FFCC99" stroke="#1A3153" stroke-width="6" stroke-linejoin="round" />
-
-    <!-- Subtle Forehead & Chin Warm Shading + Rosy Cheek Glow -->
-    <path d="M 218 296 Q 300 318 382 296" fill="none" stroke="#F59E6C" stroke-width="5" stroke-linecap="round" stroke-opacity="0.55" />
-    <ellipse cx="220" cy="266" rx="16" ry="9" fill="#F58258" fill-opacity="0.32" />
-    <ellipse cx="380" cy="266" rx="16" ry="9" fill="#F58258" fill-opacity="0.32" />
-
-    <!-- Rich Warm Espresso-Chestnut Hair (#4E3426 with #634332 Crown Highlight) -->
-    <g id="hair">
-      <path d="M 192 252
-               C 182 234 176 206 174 178
-               C 170 144 182 126 198 120
-               C 194 106 198 92 204 88
-               C 214 96 226 96 238 88
-               C 258 72 288 70 318 76
-               C 356 72 396 84 410 118
-               C 424 136 428 166 420 196
-               C 420 218 416 238 408 252
-               L 404 206
-               C 394 196 390 176 388 152
-               C 348 160 256 160 206 150
-               C 192 164 190 190 192 208
-               Z" fill="#4E3426" stroke="#1A3153" stroke-width="6" stroke-linejoin="round" />
-
-      <!-- Warm Chestnut Top Crown Sheen -->
-      <path d="M 224 104 C 258 84 338 84 384 110 C 362 126 254 128 224 104 Z" fill="#684736" />
-
-      <!-- Interior Hair Parting Creases & Sideburn Lines -->
-      <path d="M 262 118 Q 270 142 280 156" fill="none" stroke="#1A3153" stroke-width="4.5" stroke-linecap="round" />
-      <path d="M 348 124 Q 338 144 322 156" fill="none" stroke="#1A3153" stroke-width="4.5" stroke-linecap="round" />
-      <path d="M 176 192 Q 184 198 191 200" fill="none" stroke="#1A3153" stroke-width="4" stroke-linecap="round" />
-      <path d="M 404 198 Q 412 202 418 198" fill="none" stroke="#1A3153" stroke-width="4" stroke-linecap="round" />
+    <!-- 4B. LEFT FRONT PAW & ROLLED SLEEVE CUFF (Pivot: 246, 468) -->
+    <g id="left-paw" transform="translate(0, 0)">
+      <!-- Golden Left Front Leg & Seated Paw -->
+      <path
+        d="M 210 426 C 210 456, 210 482, 200 498 C 194 508, 198 518, 212 520 L 242 520 C 254 518, 258 506, 254 494 C 250 474, 250 452, 250 428 Z"
+        fill="url(#ivan-fur-grad)"
+        stroke="#1A3153"
+        stroke-width="5.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+      <!-- Paw Soft Shadow & Toe Lines -->
+      <path d="M 238 438 C 242 464, 244 492, 242 516" fill="none" stroke="#E6A654" stroke-width="5" stroke-linecap="round" opacity="0.7" />
+      <path d="M 213 518 C 213 508, 215 501, 218 498" fill="none" stroke="#1A3153" stroke-width="3.8" stroke-linecap="round" />
+      <path d="M 231 518 C 231 508, 232 502, 234 499" fill="none" stroke="#1A3153" stroke-width="3.8" stroke-linecap="round" />
+      <!-- Rolled Left Shirt Sleeve Cuff -->
+      <path
+        d="M 196 410 C 212 414, 236 414, 252 418 C 254 426, 252 436, 246 438 C 228 434, 208 434, 196 428 C 192 422, 192 414, 196 410 Z"
+        fill="#DCECFD"
+        stroke="#1A3153"
+        stroke-width="4.8"
+        stroke-linejoin="round"
+      />
+      <path d="M 200 422 C 216 425, 234 426, 247 428" fill="none" stroke="#A7C7E7" stroke-width="3" stroke-linecap="round" />
     </g>
 
-    <!-- Bold Confident Angled Eyebrows -->
-    <g id="eyebrows">
-      <path d="M 212 197 C 232 197 252 204 265 215 C 248 211 228 205 212 202 Z" fill="#23160F" stroke="#1A3153" stroke-width="2" stroke-linejoin="round" />
-      <path d="M 388 197 C 368 197 348 204 335 215 C 352 211 372 205 388 202 Z" fill="#23160F" stroke="#1A3153" stroke-width="2" stroke-linejoin="round" />
+    <!-- 4C. RIGHT FRONT PAW & ROLLED SLEEVE CUFF (Pivot: 322, 468) -->
+    <g id="right-paw" transform="translate(0, 0)">
+      <!-- Right Sleeve Upper Shape -->
+      <path
+        d="M 294 366 C 288 386, 288 408, 290 422 L 348 424 C 352 404, 352 380, 344 360"
+        fill="url(#ivan-shirt-grad)"
+        stroke="#1A3153"
+        stroke-width="4.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+      <!-- Golden Right Front Leg & Seated Paw -->
+      <path
+        d="M 296 432 C 296 462, 294 486, 284 502 C 278 514, 284 524, 300 526 L 330 526 C 344 524, 348 512, 344 496 C 340 474, 340 454, 342 432 Z"
+        fill="url(#ivan-fur-grad)"
+        stroke="#1A3153"
+        stroke-width="5.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+      <!-- Paw Highlight & Shadow -->
+      <path d="M 330 442 C 334 468, 334 496, 332 520" fill="none" stroke="#E6A654" stroke-width="5.5" stroke-linecap="round" opacity="0.7" />
+      <path d="M 300 524 C 300 513, 302 505, 306 502" fill="none" stroke="#1A3153" stroke-width="3.8" stroke-linecap="round" />
+      <path d="M 318 524 C 318 513, 319 506, 322 503" fill="none" stroke="#1A3153" stroke-width="3.8" stroke-linecap="round" />
+      <!-- Rolled Right Shirt Sleeve Cuff -->
+      <path
+        d="M 288 416 C 308 410, 336 412, 354 420 C 356 430, 354 440, 346 442 C 328 436, 306 436, 288 438 C 284 432, 284 422, 288 416 Z"
+        fill="#DCECFD"
+        stroke="#1A3153"
+        stroke-width="4.8"
+        stroke-linejoin="round"
+      />
+      <path d="M 294 428 C 312 424, 332 426, 348 431" fill="none" stroke="#A7C7E7" stroke-width="3" stroke-linecap="round" />
     </g>
 
-    <!-- ======================================================== -->
-    <!-- 6A. EYES OPEN LAYER (Deep Espresso/Navy Oval Eyes)       -->
-    <!-- ======================================================== -->
-    <g id="eyes-open" class="rig-layer" transform-origin="300 240" style="transform-origin: 300px 240px;" opacity="1">
-      <path d="M 218 227 Q 242 214 264 229" fill="none" stroke="#1A3153" stroke-width="5" stroke-linecap="round" />
-      <ellipse cx="244" cy="242" rx="14" ry="18" fill="#1A2436" />
-      <circle cx="240" cy="235" r="3.5" fill="#FAFAFA" fill-opacity="0.85" />
+    <!-- 4D. HEAD GROUP (Pivot: 300, 328) -->
+    <g id="head-group" transform="rotate(0, 300, 328)">
+      <!-- Independent Floppy Left Ear (Pivot: 212, 188) -->
+      <g id="ear-left" transform="rotate(0, 212, 188)">
+        <path
+          d="M 226 164 C 202 158, 178 172, 162 194 C 150 212, 136 226, 134 242 C 134 252, 144 252, 146 258 C 148 272, 152 292, 162 298 C 174 304, 190 294, 198 276 C 206 258, 212 232, 224 204 Z"
+          fill="url(#ivan-ear-grad)"
+          stroke="#1A3153"
+          stroke-width="5.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+        <!-- Inner Ear Fur Strokes & Highlight -->
+        <path d="M 200 184 C 180 202, 166 232, 166 266" fill="none" stroke="#FCE1AC" stroke-width="5" stroke-linecap="round" opacity="0.8" />
+        <path d="M 184 216 L 172 234 L 182 232 L 170 256" fill="none" stroke="#D99441" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
 
-      <path d="M 336 229 Q 358 214 382 227" fill="none" stroke="#1A3153" stroke-width="5" stroke-linecap="round" />
-      <ellipse cx="356" cy="242" rx="14" ry="18" fill="#1A2436" />
-      <circle cx="352" cy="235" r="3.5" fill="#FAFAFA" fill-opacity="0.85" />
-    </g>
+      <!-- Independent Floppy Right Ear (Pivot: 388, 188) -->
+      <g id="ear-right" transform="rotate(0, 388, 188)">
+        <path
+          d="M 366 164 C 392 158, 418 174, 434 198 C 446 218, 460 232, 460 248 C 460 256, 450 258, 448 264 C 446 280, 440 298, 428 304 C 414 310, 398 298, 390 280 C 382 262, 378 232, 368 204 Z"
+          fill="url(#ivan-ear-grad)"
+          stroke="#1A3153"
+          stroke-width="5.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+        <!-- Inner Ear Fur Strokes & Highlight -->
+        <path d="M 396 184 C 416 204, 430 236, 428 270" fill="none" stroke="#FCE1AC" stroke-width="5" stroke-linecap="round" opacity="0.8" />
+        <path d="M 410 218 L 422 238 L 412 236 L 424 258" fill="none" stroke="#D99441" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
 
-    <!-- ======================================================== -->
-    <!-- 6B. EYES BLINK LAYER (Toggle opacity: 1)                 -->
-    <!-- ======================================================== -->
-    <g id="eyes-blink" class="rig-layer" transform-origin="300 240" style="transform-origin: 300px 240px;" opacity="0">
-      <path d="M 222 244 Q 244 256 264 244" fill="none" stroke="#1A3153" stroke-width="5.5" stroke-linecap="round" />
-      <path d="M 336 244 Q 356 256 378 244" fill="none" stroke="#1A3153" stroke-width="5.5" stroke-linecap="round" />
-    </g>
+      <!-- Face Base: Golden Retriever Fluffy Head Silhouette + Cel Shading -->
+      <g id="face-base" transform="translate(0, 0)">
+        <path
+          d="M 278 134 C 276 122, 282 114, 294 120 C 314 126, 336 130, 354 142 C 378 158, 394 186, 394 218 C 394 236, 396 254, 402 266 C 396 270, 394 276, 396 282 C 386 290, 378 294, 372 302 C 354 318, 326 326, 294 326 C 260 326, 232 316, 214 298 C 206 292, 198 286, 192 278 C 198 270, 196 264, 192 258 C 200 244, 200 226, 202 208 C 204 176, 224 150, 250 138 C 258 134, 268 134, 278 134 Z"
+          fill="url(#ivan-fur-grad)"
+          stroke="#1A3153"
+          stroke-width="5.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
 
-    <!-- Minimalist Curved Chibi Nose Tick -->
-    <path d="M 297 256 C 293 263 294 268 300 270" fill="none" stroke="#1A3153" stroke-width="3.8" stroke-linecap="round" />
+        <!-- Soft Lower Cheek & Chin Cel Shadow -->
+        <path
+          d="M 206 280 C 228 308, 260 320, 296 320 C 334 320, 366 306, 384 280 C 364 300, 332 310, 296 310 C 260 310, 228 300, 206 280 Z"
+          fill="#E6A654"
+          opacity="0.82"
+        />
+        <!-- Top Forehead Warm Specular Highlight -->
+        <ellipse cx="294" cy="166" rx="58" ry="26" fill="#FCE1AC" opacity="0.65" />
+        <!-- Cute Forehead Fur Tuft Stroke -->
+        <path d="M 274 158 L 280 170 L 286 160 L 290 174" fill="none" stroke="#D99441" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.72" />
+        <!-- Soft Golden Muzzle Highlight Pad -->
+        <ellipse cx="292" cy="274" rx="46" ry="30" fill="#FCE1AC" opacity="0.58" />
 
-    <!-- ======================================================== -->
-    <!-- 7A. MOUTH VISEME: SMILE (Exact Asymmetric Smirk)         -->
-    <!-- ======================================================== -->
-    <g id="mouth-smile" class="rig-layer" transform-origin="300 280" style="transform-origin: 300px 280px;" opacity="1">
-      <path d="M 275 283 Q 304 288 326 273" fill="none" stroke="#1A3153" stroke-width="4.5" stroke-linecap="round" />
-      <path d="M 323 268 Q 329 272 328 278" fill="none" stroke="#1A3153" stroke-width="3.8" stroke-linecap="round" />
-    </g>
+        <!-- Subtle Cheek Blush (Enhanced in Happy State) -->
+        <ellipse id="cheek-blush-left" cx="226" cy="270" rx="16" ry="9" fill="#F2947E" opacity="0.22" />
+        <ellipse id="cheek-blush-right" cx="358" cy="270" rx="16" ry="9" fill="#F2947E" opacity="0.22" />
 
-    <!-- ======================================================== -->
-    <!-- 7B. MOUTH VISEME: IDLE (Gentle Neutral Line)             -->
-    <!-- ======================================================== -->
-    <g id="mouth-idle" class="rig-layer" transform-origin="300 280" style="transform-origin: 300px 280px;" opacity="0">
-      <path d="M 284 283 Q 300 287 316 281" fill="none" stroke="#1A3153" stroke-width="4.5" stroke-linecap="round" />
-    </g>
+        <!-- Dark Navy Rounded Puppy Nose with Specular Glint -->
+        <path
+          d="M 272 260 C 272 250, 310 250, 310 260 C 310 272, 298 278, 291 278 C 284 278, 272 272, 272 260 Z"
+          fill="#1A3153"
+        />
+        <ellipse cx="286" cy="257" rx="8.5" ry="3.4" fill="#FAFAFA" opacity="0.78" />
+        <!-- Nose Bridge Line to Mouth -->
+        <path d="M 291 277 L 291 287" stroke="#1A3153" stroke-width="4.5" stroke-linecap="round" />
+      </g>
 
-    <!-- ======================================================== -->
-    <!-- 7C. MOUTH VISEME: TALK OPEN (Active Speaking Sync)       -->
-    <!-- ======================================================== -->
-    <g id="mouth-talk-open" class="rig-layer" transform-origin="300 280" style="transform-origin: 300px 280px;" opacity="0">
-      <path d="M 280 278 Q 300 275 320 278 C 322 294 312 302 300 302 C 288 302 278 294 280 278 Z" fill="#1A3153" stroke="#1A3153" stroke-width="3.5" stroke-linejoin="round" />
-      <ellipse cx="300" cy="295" rx="10" ry="5" fill="#F06449" />
-    </g>
+      <!-- Expressive Curved Eyebrows -->
+      <g id="eyebrows-left" transform="translate(0, 0)">
+        <path d="M 230 198 C 240 191, 254 191, 264 197" fill="none" stroke="#D99441" stroke-width="7.5" stroke-linecap="round" />
+      </g>
+      <g id="eyebrows-right" transform="translate(0, 0)">
+        <path d="M 320 197 C 330 191, 344 191, 354 198" fill="none" stroke="#D99441" stroke-width="7.5" stroke-linecap="round" />
+      </g>
 
-    <!-- Sleek Low-Profile Coach Headset Microphone -->
-    <g id="headset-mic">
-      <rect x="166" y="236" width="14" height="32" rx="7" fill="#1A3153" stroke="#FAFAFA" stroke-width="2" />
-      <circle cx="173" cy="252" r="4" fill="#F59E0B" />
-      <path d="M 173 266 C 180 290 212 298 252 292" fill="none" stroke="#4A5568" stroke-width="4.5" stroke-linecap="round" />
-      <rect x="248" y="286" width="14" height="10" rx="5" fill="#F59E0B" stroke="#1A3153" stroke-width="3" />
+      <!-- Open Expressive Puppy Eyes with Clipped Gaze-Tracking Irises -->
+      <g id="eyes-open" opacity="1">
+        <!-- Left Eye Base -->
+        <ellipse cx="246" cy="236" rx="22" ry="25" fill="#1A3153" />
+        <g clip-path="url(#ivan-eye-left-clip)">
+          <g id="eye-left-iris" transform="translate(0, 0)">
+            <ellipse cx="246" cy="251" rx="15" ry="11" fill="#394A7A" />
+            <circle cx="253" cy="227" r="7.5" fill="#FAFAFA" />
+            <circle cx="239" cy="245" r="3.2" fill="#FAFAFA" opacity="0.9" />
+          </g>
+        </g>
+
+        <!-- Right Eye Base -->
+        <ellipse cx="334" cy="236" rx="22" ry="25" fill="#1A3153" />
+        <g clip-path="url(#ivan-eye-right-clip)">
+          <g id="eye-right-iris" transform="translate(0, 0)">
+            <ellipse cx="334" cy="251" rx="15" ry="11" fill="#394A7A" />
+            <circle cx="341" cy="227" r="7.5" fill="#FAFAFA" />
+            <circle cx="327" cy="245" r="3.2" fill="#FAFAFA" opacity="0.9" />
+          </g>
+        </g>
+      </g>
+
+      <!-- Natural Blink Eyelids (130ms blink) -->
+      <g id="eyes-blink" opacity="0">
+        <path d="M 224 238 C 234 247, 258 247, 268 238" fill="none" stroke="#1A3153" stroke-width="6" stroke-linecap="round" />
+        <path d="M 312 238 C 322 247, 346 247, 356 238" fill="none" stroke="#1A3153" stroke-width="6" stroke-linecap="round" />
+      </g>
+
+      <!-- Joyful Happy Smiling Eyes (^ ^) -->
+      <g id="eyes-happy" opacity="0">
+        <path d="M 226 242 C 236 224, 256 224, 266 242" fill="none" stroke="#1A3153" stroke-width="6.5" stroke-linecap="round" />
+        <path d="M 314 242 C 324 224, 344 224, 354 242" fill="none" stroke="#1A3153" stroke-width="6.5" stroke-linecap="round" />
+      </g>
+
+      <!-- 6 REAL-TIME AUDIO-DRIVEN MOUTH VISEMES -->
+      <g id="mouth-visemes">
+        <!-- 1. Rest (:3 warm puppy smile) -->
+        <g id="mouth-rest" opacity="1">
+          <path d="M 258 286 C 262 300, 284 300, 291 287 C 298 300, 320 300, 324 286" fill="none" stroke="#1A3153" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+
+        <!-- 2. Parted (tiny breath / soft consonant) -->
+        <g id="mouth-parted" opacity="0">
+          <ellipse cx="291" cy="296" rx="9" ry="5.5" fill="#3D1D2B" stroke="#1A3153" stroke-width="3.2" />
+          <path d="M 260 286 C 264 298, 284 298, 291 287 C 298 298, 318 298, 322 286" fill="none" stroke="#1A3153" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+
+        <!-- 3. Open Small (e / i vowel) -->
+        <g id="mouth-open-sm" opacity="0">
+          <path d="M 274 292 C 276 308, 306 308, 308 292 Z" fill="#3D1D2B" stroke="#1A3153" stroke-width="4" stroke-linejoin="round" />
+          <ellipse cx="291" cy="303" rx="9" ry="4" fill="#F28B94" />
+          <path d="M 260 285 C 264 297, 284 297, 291 287 C 298 297, 318 297, 322 285" fill="none" stroke="#1A3153" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+
+        <!-- 4. Open Medium (a / o syllable with pink tongue) -->
+        <g id="mouth-open-md" opacity="0">
+          <path d="M 270 291 C 272 316, 310 316, 312 291 Z" fill="#3D1D2B" stroke="#1A3153" stroke-width="4.2" stroke-linejoin="round" />
+          <path d="M 278 307 C 284 301, 298 301, 304 307 C 298 313, 284 313, 278 307 Z" fill="#F28B94" />
+          <path d="M 258 284 C 263 296, 284 296, 291 286 C 298 296, 319 296, 324 284" fill="none" stroke="#1A3153" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+
+        <!-- 5. Open Large (emphatic syllable / cheerful puppy laugh) -->
+        <g id="mouth-open-lg" opacity="0">
+          <path d="M 266 289 C 268 322, 314 322, 316 289 Z" fill="#3D1D2B" stroke="#1A3153" stroke-width="4.5" stroke-linejoin="round" />
+          <path d="M 275 307 C 283 299, 299 299, 307 307 C 301 317, 281 317, 275 307 Z" fill="#F28B94" />
+          <path d="M 256 283 C 262 295, 283 295, 291 285 C 299 295, 320 295, 326 283" fill="none" stroke="#1A3153" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+
+        <!-- 6. Broad Proud Happy Smile -->
+        <g id="mouth-smile" opacity="0">
+          <path d="M 272 292 C 276 314, 306 314, 310 292 Z" fill="#F28B94" stroke="#1A3153" stroke-width="4.2" stroke-linejoin="round" />
+          <path d="M 254 283 C 260 299, 283 299, 291 286 C 299 299, 322 299, 328 283" fill="none" stroke="#1A3153" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+      </g>
     </g>
   </g>
 </svg>

@@ -6,6 +6,7 @@ import { useTranslation } from '../modules/i18n/languageStore';
 import { StudentPlan } from '../modules/auth/types';
 import { Badge, Button } from '../design-system/astryx';
 import { useScrollLock } from '../hooks/useScrollLock';
+import { RiggedCharacter } from './RiggedCharacter';
 
 export const PlanApprovedModal: React.FC = () => {
   const { user, pendingPlanModal, ackPlanNotification, dismissPlanModal } = useAuthStore();
@@ -141,17 +142,13 @@ export const PlanApprovedModal: React.FC = () => {
           }}
         />
 
-        {/* Visual Header: Chibi Teacher Ivan Mascot + Amber Badge */}
+        {/* Visual Header: Golden Retriever Teacher Ivan Mascot + Amber Badge */}
         <div className="relative flex flex-col items-center">
           <div className="w-32 h-32 sm:w-36 sm:h-36 relative flex items-center justify-center rounded-2xl p-1">
-            <img
-              src="/assets/characters/teacher-ivan-rig.svg"
-              alt="Teacher Ivan Mascot"
-              className="w-full h-full object-contain drop-shadow-lg"
-              onError={(e) => {
-                // Fallback to /assets/teacher-ivan-rig.svg if characters directory path differs
-                (e.target as HTMLImageElement).src = '/assets/teacher-ivan-rig.svg';
-              }}
+            <RiggedCharacter
+              persona="teacher-ivan"
+              state="happy"
+              className="w-full h-full"
             />
           </div>
 

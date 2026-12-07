@@ -8,6 +8,71 @@ export type StudyGoalKey =
   | 'ielts-prep'
   | 'business-executive';
 
+export type WeekdayKey =
+  | 'Monday'
+  | 'Tuesday'
+  | 'Wednesday'
+  | 'Thursday'
+  | 'Friday';
+
+export interface WeekdayScheduleMeta {
+  unitNumber: 1 | 2 | 3 | 4 | 5;
+  slug: 'mon' | 'tue' | 'wed' | 'thu' | 'fri';
+  dayOfWeek: WeekdayKey;
+  dayLabelEn: string;
+  dayLabelEs: string;
+  shortDayEn: string;
+  shortDayEs: string;
+}
+
+export const WEEKDAY_SCHEDULE: WeekdayScheduleMeta[] = [
+  {
+    unitNumber: 1,
+    slug: 'mon',
+    dayOfWeek: 'Monday',
+    dayLabelEn: 'Monday',
+    dayLabelEs: 'Lunes',
+    shortDayEn: 'Mon',
+    shortDayEs: 'Lun',
+  },
+  {
+    unitNumber: 2,
+    slug: 'tue',
+    dayOfWeek: 'Tuesday',
+    dayLabelEn: 'Tuesday',
+    dayLabelEs: 'Martes',
+    shortDayEn: 'Tue',
+    shortDayEs: 'Mar',
+  },
+  {
+    unitNumber: 3,
+    slug: 'wed',
+    dayOfWeek: 'Wednesday',
+    dayLabelEn: 'Wednesday',
+    dayLabelEs: 'Miércoles',
+    shortDayEn: 'Wed',
+    shortDayEs: 'Mié',
+  },
+  {
+    unitNumber: 4,
+    slug: 'thu',
+    dayOfWeek: 'Thursday',
+    dayLabelEn: 'Thursday',
+    dayLabelEs: 'Jueves',
+    shortDayEn: 'Thu',
+    shortDayEs: 'Jue',
+  },
+  {
+    unitNumber: 5,
+    slug: 'fri',
+    dayOfWeek: 'Friday',
+    dayLabelEn: 'Friday',
+    dayLabelEs: 'Viernes',
+    shortDayEn: 'Fri',
+    shortDayEs: 'Vie',
+  },
+];
+
 export type NodePedagogicalRole =
   | 'foundation'
   | 'collocations'
@@ -169,8 +234,12 @@ export interface PathLessonNode {
   goalKey: StudyGoalKey;
   sectionId: string;
   sectionNumber: number;
+  weekNumber: number;
   unitId: string;
   unitNumber: number;
+  dayOfWeek: WeekdayKey;
+  dayLabelEn: string;
+  dayLabelEs: string;
   lessonNumber: number;
   pedagogicalRole: NodePedagogicalRole;
   kind: 'lesson' | 'review';
@@ -192,7 +261,13 @@ export interface PathLessonNode {
 export interface PathUnit {
   id: string;
   sectionId: string;
+  weekNumber: number;
   unitNumber: number;
+  dayOfWeek: WeekdayKey;
+  dayLabelEn: string;
+  dayLabelEs: string;
+  shortDayEn: string;
+  shortDayEs: string;
   cefrCode: string;
   cefrBand: CefrBand;
   titleEn: string;
@@ -208,11 +283,14 @@ export interface PathSection {
   id: string;
   goalKey: StudyGoalKey;
   sectionNumber: number;
+  weekNumber: number;
   cefrBand: CefrBand;
   titleEn: string;
   titleEs: string;
   descriptionEn: string;
   descriptionEs: string;
+  milestoneEn: string;
+  milestoneEs: string;
   units: PathUnit[];
 }
 
@@ -309,8 +387,12 @@ export function compileGoalSections(specs: GoalUnitSpec[]): PathSection[] {
         goalKey: spec.goalKey,
         sectionId,
         sectionNumber: spec.sectionNumber,
+        weekNumber: spec.sectionNumber,
         unitId,
         unitNumber: 1,
+        dayOfWeek: 'Monday',
+        dayLabelEn: 'Monday',
+        dayLabelEs: 'Lunes',
         lessonNumber: meta.lessonNumber,
         pedagogicalRole: meta.role,
         kind: meta.kind,
@@ -337,7 +419,13 @@ export function compileGoalSections(specs: GoalUnitSpec[]): PathSection[] {
     const unit: PathUnit = {
       id: unitId,
       sectionId,
+      weekNumber: spec.sectionNumber,
       unitNumber: 1,
+      dayOfWeek: 'Monday',
+      dayLabelEn: 'Monday',
+      dayLabelEs: 'Lunes',
+      shortDayEn: 'Mon',
+      shortDayEs: 'Lun',
       cefrCode: spec.cefrCode,
       cefrBand: spec.cefrBand,
       titleEn: spec.unitTitleEn,
@@ -353,11 +441,14 @@ export function compileGoalSections(specs: GoalUnitSpec[]): PathSection[] {
       id: sectionId,
       goalKey: spec.goalKey,
       sectionNumber: spec.sectionNumber,
+      weekNumber: spec.sectionNumber,
       cefrBand: spec.cefrBand,
       titleEn: spec.sectionTitleEn,
       titleEs: spec.sectionTitleEs,
       descriptionEn: spec.sectionDescEn,
       descriptionEs: spec.sectionDescEs,
+      milestoneEn: spec.canDoEn,
+      milestoneEs: spec.canDoEs,
       units: [unit],
     };
   });

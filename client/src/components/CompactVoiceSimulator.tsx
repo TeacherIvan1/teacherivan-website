@@ -28,6 +28,7 @@ import { Badge, Button, Card } from '../design-system/astryx';
 import { useAuthStore } from '../modules/auth/authStore';
 import { trackEvent } from '../utils/analytics';
 import { buildWhatsAppUrl, handleWhatsAppClick } from '../utils/whatsapp';
+import { getMascotAlt, getMascotAssetUrl } from '../config/mascotAssets';
 
 export const CompactVoiceSimulator: React.FC = () => {
   const { t, isEs } = useTranslation();
@@ -260,6 +261,11 @@ export const CompactVoiceSimulator: React.FC = () => {
                   : 'text-[var(--text-secondary)] dark:text-[#A7C7E7] hover:text-[var(--text-primary)] dark:hover:text-[#FAFAFA]'
               }`}
             >
+              <img
+                src={getMascotAssetUrl('teacher-ivan')}
+                alt={getMascotAlt('teacher-ivan')}
+                className="w-5 h-5 rounded-full object-contain bg-[#1A3153] p-0.5 shrink-0"
+              />
               <span>{t.persona.teacherIvan.name}</span>
             </button>
             <button
@@ -273,6 +279,11 @@ export const CompactVoiceSimulator: React.FC = () => {
                   : 'text-[var(--text-secondary)] dark:text-[#A7C7E7] hover:text-[var(--text-primary)] dark:hover:text-[#FAFAFA]'
               }`}
             >
+              <img
+                src={getMascotAssetUrl('emma')}
+                alt={getMascotAlt('emma')}
+                className="w-5 h-5 rounded-full object-contain bg-[#1A3153] p-0.5 shrink-0"
+              />
               <span>{t.persona.emma.name}</span>
             </button>
           </div>

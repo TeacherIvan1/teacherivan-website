@@ -111,13 +111,15 @@ export function computeStudentStageSnapshot(params: {
     sections.find((s) => s.id === fallbackSecId) ||
     sections[0];
 
+  const completedSet = new Set(completedLessonIds);
+
   const activeUnit =
     activeSection?.units.find((u) => u.id === selectedUnitId) ||
-    activeSection?.units.find((u) => u.nodes.some((n) => !completedLessonIds.includes(n.id))) ||
+    activeSection?.units.find((u) => u.nodes.some((n) => !completedSet.has(n.id))) ||
     activeSection?.units[0];
 
   const allNodes = sections.flatMap((s) => s.units.flatMap((u) => u.nodes));
-  const completedSet = new Set(completedLessonIds);
+  const allUnits = sections.flatMap((s) => s.units);
 
   const unitNodes = activeUnit?.nodes || [];
   const nextNode =
@@ -126,21 +128,32 @@ export function computeStudentStageSnapshot(params: {
     allNodes[0];
 
   const completedInPathCount = allNodes.filter((n) => completedSet.has(n.id)).length;
-  const completedInActiveUnit = unitNodes.filter((n) => completedSet.has(n.id)).length;
+  const completedUnitsCount = allUnits.filter(
+    (u) => u.nodes.length > 0 && u.nodes.every((n) => completedSet.has(n.id))
+  ).length;
 
-  const unitPct = unitNodes.length > 0 ? Math.round((completedInActiveUnit / unitNodes.length) * 100) : 0;
+  const weekNodes = activeSection?.units.flatMap((u) => u.nodes) || [];
+  const completedInActiveWeek = weekNodes.filter((n) => completedSet.has(n.id)).length;
+
+  const weekPct =
+    weekNodes.length > 0
+      ? Math.round((completedInActiveWeek / weekNodes.length) * 100)
+      : 0;
   const sprintPct = Math.round((completedSprintStages.length / 5) * 100);
-  const weeklyCompletionPct = Math.max(unitPct, sprintPct);
+  const weeklyCompletionPct = Math.max(weekPct, sprintPct);
 
   return {
     sectionNumber: activeSection?.sectionNumber || 1,
     sectionTitle: isEs
-      ? activeSection?.titleEs || 'A1'
-      : activeSection?.titleEn || 'A1',
+      ? activeSection?.titleEs || 'Semana 1'
+      : activeSection?.titleEn || 'Week 1',
     unitNumber: activeUnit?.unitNumber || 1,
     unitTitle: isEs
-      ? activeUnit?.titleEs || 'Unidad 1'
-      : activeUnit?.titleEn || 'Unit 1',
+      ? activeUnit?.titleEs || 'Lunes'
+      : activeUnit?.titleEn || 'Monday',
+    dayOfWeek: activeUnit?.dayOfWeek || 'Monday',
+    dayLabelEn: activeUnit?.dayLabelEn || 'Monday',
+    dayLabelEs: activeUnit?.dayLabelEs || 'Lunes',
     lessonNumber: nextNode?.lessonNumber || 1,
     currentLessonId: nextNode?.id,
     currentLessonTitle: nextNode
@@ -150,6 +163,8 @@ export function computeStudentStageSnapshot(params: {
       : undefined,
     completedLessonsCount: completedInPathCount,
     totalLessonsCount: allNodes.length,
+    completedUnitsCount,
+    totalUnitsCount: allUnits.length,
     weeklyCompletionPct: Math.min(100, Math.max(0, weeklyCompletionPct)),
     currentFocus: focusSkill || nextNode?.focusSkill,
     weakSpot: weakCompetency,

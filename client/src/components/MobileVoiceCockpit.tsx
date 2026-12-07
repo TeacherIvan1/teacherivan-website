@@ -20,6 +20,7 @@ import { useScrollLock } from '../hooks/useScrollLock';
 import { ChibiAvatar, AvatarMood } from './ChibiAvatar';
 import { ChatTranscript } from './ChatTranscript';
 import { trackEvent } from '../utils/analytics';
+import { getMascotAlt, getMascotAssetUrl } from '../config/mascotAssets';
 
 export interface MobileVoiceCockpitProps {
   onBack?: () => void;
@@ -226,7 +227,11 @@ export const MobileVoiceCockpit: React.FC<MobileVoiceCockpitProps> = ({ onBack }
               : 'bg-[#FFFFFF] text-[#1A3153] border-[#1A3153]/25'
           }`}
         >
-          <span className="w-2 h-2 rounded-full bg-[#E09B30]" aria-hidden="true" />
+          <img
+            src={getMascotAssetUrl(persona === 'emma' ? 'emma' : 'teacher-ivan')}
+            alt={getMascotAlt(persona === 'emma' ? 'emma' : 'teacher-ivan')}
+            className="w-5 h-5 rounded-full object-contain bg-[#1A3153] p-0.5 shrink-0"
+          />
           <span>{persona === 'emma' ? 'Emma' : 'Ivan'}</span>
         </button>
 

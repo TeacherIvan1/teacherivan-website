@@ -3,6 +3,7 @@ import { useTeachingStore } from '../modules/teaching/teachingStore';
 import { personaVoicePlayer } from '../modules/audio/personaVoicePlayer';
 import type { TutorPersona } from '../modules/teaching/types';
 import { useTranslation } from '../modules/i18n/languageStore';
+import { getMascotAlt, getMascotAssetUrl } from '../config/mascotAssets';
 
 export interface CompactPersonaToggleProps {
   compact?: boolean;
@@ -26,9 +27,19 @@ export const CompactPersonaToggle: React.FC<CompactPersonaToggleProps> = ({
     setPersona(next);
   };
 
-  const options: Array<{ id: TutorPersona; label: string; avatar: string }> = [
-    { id: 'teacher-ivan', label: 'Ivan', avatar: '/assets/teacher-ivan.svg' },
-    { id: 'emma', label: 'Emma', avatar: '/assets/emma.svg' },
+  const options: Array<{ id: TutorPersona; label: string; avatar: string; alt: string }> = [
+    {
+      id: 'teacher-ivan',
+      label: 'Ivan',
+      avatar: getMascotAssetUrl('teacher-ivan'),
+      alt: getMascotAlt('teacher-ivan'),
+    },
+    {
+      id: 'emma',
+      label: 'Emma',
+      avatar: getMascotAssetUrl('emma'),
+      alt: getMascotAlt('emma'),
+    },
   ];
 
   return (
@@ -64,8 +75,8 @@ export const CompactPersonaToggle: React.FC<CompactPersonaToggleProps> = ({
           >
             <img
               src={opt.avatar}
-              alt={opt.label}
-              className="w-5 h-5 rounded-full object-contain bg-[#1A3153] p-0.5 shrink-0"
+              alt={opt.alt}
+              className="w-6 h-6 rounded-full object-contain bg-[#1A3153] p-0.5 shrink-0"
             />
             <span>{opt.label}</span>
           </button>

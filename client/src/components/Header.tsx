@@ -410,7 +410,9 @@ export const Header: React.FC = () => {
                       id="header-live-stage-pill"
                       className="ml-0.5 px-1.5 py-0.5 rounded bg-[#E09B30]/20 text-[#E09B30] font-mono text-[10px] font-bold"
                     >
-                      S{user.learningStage.sectionNumber}·U{user.learningStage.unitNumber}·L{user.learningStage.lessonNumber}
+                      {isEs
+                        ? `S${user.learningStage.sectionNumber}·${user.learningStage.dayLabelEs?.slice(0, 3) || `U${user.learningStage.unitNumber}`}`
+                        : `W${user.learningStage.sectionNumber}·${user.learningStage.dayLabelEn?.slice(0, 3) || `D${user.learningStage.unitNumber}`}`}
                     </span>
                   )}
                 </div>
@@ -517,7 +519,9 @@ export const Header: React.FC = () => {
                     <span className="text-[10px] text-[var(--text-secondary)] truncate">
                       {user.email}
                       {user.learningStage
-                        ? ` • S${user.learningStage.sectionNumber}·U${user.learningStage.unitNumber}·L${user.learningStage.lessonNumber} (${user.learningStage.weeklyCompletionPct}%)`
+                        ? isEs
+                          ? ` • S${user.learningStage.sectionNumber}·${user.learningStage.dayLabelEs?.slice(0, 3) || `U${user.learningStage.unitNumber}`} (${user.learningStage.weeklyCompletionPct}%)`
+                          : ` • W${user.learningStage.sectionNumber}·${user.learningStage.dayLabelEn?.slice(0, 3) || `D${user.learningStage.unitNumber}`} (${user.learningStage.weeklyCompletionPct}%)`
                         : ''}
                     </span>
                   </div>

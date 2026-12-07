@@ -8,8 +8,8 @@ describe('withVersion asset helper', () => {
   });
 
   it('appends ?v= parameter if url has no query string', () => {
-    const url = withVersion('/assets/teacher-ivan.svg');
-    assert.ok(url.startsWith('/assets/teacher-ivan.svg?v='));
+    const url = withVersion('/assets/teacher-ivan-rig.svg');
+    assert.ok(url.startsWith('/assets/teacher-ivan-rig.svg?v='));
   });
 
   it('appends &v= parameter if url already has query string', () => {

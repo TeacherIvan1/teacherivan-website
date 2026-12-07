@@ -13,11 +13,11 @@ import {
   Flame,
   Headphones,
   Layers,
+  Map as MapIcon,
   Pin,
   Play,
   RotateCcw,
   Sparkles,
-  Star,
   Video,
   Volume2,
 } from 'lucide-react';
@@ -53,13 +53,13 @@ import { RiggedCharacter } from './RiggedCharacter';
 import { UnitGuidebookModal } from './UnitGuidebookModal';
 import { SectionOverviewModal } from './SectionOverviewModal';
 
-const STAGGER_OFFSETS = [0, 48, -42, 34];
+const STAGGER_OFFSETS = [0, 44, -36];
 
 const ROLE_BADGE_MAP: Record<NodePedagogicalRole, { es: string; en: string }> = {
-  foundation: { es: '01 Base y Estructuras', en: '01 Foundation' },
-  collocations: { es: '02 Vocabulario en Contexto', en: '02 Collocations' },
-  production: { es: '03 Producción y Corrección', en: '03 Production' },
-  simulation: { es: '04 Simulación Real', en: '04 Simulation' },
+  foundation: { es: '01 Base y Estructuras', en: '01 Core Patterns' },
+  collocations: { es: '02 Vocabulario y Precisión', en: '02 Expressions' },
+  production: { es: '03 Producción Oral', en: '03 Live Production' },
+  simulation: { es: '03 Práctica Oral', en: '03 Live Speak' },
 };
 
 export interface DuolingoPathViewProps {
@@ -126,9 +126,32 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
     sections.findIndex((s) => s.id === activeSection.id)
   );
 
+  const completedSet = useMemo(() => new Set(completedLessonIds), [completedLessonIds]);
+
   const activeUnit =
     activeSection.units.find((u) => u.id === selectedUnitId) ||
+    activeSection.units.find((u) => u.nodes.some((n) => !completedSet.has(n.id))) ||
     activeSection.units[0];
+  const activeUnitIndex = Math.max(
+    0,
+    activeSection.units.findIndex((u) => u.id === activeUnit.id)
+  );
+
+  const flatUnits = useMemo(
+    () =>
+      sections.flatMap((sec) =>
+        sec.units.map((u) => ({ sectionId: sec.id, unit: u }))
+      ),
+    [sections]
+  );
+  const flatUnitIndex = flatUnits.findIndex(
+    (entry) => entry.sectionId === activeSection.id && entry.unit.id === activeUnit.id
+  );
+  const prevFlatUnit = flatUnitIndex > 0 ? flatUnits[flatUnitIndex - 1] : null;
+  const nextFlatUnit =
+    flatUnitIndex >= 0 && flatUnitIndex < flatUnits.length - 1
+      ? flatUnits[flatUnitIndex + 1]
+      : null;
 
   const stageSnapshot = useMemo(
     () =>
@@ -158,7 +181,6 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
     ]
   );
 
-  const completedSet = new Set(completedLessonIds);
   const nextActiveNode =
     activeUnit.nodes.find((n) => !completedSet.has(n.id)) ||
     activeUnit.nodes[activeUnit.nodes.length - 1];
@@ -216,11 +238,13 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
     }
 
     const existing = targetBooking.focusLessons || [];
+    const dayPrefix = isEs ? node.dayLabelEs.slice(0, 3) : node.dayLabelEn.slice(0, 3);
+    const weekPrefix = isEs ? `S${node.weekNumber}` : `W${node.weekNumber}`;
     const nextItem = {
       id: node.id,
       title: isEs ? node.titleEs : node.titleEn,
       cefrBand: node.cefrBand,
-      unitLabel: `${activeGoalMeta.shortLabelEn} • ${node.cefrBand}`,
+      unitLabel: `${weekPrefix}·${dayPrefix}`,
       source: 'path' as const,
     };
     const merged = existing.some((f) => f.id === node.id)
@@ -261,22 +285,11 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
     if (node.pedagogicalRole === 'collocations') {
       return <Layers size={22} aria-hidden="true" />;
     }
-    if (node.pedagogicalRole === 'production') {
-      return <Sparkles size={22} aria-hidden="true" />;
-    }
-    if (node.pedagogicalRole === 'simulation') {
+    if (node.pedagogicalRole === 'simulation' || node.pedagogicalRole === 'production') {
       return <Award size={24} aria-hidden="true" />;
     }
-    return <Star size={22} fill="currentColor" aria-hidden="true" />;
+    return <Sparkles size={22} aria-hidden="true" />;
   };
-
-  const weekdayCards = [
-    { dayKey: 'Monday', shortEs: 'Lunes', shortEn: 'Monday', nodeIdx: 0 },
-    { dayKey: 'Tuesday', shortEs: 'Martes', shortEn: 'Tuesday', nodeIdx: 1 },
-    { dayKey: 'Wednesday', shortEs: 'Miércoles', shortEn: 'Wednesday', nodeIdx: 2 },
-    { dayKey: 'Thursday', shortEs: 'Jueves', shortEn: 'Thursday', nodeIdx: 3 },
-    { dayKey: 'Friday', shortEs: 'Viernes', shortEn: 'Friday', nodeIdx: 3 },
-  ];
 
   const totalDisplayXp = totalXp + totalPathXp;
   const activeVoiceName = PERSONA_VOICE_CONFIG[persona]?.shortName || 'Ivan';
@@ -286,7 +299,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
       {/* Modals */}
       <UnitGuidebookModal
         unit={activeUnit}
-        sectionNumber={activeSection.sectionNumber}
+        sectionNumber={activeSection.weekNumber}
         isOpen={isGuidebookOpen}
         onClose={() => setIsGuidebookOpen(false)}
       />
@@ -303,12 +316,12 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
         onClose={() => setIsOverviewOpen(false)}
       />
 
-      {/* 1. GOAL TRACK HEADER + TUTOR VOICE SELECTOR + CEFR UNIT BANNER */}
+      {/* 1. GOAL TRACK HEADER + 8-WEEK STRIP + TUTOR VOICE SELECTOR */}
       <div
         id="duolingo-section-header-bar"
         className="rounded-3xl bg-[#1A3153] text-[#FAFAFA] border-2 border-[#E09B30]/60 shadow-xl overflow-hidden"
       >
-        {/* Top Row: Goal Track Switcher + Ivan/Emma Voice Selector */}
+        {/* Top Row: Goal Track Switcher + 8-Week Overview + Ivan/Emma Voice Toggle */}
         <div className="px-4 sm:px-6 py-3 bg-[#091326] border-b border-[#A7C7E7]/20 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <button
@@ -342,7 +355,9 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                 {activeSection.cefrBand}
               </span>
               <span className="font-montserrat font-bold text-xs text-[#A7C7E7]">
-                {isEs ? `Nivel ${activeSection.sectionNumber}/5` : `Level ${activeSection.sectionNumber}/5`}
+                {isEs
+                  ? `Semana ${activeSection.weekNumber}/8`
+                  : `Week ${activeSection.weekNumber}/8`}
               </span>
               <ChevronDown size={13} className="text-[#A7C7E7]" aria-hidden="true" />
             </button>
@@ -370,8 +385,8 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
           >
             <div className="text-[11px] font-montserrat font-bold uppercase tracking-wider text-[#A7C7E7]">
               {isEs
-                ? 'Selecciona tu ruta pre-cargada según tu objetivo de estudio:'
-                : 'Choose your pre-loaded learning path tailored to your study goal:'}
+                ? 'Elige tu objetivo (8 semanas × 5 unidades diarias Lun–Vie = 40 unidades):'
+                : 'Choose your study objective (8 weeks × 5 Mon–Fri units = 40 daily units):'}
             </div>
             <div className="flex flex-wrap gap-2">
               {GOAL_TRACKS.map((track) => {
@@ -382,7 +397,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                     id={`select-goal-track-${track.key}`}
                     type="button"
                     onClick={() => handleSelectGoalTrack(track.key)}
-                    className={`min-h-[40px] px-3.5 py-2 rounded-xl border text-left text-xs font-montserrat font-bold transition-all cursor-pointer ${
+                    className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-left text-xs font-montserrat font-bold transition-all cursor-pointer ${
                       isSelectedTrack
                         ? 'bg-[#E09B30] text-[#091326] border-[#E09B30] shadow-sm'
                         : 'bg-[#1A3153] text-[#FAFAFA] border-[#A7C7E7]/30 hover:border-[#E09B30]'
@@ -394,7 +409,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                         isSelectedTrack ? 'text-[#091326]/85' : 'text-[#A7C7E7]'
                       }`}
                     >
-                      {isEs ? 'Niveles A1–C1' : 'A1–C1 Levels'}
+                      {isEs ? '8 Semanas • 40 Unidades Lun–Vie' : '8 Weeks • 40 Mon–Fri Units'}
                     </div>
                   </button>
                 );
@@ -403,7 +418,59 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
           </div>
         )}
 
-        {/* Active Unit Banner + Mode Switch */}
+        {/* Quick 8-Week Selector Strip (W1–W8) */}
+        <div className="px-4 sm:px-6 py-2.5 bg-[#122642] border-b border-[#A7C7E7]/15">
+          <div
+            id="week-selector-strip"
+            role="tablist"
+            aria-label={isEs ? 'Semanas 1 a 8' : 'Weeks 1 to 8'}
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+          >
+            {sections.map((sec) => {
+              const isWeekSelected = sec.id === activeSection.id;
+              const secLessons = sec.units.flatMap((u) => u.nodes);
+              const secComplete =
+                secLessons.length > 0 && secLessons.every((n) => completedSet.has(n.id));
+              return (
+                <button
+                  key={sec.id}
+                  id={`select-week-tab-${sec.weekNumber}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={isWeekSelected}
+                  onClick={() => {
+                    const targetUnit =
+                      sec.units.find((u) => u.nodes.some((n) => !completedSet.has(n.id))) ||
+                      sec.units[0];
+                    selectSection(sec.id, targetUnit?.id);
+                    setSelectedNodeId(null);
+                  }}
+                  className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-[11px] font-montserrat font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-all ${
+                    isWeekSelected
+                      ? 'bg-[#E09B30] text-[#091326] border-[#E09B30] shadow-xs'
+                      : secComplete
+                      ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50 hover:border-emerald-300'
+                      : 'bg-[#091326]/65 text-[#A7C7E7] border-[#A7C7E7]/25 hover:text-[#FAFAFA] hover:border-[#E09B30]/60'
+                  }`}
+                >
+                  {secComplete && <Check size={11} strokeWidth={3} aria-hidden="true" />}
+                  <span>{isEs ? `Sem ${sec.weekNumber}` : `W${sec.weekNumber}`}</span>
+                  <span
+                    className={`text-[9px] font-mono px-1 rounded ${
+                      isWeekSelected
+                        ? 'bg-[#091326]/15 text-[#091326]'
+                        : 'bg-[#1A3153] text-[#E09B30]'
+                    }`}
+                  >
+                    {sec.cefrBand}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Active Week + Daily Unit Banner & Mode Switch */}
         <div className="px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -414,7 +481,8 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                 id="duolingo-live-stage-pill"
                 className="px-2 py-0.5 rounded-full bg-[#091326] border border-[#A7C7E7]/30 text-[10px] font-mono font-bold text-[#A7C7E7] tabular-nums"
               >
-                {stageSnapshot.completedLessonsCount}/{stageSnapshot.totalLessonsCount} • {stageSnapshot.weeklyCompletionPct}%
+                {stageSnapshot.completedUnitsCount || 0}/{stageSnapshot.totalUnitsCount || 40}{' '}
+                {isEs ? 'unidades' : 'units'} • {stageSnapshot.weeklyCompletionPct}%
               </span>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E09B30]/15 border border-[#E09B30]/40 text-[#E09B30] text-[10px] font-montserrat font-bold tabular-nums">
                 <Flame size={11} aria-hidden="true" />
@@ -422,8 +490,10 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
               </span>
             </div>
 
-            <h3 className="font-montserrat font-black text-lg sm:text-xl text-[#FAFAFA] tracking-tight">
-              {isEs ? activeUnit.titleEs : activeUnit.titleEn}
+            <h3 className="font-montserrat font-black text-base sm:text-xl text-[#FAFAFA] tracking-tight">
+              {isEs
+                ? `${activeUnit.dayLabelEs} • Unidad ${activeUnit.unitNumber}/5: ${activeUnit.titleEs}`
+                : `${activeUnit.dayLabelEn} • Unit ${activeUnit.unitNumber}/5: ${activeUnit.titleEn}`}
             </h3>
             <p className="font-inter text-xs text-[#A7C7E7] leading-relaxed">
               {isEs ? activeUnit.canDoEs : activeUnit.canDoEn}
@@ -461,7 +531,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                   : 'text-[#A7C7E7] hover:text-[#FAFAFA]'
               }`}
             >
-              {isEs ? 'Plan Lun–Vie' : 'Weekly Plan'}
+              {isEs ? 'Plan Lun–Vie' : 'Mon–Fri Plan'}
             </button>
           </div>
         </div>
@@ -483,6 +553,86 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
             compactMobileOnly ? 'p-4' : 'p-4 sm:p-8'
           }`}
         >
+          {/* Monday–Friday 5-Unit Daily Switcher */}
+          <div className="mb-4 pb-4 border-b border-[var(--border-hairline)] space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-montserrat font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+              <span>
+                {isEs
+                  ? `Unidades Diarias • Semana ${activeSection.weekNumber}`
+                  : `Daily Units (Mon–Fri) • Week ${activeSection.weekNumber}`}
+              </span>
+              <span className="font-inter normal-case font-normal text-[11px]">
+                {isEs ? activeSection.milestoneEs : activeSection.milestoneEn}
+              </span>
+            </div>
+
+            <div
+              id="weekday-unit-switcher"
+              role="tablist"
+              aria-label={isEs ? 'Unidades de Lunes a Viernes' : 'Monday to Friday Daily Units'}
+              className="grid grid-cols-5 gap-1.5 sm:gap-2"
+            >
+              {activeSection.units.map((unit) => {
+                const isDayActive = unit.id === activeUnit.id;
+                const uDone = unit.nodes.filter((n) => completedSet.has(n.id)).length;
+                const uTotal = unit.nodes.length;
+                const isDayCompleted = uTotal > 0 && uDone === uTotal;
+
+                return (
+                  <button
+                    key={unit.id}
+                    id={`select-day-unit-${unit.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={isDayActive}
+                    onClick={() => {
+                      selectSection(activeSection.id, unit.id);
+                      setSelectedNodeId(null);
+                    }}
+                    className={`min-h-[48px] px-1.5 sm:px-3 py-1.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-0.5 ${
+                      isDayActive
+                        ? 'bg-[#1A3153] text-[#FAFAFA] border-2 border-[#E09B30] shadow-md'
+                        : isDayCompleted
+                        ? 'bg-emerald-500/10 border-emerald-500/40 text-[var(--text-primary)] hover:border-[#E09B30]'
+                        : 'bg-[var(--bg-sunken)] border-[var(--border-hairline)] text-[var(--text-primary)] hover:border-[#E09B30]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 w-full">
+                      <span
+                        className={`text-[10px] sm:text-xs font-montserrat font-black uppercase tracking-wider truncate ${
+                          isDayActive
+                            ? 'text-[#E09B30]'
+                            : 'text-[#9A6515] dark:text-[#E09B30]'
+                        }`}
+                      >
+                        <span className="sm:hidden">{isEs ? unit.shortDayEs : unit.shortDayEn}</span>
+                        <span className="hidden sm:inline">{isEs ? unit.dayLabelEs : unit.dayLabelEn}</span>
+                      </span>
+                      {isDayCompleted ? (
+                        <CheckCircle2 size={12} className="text-emerald-500 shrink-0" />
+                      ) : (
+                        <span
+                          className={`text-[9px] font-mono tabular-nums shrink-0 ${
+                            isDayActive ? 'text-[#A7C7E7]' : 'text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {uDone}/{uTotal}
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className={`hidden sm:block text-[10px] font-inter leading-tight truncate w-full ${
+                        isDayActive ? 'text-[#A7C7E7]' : 'text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {isEs ? unit.titleEs : unit.titleEn}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Active Tutor Voice Companion Strip (Ivan or Emma) */}
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-[var(--border-hairline)]">
             <div className="flex items-center gap-3 min-w-0">
@@ -492,8 +642,8 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
               <div className="min-w-0">
                 <div className="font-montserrat font-extrabold text-xs sm:text-sm text-[var(--text-primary)] truncate">
                   {isEs
-                    ? `Voz activa: ${activeVoiceName}`
-                    : `Active voice: ${activeVoiceName}`}
+                    ? `Objetivo del ${activeUnit.dayLabelEs} • Voz: ${activeVoiceName}`
+                    : `${activeUnit.dayLabelEn} Target • Voice: ${activeVoiceName}`}
                 </div>
                 <div className="text-[11px] font-inter text-[var(--text-secondary)] truncate">
                   {isEs ? activeGoalMeta.taglineEs : activeGoalMeta.taglineEn}
@@ -510,8 +660,8 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
               <Volume2 size={14} aria-hidden="true" />
               <span>
                 {isEs
-                  ? `Escuchar meta con ${activeVoiceName}`
-                  : `Hear goal with ${activeVoiceName}`}
+                  ? `Escuchar objetivo con ${activeVoiceName}`
+                  : `Hear target with ${activeVoiceName}`}
               </span>
             </button>
           </div>
@@ -568,7 +718,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                       {renderNodeIcon(node, isCompleted)}
                     </button>
 
-                    <div className="mt-2.5 text-center max-w-[220px]">
+                    <div className="mt-2.5 text-center max-w-[230px]">
                       <div className="text-[10px] font-montserrat font-extrabold uppercase tracking-wider text-[#9A6515] dark:text-[#E09B30]">
                         {isEs ? roleBadge.es : roleBadge.en}
                       </div>
@@ -586,7 +736,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                               ? 'Activa ahora'
                               : 'Active now'
                             : isEs
-                            ? 'Próxima lección'
+                            ? 'Próxima actividad'
                             : 'Upcoming'}{' '}
                           • {node.durationMin} min • +{node.xpReward} XP
                         </div>
@@ -604,7 +754,10 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                         <div className="space-y-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="px-2 py-0.5 rounded-full bg-[#E09B30] text-[#091326] text-[10px] font-montserrat font-black uppercase tracking-[0.12em]">
-                              {node.cefrBand} • {isEs ? roleBadge.es : roleBadge.en}
+                              {isEs
+                                ? `S${node.weekNumber}·${node.dayLabelEs}`
+                                : `W${node.weekNumber}·${node.dayLabelEn}`}{' '}
+                              • {node.cefrBand}
                             </span>
                             <span className="text-[11px] font-mono text-[#A7C7E7] tabular-nums">
                               {node.exercises.length} {isEs ? 'actividades' : 'steps'} • +{node.xpReward} XP
@@ -682,16 +835,15 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
             })}
           </div>
 
-          {/* Previous / Next CEFR Level Switcher Footer */}
+          {/* Previous / Next Day Unit Switcher Footer (crosses Mon–Fri & Week boundaries cleanly) */}
           <div className="pt-4 mt-2 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2">
             <button
               id="prev-cefr-section-btn"
               type="button"
-              disabled={activeSectionIndex <= 0}
+              disabled={!prevFlatUnit}
               onClick={() => {
-                const prev = sections[activeSectionIndex - 1];
-                if (prev) {
-                  selectSection(prev.id, prev.units[0]?.id);
+                if (prevFlatUnit) {
+                  selectSection(prevFlatUnit.sectionId, prevFlatUnit.unit.id);
                   setSelectedNodeId(null);
                 }
               }}
@@ -699,11 +851,13 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
             >
               <ChevronLeft size={14} aria-hidden="true" />
               <span>
-                {activeSectionIndex > 0
-                  ? `${isEs ? 'Nivel' : 'Level'} ${sections[activeSectionIndex - 1].cefrBand}`
+                {prevFlatUnit
+                  ? isEs
+                    ? `S${prevFlatUnit.unit.weekNumber}·${prevFlatUnit.unit.shortDayEs}`
+                    : `W${prevFlatUnit.unit.weekNumber}·${prevFlatUnit.unit.shortDayEn}`
                   : isEs
-                  ? 'Inicio A1'
-                  : 'Start A1'}
+                  ? 'Semana 1'
+                  : 'Week 1'}
               </span>
             </button>
 
@@ -720,74 +874,111 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
             <button
               id="next-cefr-section-btn"
               type="button"
-              disabled={activeSectionIndex >= sections.length - 1}
+              disabled={!nextFlatUnit}
               onClick={() => {
-                const next = sections[activeSectionIndex + 1];
-                if (next) {
-                  selectSection(next.id, next.units[0]?.id);
+                if (nextFlatUnit) {
+                  selectSection(nextFlatUnit.sectionId, nextFlatUnit.unit.id);
                   setSelectedNodeId(null);
                 }
               }}
               className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[var(--border-hairline)] text-xs font-montserrat font-bold text-[var(--text-primary)] hover:border-[#E09B30] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 cursor-pointer"
             >
               <span>
-                {activeSectionIndex < sections.length - 1
-                  ? `${isEs ? 'Siguiente' : 'Next'}: ${sections[activeSectionIndex + 1].cefrBand}`
+                {nextFlatUnit
+                  ? isEs
+                    ? `S${nextFlatUnit.unit.weekNumber}·${nextFlatUnit.unit.shortDayEs}`
+                    : `W${nextFlatUnit.unit.weekNumber}·${nextFlatUnit.unit.shortDayEn}`
                   : isEs
-                  ? 'Meta C1'
-                  : 'Goal C1'}
+                  ? 'Meta Sem 8'
+                  : 'Week 8 Goal'}
               </span>
               <ChevronRight size={14} aria-hidden="true" />
             </button>
           </div>
         </div>
       ) : (
-        /* 2B. WEEKLY PLAN (MON–FRI) SYNCED WITH 1-ON-1 CLASS BOOKINGS */
+        /* 2B. WEEKLY PLAN (MON–FRI) FOR THE ACTIVE WEEK SECTION (1..8) */
         <div
           id="duolingo-weekly-path-view"
           className="rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-lg p-4 sm:p-6 space-y-4"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
-            <div>
-              <h4 className="font-montserrat font-extrabold text-sm sm:text-base text-[var(--text-primary)]">
-                {isEs
-                  ? 'Plan Semanal Sincronizado (Lunes a Viernes)'
-                  : 'Synchronized Weekly Plan (Monday–Friday)'}
-              </h4>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2 py-0.5 rounded-full bg-[#1A3153] text-[#E09B30] font-montserrat font-black text-[10px] uppercase tracking-wider">
+                  {isEs
+                    ? `Semana ${activeSection.weekNumber} de 8`
+                    : `Week ${activeSection.weekNumber} of 8`}{' '}
+                  • {activeSection.cefrBand}
+                </span>
+                <h4 className="font-montserrat font-extrabold text-sm sm:text-base text-[var(--text-primary)]">
+                  {isEs ? activeSection.titleEs : activeSection.titleEn}
+                </h4>
+              </div>
               <p className="font-inter text-xs text-[var(--text-secondary)]">
                 {maxWeeklyClasses > 0
                   ? isEs
-                    ? `Plan ${userPlan.toUpperCase()} (${maxWeeklyClasses} clases 1-a-1/sem, 14:00–20:00 BOT) + nodos progresivos del mapa.`
-                    : `${userPlan.toUpperCase()} Plan (${maxWeeklyClasses} live 1-on-1 classes/wk, 14:00–20:00 BOT) + progressive map nodes.`
+                    ? `Plan ${userPlan.toUpperCase()} (${maxWeeklyClasses} clases 1-a-1/sem, 14:00–20:00 BOT) + 5 unidades diarias Lunes a Viernes.`
+                    : `${userPlan.toUpperCase()} Plan (${maxWeeklyClasses} live 1-on-1 classes/wk, 14:00–20:00 BOT) + 5 structured Monday–Friday units.`
                   : isEs
-                  ? 'Mapa Autónomo 24/7: completa los 4 nodos progresivos de tu unidad y refuerza en Voz 24/7.'
-                  : 'Autonomous 24/7 Map: complete all 4 progressive unit nodes and practice live in Voice Lab.'}
+                  ? '5 unidades diarias (Lunes a Viernes) alineadas a tu meta semanal + práctica en Voz 24/7.'
+                  : '5 structured Monday–Friday daily units aligned to this week’s milestone + 24/7 Voice Lab.'}
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setActiveView('schedule')}
-              className="min-h-[40px] px-4 py-2 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-extrabold text-xs uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Calendar size={13} aria-hidden="true" />
-              <span>{isEs ? 'Agendar Clases 1-a-1' : 'Book 1-on-1 Classes'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={activeSectionIndex <= 0}
+                onClick={() => {
+                  const prev = sections[activeSectionIndex - 1];
+                  if (prev) selectSection(prev.id, prev.units[0]?.id);
+                }}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[var(--border-hairline)] text-xs font-montserrat font-bold disabled:opacity-40 cursor-pointer"
+                aria-label={isEs ? 'Semana anterior' : 'Previous week'}
+              >
+                <ChevronLeft size={14} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                disabled={activeSectionIndex >= sections.length - 1}
+                onClick={() => {
+                  const next = sections[activeSectionIndex + 1];
+                  if (next) selectSection(next.id, next.units[0]?.id);
+                }}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[var(--border-hairline)] text-xs font-montserrat font-bold disabled:opacity-40 cursor-pointer"
+                aria-label={isEs ? 'Siguiente semana' : 'Next week'}
+              >
+                <ChevronRight size={14} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('schedule')}
+                className="min-h-[38px] px-4 py-1.5 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-extrabold text-xs uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Calendar size={13} aria-hidden="true" />
+                <span>{isEs ? 'Agendar Clases 1-a-1' : 'Book 1-on-1 Classes'}</span>
+              </button>
+            </div>
           </div>
 
+          {/* 5 Structured Mon–Fri Units of the Active Week */}
           <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-            {weekdayCards.map((day, idx) => {
-              const node =
-                activeUnit.nodes[day.nodeIdx] ||
-                activeUnit.nodes[activeUnit.nodes.length - 1];
-              const booking = myBookings.find((b) => b.dayOfWeek === day.dayKey);
-              const done = node ? completedSet.has(node.id) : false;
+            {activeSection.units.map((unit, idx) => {
+              const booking = myBookings.find((b) => b.dayOfWeek === unit.dayOfWeek);
+              const doneCount = unit.nodes.filter((n) => completedSet.has(n.id)).length;
+              const unitTotal = unit.nodes.length;
+              const done = unitTotal > 0 && doneCount === unitTotal;
+              const isSelectedDay = idx === activeUnitIndex;
+              const targetNode =
+                unit.nodes.find((n) => !completedSet.has(n.id)) || unit.nodes[0];
 
               return (
                 <div
-                  key={day.dayKey}
+                  key={unit.id}
+                  id={`weekly-plan-day-card-${unit.id}`}
                   className={`p-3.5 rounded-2xl border flex flex-col justify-between gap-3 ${
-                    booking
+                    booking || isSelectedDay
                       ? 'bg-[#1A3153] text-[#FAFAFA] border-2 border-[#E09B30] shadow-md'
                       : done
                       ? 'bg-emerald-500/10 border-emerald-500/40'
@@ -798,12 +989,20 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                     <div className="flex items-center justify-between gap-1">
                       <span
                         className={`text-xs font-montserrat font-extrabold uppercase tracking-wider ${
-                          booking ? 'text-[#E09B30]' : 'text-[#9A6515] dark:text-[#E09B30]'
+                          booking || isSelectedDay
+                            ? 'text-[#E09B30]'
+                            : 'text-[#9A6515] dark:text-[#E09B30]'
                         }`}
                       >
-                        {isEs ? day.shortEs : day.shortEn}
+                        {isEs ? unit.dayLabelEs : unit.dayLabelEn}
                       </span>
-                      {done && <CheckCircle2 size={14} className="text-emerald-500" />}
+                      <span
+                        className={`text-[10px] font-mono tabular-nums ${
+                          booking || isSelectedDay ? 'text-[#A7C7E7]' : 'text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        U{unit.unitNumber}/5 • {doneCount}/{unitTotal}
+                      </span>
                     </div>
 
                     {booking && (
@@ -813,41 +1012,58 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                       </div>
                     )}
 
-                    {node && (
-                      <>
-                        <div className="font-montserrat font-bold text-xs leading-snug">
-                          {idx === 4
-                            ? isEs
-                              ? `Simulación en Vivo: ${node.titleEs}`
-                              : `Live Check: ${node.titleEn}`
-                            : isEs
-                            ? node.titleEs
-                            : node.titleEn}
-                        </div>
-                        <div
-                          className={`text-[10px] font-inter ${
-                            booking ? 'text-[#A7C7E7]' : 'text-[var(--text-secondary)]'
-                          }`}
-                        >
-                          {node.durationMin} min • +{node.xpReward} XP
-                        </div>
-                      </>
-                    )}
-                  </div>
-
-                  {node && (
-                    <button
-                      type="button"
-                      onClick={() => openLessonSimulator(node)}
-                      className={`w-full min-h-[38px] py-1.5 px-2.5 rounded-xl text-[11px] font-montserrat font-bold uppercase tracking-wider cursor-pointer transition-colors ${
-                        booking
-                          ? 'bg-[#E09B30] text-[#091326] hover:bg-[#ECAA41]'
-                          : 'bg-[#1A3153] text-[#FAFAFA] hover:bg-[#E09B30] hover:text-[#091326]'
+                    <div className="font-montserrat font-bold text-xs leading-snug">
+                      {isEs ? unit.titleEs : unit.titleEn}
+                    </div>
+                    <p
+                      className={`text-[11px] font-inter leading-snug line-clamp-3 ${
+                        booking || isSelectedDay ? 'text-[#A7C7E7]' : 'text-[var(--text-secondary)]'
                       }`}
                     >
-                      {done ? (isEs ? 'Repasar' : 'Review') : isEs ? 'Abrir' : 'Open'}
+                      {isEs ? unit.canDoEs : unit.canDoEn}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    {targetNode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectSection(activeSection.id, unit.id);
+                          openLessonSimulator(targetNode);
+                        }}
+                        className={`w-full min-h-[38px] py-1.5 px-2.5 rounded-xl text-[11px] font-montserrat font-bold uppercase tracking-wider cursor-pointer transition-colors ${
+                          booking || isSelectedDay
+                            ? 'bg-[#E09B30] text-[#091326] hover:bg-[#ECAA41]'
+                            : 'bg-[#1A3153] text-[#FAFAFA] hover:bg-[#E09B30] hover:text-[#091326]'
+                        }`}
+                      >
+                        {done
+                          ? isEs
+                            ? 'Repasar'
+                            : 'Review'
+                          : isEs
+                          ? 'Abrir Lección'
+                          : 'Open Lesson'}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        selectSection(activeSection.id, unit.id);
+                        setViewMode('winding');
+                      }}
+                      className={`w-full min-h-[34px] py-1 px-2 rounded-xl border text-[10px] font-montserrat font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                        booking || isSelectedDay
+                          ? 'border-[#A7C7E7]/35 text-[#A7C7E7] hover:text-[#FAFAFA]'
+                          : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[#E09B30]'
+                      }`}
+                    >
+                      <MapIcon size={11} aria-hidden="true" />
+                      <span>{isEs ? 'Ver Mapa' : 'View Map'}</span>
                     </button>
-                  )}
+                  </div>
                 </div>
               );
             })}
@@ -880,8 +1096,8 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
             </div>
             <p className="font-inter text-[11px] text-[#A7C7E7]">
               {isEs
-                ? `Tu progreso (${activeSection.cefrBand} • ${stageSnapshot.weeklyCompletionPct}%) se sincroniza automáticamente con Teacher Ivan.`
-                : `Your live stage (${activeSection.cefrBand} • ${stageSnapshot.weeklyCompletionPct}%) syncs directly into your booking card.`}
+                ? `Tu progreso (${`Semana ${activeSection.weekNumber}`} • ${activeUnit.dayLabelEs} • ${stageSnapshot.weeklyCompletionPct}%) se sincroniza automáticamente con Teacher Ivan.`
+                : `Your live stage (Week ${activeSection.weekNumber} • ${activeUnit.dayLabelEn} • ${stageSnapshot.weeklyCompletionPct}%) syncs directly into your booking card.`}
             </p>
           </div>
         </div>

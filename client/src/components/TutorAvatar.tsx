@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { withVersion } from '../utils/assetUrl';
+import { getMascotAlt, getMascotAssetUrl } from '../config/mascotAssets';
 
 export type TutorCharacter = 'ivan' | 'emma' | 'teacher-ivan';
 export type TutorMood = 'idle' | 'listening' | 'thinking' | 'speaking' | 'happy';
@@ -75,15 +75,32 @@ export const TutorAvatar: React.FC<TutorAvatarProps> = ({
   interactive = true,
 }) => {
   const personaKey: 'ivan' | 'emma' = character === 'emma' ? 'emma' : 'ivan';
-  const svgUrl = withVersion(
-    personaKey === 'emma' ? '/assets/emma-rig.svg' : '/assets/teacher-ivan-rig.svg'
-  );
-  const label = alt || (personaKey === 'emma' ? 'Emma — Fluffy Tabby Kitten Tutor' : 'Teacher Ivan — Golden Retriever Puppy Tutor');
+  const svgUrl = getMascotAssetUrl(personaKey);
+  const label = alt || getMascotAlt(personaKey);
 
   const reactId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const [svgHtml, setSvgHtml] = useState<string>('');
   const [loadFailed, setLoadFailed] = useState<boolean>(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return false;
+    }
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = () => setPrefersReducedMotion(mql.matches);
+    onChange();
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', onChange);
+      return () => mql.removeEventListener('change', onChange);
+    }
+    mql.addListener(onChange);
+    return () => mql.removeListener(onChange);
+  }, []);
 
   // Live reactive refs (read inside requestAnimationFrame without resetting the loop)
   const moodRef = useRef<TutorMood>(mood);
@@ -113,7 +130,7 @@ export const TutorAvatar: React.FC<TutorAvatarProps> = ({
 
   // Pointer/touch subtle gaze tracking
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (prefersReducedMotion || typeof window === 'undefined') return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
 
     const handleMove = (e: PointerEvent) => {
@@ -128,7 +145,7 @@ export const TutorAvatar: React.FC<TutorAvatarProps> = ({
 
     window.addEventListener('pointermove', handleMove, { passive: true });
     return () => window.removeEventListener('pointermove', handleMove);
-  }, []);
+  }, [prefersReducedMotion]);
 
   // Spring-physics native SVG transform animation loop
   useEffect(() => {
@@ -143,8 +160,9 @@ export const TutorAvatar: React.FC<TutorAvatarProps> = ({
     svg.style.overflow = 'visible';
 
     const reducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      prefersReducedMotion ||
+      (typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
     const q = (id: string) => svg.querySelector<SVGGElement>(`#${id}`);
 
@@ -179,7 +197,26 @@ export const TutorAvatar: React.FC<TutorAvatarProps> = ({
     }
 
     if (reducedMotion) {
-      // Static calm neutral pose when prefers-reduced-motion is enabled
+      const staticMood = moodRef.current;
+      const showHappy = staticMood === 'happy';
+      if (elEyesOpen && elEyesBlink && elEyesHappy) {
+        elEyesOpen.setAttribute('opacity', showHappy ? '0' : '1');
+        elEyesBlink.setAttribute('opacity', '0');
+        elEyesHappy.setAttribute('opacity', showHappy ? '1' : '0');
+      }
+      const targetViseme =
+        showHappy ? 'mouth-smile' : staticMood === 'speaking' ? 'mouth-parted' : 'mouth-rest';
+      for (const vId of VISEME_IDS) {
+        const node = visemeEls[vId];
+        if (node) node.setAttribute('opacity', vId === targetViseme ? '1' : '0');
+      }
+      if (elAuraAmbient && elAuraSpeaking) {
+        elAuraAmbient.setAttribute('opacity', staticMood === 'listening' ? '0.8' : '0.5');
+        elAuraSpeaking.setAttribute(
+          'opacity',
+          staticMood === 'speaking' || showHappy ? '0.55' : '0'
+        );
+      }
       return;
     }
 
@@ -529,7 +566,7 @@ export const TutorAvatar: React.FC<TutorAvatarProps> = ({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [svgHtml, personaKey]);
+  }, [svgHtml, personaKey, prefersReducedMotion, mood]);
 
   const handleTapDelight = () => {
     if (!interactive) return;
