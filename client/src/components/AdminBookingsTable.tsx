@@ -24,7 +24,9 @@ import {
   getCancelledBookingIds,
   recordCancelledBookingIds,
   isBookingActive,
+  getVerifiedMeetUrl,
   purgeBookingFromAllLocalCaches,
+  upsertBookingInAllLocalCaches,
   syncAndHealAdminData,
   saveAdminBookingsVault,
   getAdminRosterVault,
@@ -127,8 +129,8 @@ export const AdminBookingsTable: React.FC = () => {
       b.studentEmail,
       `"${b.studentCountry}"`,
       `"${b.learningGoal.replace(/"/g, '""')}"`,
-      b.meetLink || b.meetUrl || '',
-      b.meetingCode || '',
+      getVerifiedMeetUrl(b) || '',
+      getVerifiedMeetUrl(b) ? (b.meetingCode || '') : '',
       b.createdAt,
     ]);
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
@@ -142,13 +144,39 @@ export const AdminBookingsTable: React.FC = () => {
   };
 
   const handleCopyMeet = async (b: BookingRecord) => {
-    const url = b.meetLink || b.meetUrl;
+    const url = getVerifiedMeetUrl(b);
     if (!url || typeof navigator === 'undefined' || !navigator.clipboard) return;
     try {
       await navigator.clipboard.writeText(url);
       setCopiedId(b.id);
       setTimeout(() => setCopiedId((curr) => (curr === b.id ? null : curr)), 2000);
     } catch {}
+  };
+
+  const handleAssignMeetLink = async (b: BookingRecord) => {
+    const promptMsg = isEs
+      ? `Pega el enlace real de Google Meet para ${b.studentName} (${b.date} ${b.startTime}):`
+      : `Paste a real Google Meet link for ${b.studentName} (${b.date} ${b.startTime}):`;
+    const input = window.prompt(promptMsg, 'https://meet.google.com/');
+    if (!input || !input.trim()) return;
+
+    try {
+      setError(null);
+      await ensureSessionToken();
+      const res = await authFetch(getApiUrl(`/api/bookings/${b.id}/meet-link`), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ meetLink: input.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.booking) {
+        throw new Error((isEs ? data.errorEs : data.errorEn) || data.error || 'Invalid Google Meet link.');
+      }
+      upsertBookingInAllLocalCaches(data.booking);
+      setBookings((prev) => prev.map((item) => (item.id === b.id ? data.booking : item)));
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const handleCancel = async (id: string) => {
@@ -358,34 +386,51 @@ export const AdminBookingsTable: React.FC = () => {
                       <Clock size={11} />
                       <span>{b.startTime}–{b.endTime}</span>
                     </span>
-                    {(b.meetLink || b.meetUrl) && (
-                      <div className="mt-1 flex items-center gap-1">
-                        <a
-                          id={`admin-meet-link-${b.id}`}
-                          href={b.meetLink || b.meetUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500 hover:text-[#091326] font-mono text-[10px] font-bold transition-colors"
-                          title={b.meetLink || b.meetUrl}
-                        >
-                          <Video size={10} aria-hidden="true" />
-                          <span>Meet</span>
-                          <ExternalLink size={9} aria-hidden="true" />
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyMeet(b)}
-                          className="p-1 rounded bg-[#1A3153] border border-[#A7C7E7]/25 text-[#A7C7E7] hover:text-[#FAFAFA] cursor-pointer"
-                          title={isEs ? 'Copiar enlace Meet' : 'Copy Meet link'}
-                        >
-                          {copiedId === b.id ? (
-                            <Check size={10} className="text-emerald-400" />
-                          ) : (
-                            <Copy size={10} />
-                          )}
-                        </button>
-                      </div>
-                    )}
+                    {(() => {
+                      const verifiedUrl = getVerifiedMeetUrl(b);
+                      return verifiedUrl ? (
+                        <div className="mt-1 flex items-center gap-1">
+                          <a
+                            id={`admin-meet-link-${b.id}`}
+                            href={verifiedUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500 hover:text-[#091326] font-mono text-[10px] font-bold transition-colors"
+                            title={verifiedUrl}
+                          >
+                            <Video size={10} aria-hidden="true" />
+                            <span>Meet</span>
+                            <ExternalLink size={9} aria-hidden="true" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyMeet(b)}
+                            className="p-1 rounded bg-[#1A3153] border border-[#A7C7E7]/25 text-[#A7C7E7] hover:text-[#FAFAFA] cursor-pointer"
+                            title={isEs ? 'Copiar enlace Meet' : 'Copy Meet link'}
+                          >
+                            {copiedId === b.id ? (
+                              <Check size={10} className="text-emerald-400" />
+                            ) : (
+                              <Copy size={10} />
+                            )}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="mt-1 flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 font-mono text-[10px]">
+                            {isEs ? 'Meet pendiente' : 'Meet pending'}
+                          </span>
+                          <button
+                            id={`admin-assign-meet-${b.id}`}
+                            type="button"
+                            onClick={() => handleAssignMeetLink(b)}
+                            className="px-2 py-0.5 rounded-full bg-[#1A3153] border border-[#A7C7E7]/30 text-[#A7C7E7] hover:text-[#FAFAFA] font-montserrat text-[10px] font-bold cursor-pointer"
+                          >
+                            {isEs ? 'Asignar Meet' : 'Set Meet'}
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </TableCell>
                   <TableCell className="py-3 px-3">
                     <div className="font-semibold text-[#FAFAFA]">{b.studentName}</div>

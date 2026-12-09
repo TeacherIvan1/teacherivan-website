@@ -118,3 +118,29 @@ Shared handoff log for **Antigravity** and **OpenAI Codex**.
   - Updated `client/src/modules/latency/latencyTracker.ts`, `client/src/modules/live/voiceSessionClient.ts`, `client/src/modules/conversation/conversationStore.ts`, and `client/src/components/LatencyMetricsPanel.tsx` to record and display `sttFinalMs`, `llmFirstTokenMs`, `ttsFirstByteMs`, `firstAudioSendMs`, `clientFirstPlayMs`, and `hedged`.
   - Added tests in `server/src/services/voiceBudget.test.ts` and `client/src/modules/latency/latency.test.ts`.
 - **Verification**: `npx tsc -p server/tsconfig.json --noEmit`, `npx tsc -p client/tsconfig.json --noEmit`, `npm test -w server` (38/38 passed), `npm test` (116/116 passed), `npm run build`, and `npm run security:scan` all exited `0`. Direct 3-turn `gemini-3.5-flash-lite` (`ThinkingLevel.MINIMAL` + `compactVoiceInstruction`) benchmark: Turn 1 `4518ms`, Turn 2 `2848ms`, Turn 3 `1634ms` (showing why the 1500 ms parallel hedge to `gemini-3.1-flash-lite` is needed during `3.5` queue spikes).
+
+### 2026-12-09 18:40 — Antigravity: Real Google Meet Provisioning, Strict URL Validation & Pending-Link UX
+- **Root Cause**: `server/src/services/googleMeetService.ts` (`generateDeterministicMeetCode`) and `server/src/services/bookingStore.ts` fabricated deterministic fake `https://meet.google.com/xxx-yyyy-zzz` URLs (`meetStatus: 'auto_generated'`) when Calendar API wasn't configured, leading students to Google Meet's *"Check your meeting code"* error screen.
+- **Changes**:
+  - Removed `generateDeterministicMeetCode` and all fake Meet link generators across `server/src/services/googleMeetService.ts` and `server/src/services/bookingStore.ts`.
+  - Upgraded `server/src/services/googleMeetService.ts` to support real Google Calendar API (`conferenceData.createRequest` with `hangoutsMeet`) via both OAuth2 Refresh Token (`GOOGLE_CALENDAR_REFRESH_TOKEN`) and Google Workspace Service Account (`GOOGLE_CALENDAR_ID`, `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_PRIVATE_KEY`, optional `GOOGLE_CALENDAR_IMPERSONATE_EMAIL`), falling back cleanly to verified `GOOGLE_MEET_FALLBACK_URL` / `DEFAULT_MEET_LINK` or `meetStatus: 'pending_host_link'` (empty `meetLink`) with `meetEventId` & `meetProvider`.
+  - Updated `server/src/services/bookingStore.ts`, `server/src/routes/bookings.ts` (including admin `PATCH /api/bookings/:id/meet-link` and Calendar cancel via `meetEventId || calendarEventId`), and `server/src/services/googleDbService.ts` to validate real Meet URLs and strip legacy `auto_generated` URLs cleanly.
+  - Updated `client/src/modules/auth/vaultSync.ts` (`isValidGoogleMeetUrl`, `getVerifiedMeetUrl`, `sanitizeBookingRecord`), `client/src/components/ClassSchedulerView.tsx`, `client/src/components/DuolingoPathView.tsx`, and `client/src/components/AdminBookingsTable.tsx` so clickable Join Meet buttons only render for verified confirmed links, while `pending_host_link` bookings display a clear bilingual pending notice with a WhatsApp confirmation link (`+591 72878330`) and an admin `"Asignar Meet"` / `"Set Meet"` action.
+  - Documented new Google Calendar / fallback env vars in `server/.env.example` and `render.yaml`.
+  - Added/updated unit tests in `server/src/services/googleMeetService.test.ts`, `server/src/services/bookingStore.test.ts`, `server/src/services/googleDbService.test.ts`, and `client/src/modules/auth/vaultSync.test.ts`.
+- **Verification**: `npx tsc -p server/tsconfig.json --noEmit`, `npx tsc -p client/tsconfig.json --noEmit`, `npm test -w server` (40/40 passed), `npm test` (117/117 passed), `npm run build`, `npm run security:scan`, and fake-generator regex check all exited `0`.
+
+### 2026-12-09 19:25 (-04:00) - Antigravity: Google Calendar OAuth2 Refresh Token Provisioning (Option 1)
+- **Changes**:
+  - Updated `server/src/services/googleMeetService.ts` to export `GOOGLE_CALENDAR_OAUTH_SCOPES`, `setRuntimeCalendarRefreshToken`, `createCalendarOAuthClient`, and `getGoogleMeetProvisionStatus`, and wired `runtimeCalendarRefreshToken` into `getCalendarClient()` alongside `GOOGLE_CALENDAR_REFRESH_TOKEN`.
+  - Added admin-only `GET /api/bookings/calendar-status`, `GET /api/bookings/calendar-oauth/start`, and CSRF-protected (`state` JWT + `Cache-Control: no-store`) `GET /api/bookings/calendar-oauth/callback` endpoints in `server/src/routes/bookings.ts`.
+  - Created `server/scripts/get-calendar-refresh-token.mjs` and added `"google:calendar-auth"` in `server/package.json` for local OAuth2 consent and `server/.env` persistence.
+  - Set `GOOGLE_CALENDAR_ID` `value: primary` in `render.yaml` and expanded `server/src/services/googleMeetService.test.ts` for `getGoogleMeetProvisionStatus()` (`pending`, `fallback_room`, `oauth2`).
+- **Verification**:
+  - `npx tsc -p server/tsconfig.json --noEmit` (pass)
+  - `npx tsc -p client/tsconfig.json --noEmit` (pass)
+  - `npm test -w server`: 41/41 passed
+  - `npm test` (client): 117/117 passed
+  - `npm run build` (server + client): passed
+  - `npm run security:scan`: passed
+- **Next**: Run `npm run google:calendar-auth -w server` locally (or visit `/api/bookings/calendar-oauth/start` as admin after whitelisting the redirect URI in Google Cloud Console) and save `GOOGLE_CALENDAR_REFRESH_TOKEN` on Render.

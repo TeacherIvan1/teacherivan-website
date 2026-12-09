@@ -28,6 +28,7 @@ import {
   BOOKINGS_UPDATED_EVENT,
   getStudentBookingsCache,
   saveStudentBookingsCache,
+  getVerifiedMeetUrl,
   type BookingRecord,
 } from '../modules/auth/vaultSync';
 import { useTranslation } from '../modules/i18n/languageStore';
@@ -1067,18 +1068,21 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {myBookings[0] && (myBookings[0].meetLink || myBookings[0].meetUrl) && (
-            <a
-              id="map-join-meet-btn"
-              href={myBookings[0].meetLink || myBookings[0].meetUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="min-h-[42px] px-4 py-2 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[#091326] font-montserrat font-extrabold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shadow-sm"
-            >
-              <Video size={14} aria-hidden="true" />
-              <span>{isEs ? 'Unirse a Meet' : 'Join Meet'}</span>
-            </a>
-          )}
+          {(() => {
+            const verifiedUrl = getVerifiedMeetUrl(myBookings[0]);
+            return verifiedUrl ? (
+              <a
+                id="map-join-meet-btn"
+                href={verifiedUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[42px] px-4 py-2 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[#091326] font-montserrat font-extrabold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shadow-sm"
+              >
+                <Video size={14} aria-hidden="true" />
+                <span>{isEs ? 'Unirse a Meet' : 'Join Meet'}</span>
+              </a>
+            ) : null;
+          })()}
           <button
             id="map-go-schedule-btn"
             type="button"

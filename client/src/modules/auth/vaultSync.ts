@@ -22,7 +22,74 @@ export const STUDENT_BOOKINGS_CACHE_KEY = 'ti_student_bookings_cache';
 export const CANCELLED_BOOKINGS_KEY = 'ti_cancelled_booking_ids';
 export const BOOKINGS_UPDATED_EVENT = 'ti:bookings-updated';
 
-export type MeetProvisionStatus = 'calendar_created' | 'configured_room' | 'auto_generated';
+export type MeetProvisionStatus =
+  | 'confirmed'
+  | 'pending_host_link'
+  | 'calendar_created'
+  | 'configured_room'
+  | 'auto_generated';
+
+export type MeetProvider = 'google-calendar-meet' | 'configured-room' | 'pending';
+
+const VALID_MEET_PATH_RE = /^\/([a-z]{3}-[a-z]{4}-[a-z]{3}|lookup\/[a-z0-9_-]{4,})$/i;
+
+export function isValidGoogleMeetUrl(rawUrl?: string): boolean {
+  const cleaned = (rawUrl || '').trim();
+  if (!cleaned) return false;
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'meet.google.com') {
+      return false;
+    }
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    return VALID_MEET_PATH_RE.test(cleanPath);
+  } catch {
+    return false;
+  }
+}
+
+export function isConfirmedMeetStatus(status?: string): boolean {
+  return status === 'confirmed' || status === 'calendar_created' || status === 'configured_room';
+}
+
+/**
+ * Returns the verified `https://meet.google.com/...` URL only when present, well-formed,
+ * and not a legacy fabricated `auto_generated` or `pending_host_link` entry.
+ */
+export function getVerifiedMeetUrl(
+  booking?: { meetLink?: string; meetUrl?: string; meetStatus?: string } | null
+): string | null {
+  if (!booking) return null;
+  if (booking.meetStatus === 'auto_generated' || booking.meetStatus === 'pending_host_link') {
+    return null;
+  }
+  if (booking.meetStatus && !isConfirmedMeetStatus(booking.meetStatus)) {
+    return null;
+  }
+  const raw = (booking.meetLink || booking.meetUrl || '').trim();
+  return isValidGoogleMeetUrl(raw) ? raw.replace(/\/+$/, '') : null;
+}
+
+export function sanitizeBookingRecord(booking: BookingRecord): BookingRecord {
+  const verifiedUrl = getVerifiedMeetUrl(booking);
+  if (!verifiedUrl) {
+    return {
+      ...booking,
+      meetLink: '',
+      meetUrl: '',
+      meetingCode: '',
+      meetStatus: 'pending_host_link',
+      meetProvider: 'pending',
+    };
+  }
+  return {
+    ...booking,
+    meetLink: verifiedUrl,
+    meetUrl: verifiedUrl,
+    meetStatus: 'confirmed',
+    meetProvider: booking.meetProvider || 'google-calendar-meet',
+  };
+}
 
 export interface BookingFocusLesson {
   id: string;
@@ -48,7 +115,9 @@ export interface BookingRecord {
   meetUrl?: string;
   meetingCode?: string;
   meetStatus?: MeetProvisionStatus;
+  meetEventId?: string;
   calendarEventId?: string;
+  meetProvider?: MeetProvider;
   focusLessons?: BookingFocusLesson[];
   studentStageSnapshot?: StudentLearningStage;
   createdAt: string;
@@ -173,14 +242,14 @@ export function getAdminBookingsVault(): BookingRecord[] {
   const bookings = safeGetJson<BookingRecord[]>(BOOKINGS_VAULT_KEY, []);
   if (!Array.isArray(bookings)) return [];
   const cancelledSet = new Set(getCancelledBookingIds());
-  return bookings.filter((b) => isBookingActive(b, cancelledSet));
+  return bookings.filter((b) => isBookingActive(b, cancelledSet)).map(sanitizeBookingRecord);
 }
 
 export function saveAdminBookingsVault(bookings: BookingRecord[]): void {
   const cancelledSet = new Set(getCancelledBookingIds());
-  const clean = (Array.isArray(bookings) ? bookings : []).filter((b) =>
-    isBookingActive(b, cancelledSet)
-  );
+  const clean = (Array.isArray(bookings) ? bookings : [])
+    .filter((b) => isBookingActive(b, cancelledSet))
+    .map(sanitizeBookingRecord);
   safeSetJson(BOOKINGS_VAULT_KEY, clean);
 }
 
@@ -188,14 +257,14 @@ export function getStudentBookingsCache(): BookingRecord[] {
   const bookings = safeGetJson<BookingRecord[]>(STUDENT_BOOKINGS_CACHE_KEY, []);
   if (!Array.isArray(bookings)) return [];
   const cancelledSet = new Set(getCancelledBookingIds());
-  return bookings.filter((b) => isBookingActive(b, cancelledSet));
+  return bookings.filter((b) => isBookingActive(b, cancelledSet)).map(sanitizeBookingRecord);
 }
 
 export function saveStudentBookingsCache(bookings: BookingRecord[]): void {
   const cancelledSet = new Set(getCancelledBookingIds());
-  const clean = (Array.isArray(bookings) ? bookings : []).filter((b) =>
-    isBookingActive(b, cancelledSet)
-  );
+  const clean = (Array.isArray(bookings) ? bookings : [])
+    .filter((b) => isBookingActive(b, cancelledSet))
+    .map(sanitizeBookingRecord);
   safeSetJson(STUDENT_BOOKINGS_CACHE_KEY, clean);
 }
 
@@ -336,13 +405,13 @@ export function mergeBookingsAdditive(
 
   for (const b of localBookings) {
     if (!isBookingActive(b, cancelledSet)) continue;
-    bookingMap.set(b.id, b);
+    bookingMap.set(b.id, sanitizeBookingRecord(b));
   }
 
   for (const s of serverBookings) {
     if (!isBookingActive(s, cancelledSet)) continue;
     // Server is authoritative for modifications, reschedules, and Meet URLs
-    bookingMap.set(s.id, s);
+    bookingMap.set(s.id, sanitizeBookingRecord(s));
   }
 
   // Deduplicate by slot key to prevent ghost duplicates

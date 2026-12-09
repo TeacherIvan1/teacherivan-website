@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   mergeUsersAdditive,
   mergeBookingsAdditive,
+  getVerifiedMeetUrl,
   BookingRecord,
 } from './vaultSync';
 import { UserProfile } from './types';
@@ -224,4 +225,58 @@ test('vaultSync - excludes cancelled bookings and tombstoned IDs so deleted slot
   assert.equal(merged.length, 1);
   assert.equal(merged[0].id, 'bkg_active_3');
   assert.equal(merged[0].meetLink, 'https://meet.google.com/abc-defg-hij');
+});
+
+test('vaultSync - getVerifiedMeetUrl accepts confirmed Meet URLs and rejects auto_generated or pending entries', () => {
+  assert.equal(
+    getVerifiedMeetUrl({
+      meetLink: 'https://meet.google.com/abc-defg-hij',
+      meetStatus: 'confirmed',
+    }),
+    'https://meet.google.com/abc-defg-hij'
+  );
+  assert.equal(
+    getVerifiedMeetUrl({
+      meetLink: 'https://meet.google.com/abc-defg-hij',
+      meetStatus: 'auto_generated',
+    }),
+    null
+  );
+  assert.equal(
+    getVerifiedMeetUrl({
+      meetLink: 'https://meet.google.com/abc-defg-hij',
+      meetStatus: 'pending_host_link',
+    }),
+    null
+  );
+  assert.equal(
+    getVerifiedMeetUrl({
+      meetLink: 'https://not-meet.example.com/abc-defg-hij',
+      meetStatus: 'confirmed',
+    }),
+    null
+  );
+
+  const sanitizedMerged = mergeBookingsAdditive(
+    [
+      {
+        id: 'bkg_fake_legacy',
+        studentId: 'usr_1',
+        studentName: 'Student One',
+        studentEmail: 'student1@gmail.com',
+        studentCountry: 'Bolivia',
+        date: '2026-12-11',
+        dayOfWeek: 'Friday',
+        startTime: '15:00',
+        endTime: '16:00',
+        learningGoal: 'Career',
+        meetLink: 'https://meet.google.com/abc-defg-hij',
+        meetStatus: 'auto_generated',
+        createdAt: '2026-12-01T10:00:00.000Z',
+      },
+    ],
+    []
+  );
+  assert.equal(sanitizedMerged[0].meetLink, '');
+  assert.equal(sanitizedMerged[0].meetStatus, 'pending_host_link');
 });

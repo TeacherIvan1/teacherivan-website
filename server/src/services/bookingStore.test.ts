@@ -67,8 +67,9 @@ test('BookingStore - slot validation, booking creation, double booking preventio
   assert.equal(booking1.startTime, '15:00');
   assert.equal(booking1.endTime, '16:00');
   assert.equal(booking1.status, 'confirmed');
-  assert.ok(booking1.meetLink?.startsWith('https://meet.google.com/'));
-  assert.ok(booking1.meetingCode && /^[a-z]+-[a-z]+-[a-z]+$/i.test(booking1.meetingCode));
+  assert.equal(booking1.meetLink, '');
+  assert.equal(booking1.meetStatus, 'pending_host_link');
+  assert.equal(booking1.meetProvider, 'pending');
   assert.equal(store.getAllBookings().length, 1);
 
   // 6. Prevent another student from double booking the exact same slot
@@ -106,7 +107,7 @@ test('BookingStore - slot validation, booking creation, double booking preventio
   assert.equal(deleted, true);
   assert.equal(store.getAllBookings().length, 0);
 
-  // 9. After deleting, student can book a new slot in that week
+  // 9. After deleting, student can book a new slot in that week with a verified Meet link
   const rescheduled = store.createBooking({
     studentId: 'usr_1',
     studentName: 'Ana Gomez',
@@ -114,7 +115,29 @@ test('BookingStore - slot validation, booking creation, double booking preventio
     studentCountry: 'Bolivia',
     date: '2026-10-28',
     startTime: '17:00',
+    meetLink: 'https://meet.google.com/xyz-abcd-efg',
+    meetStatus: 'confirmed',
   });
+  assert.equal(rescheduled.meetStatus, 'confirmed');
+  assert.equal(rescheduled.meetLink, 'https://meet.google.com/xyz-abcd-efg');
+
+  // Legacy auto_generated URLs must be stripped to pending_host_link during rehydrate
+  const rehydratedLegacy = store.rehydrateBookings([
+    {
+      ...rescheduled,
+      id: 'bkg_legacy_fake_1',
+      date: '2026-10-30',
+      startTime: '19:00',
+      endTime: '20:00',
+      dayOfWeek: 'Friday',
+      meetLink: 'https://meet.google.com/fak-code-xyz',
+      meetStatus: 'auto_generated',
+    },
+  ]);
+  const sanitizedLegacy = rehydratedLegacy.find((b) => b.id === 'bkg_legacy_fake_1');
+  assert.equal(sanitizedLegacy?.meetLink, '');
+  assert.equal(sanitizedLegacy?.meetStatus, 'pending_host_link');
+  store.deleteBooking('bkg_legacy_fake_1', 'usr_1');
   // 10. In-place reschedule frees old slot, preserves Meet access, and tombstone prevents zombie resurrection
   const moved = store.rescheduleBooking(rescheduled.id, {
     date: '2026-10-29', // Thursday

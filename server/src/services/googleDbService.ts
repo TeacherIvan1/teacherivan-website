@@ -19,6 +19,12 @@ import { google, sheets_v4 } from 'googleapis';
 import crypto from 'crypto';
 import { User, userStore, StudentPlan, LearningGoals } from './userStore.js';
 import { Booking, bookingStore, BookingStartTime, BookingEndTime } from './bookingStore.js';
+import {
+  isValidGoogleMeetUrl,
+  isConfirmedMeetStatus,
+  normalizeVerifiedMeetUrl,
+  extractMeetingCode,
+} from './googleMeetService.js';
 
 export function isGoogleSheetsSyncDisabled(): boolean {
   return (
@@ -483,6 +489,9 @@ export class GoogleDbService {
    * Convert a Booking entity to a 15-column array
    */
   public bookingToRow(b: Booking): (string | number)[] {
+    const rawUrl = b.meetLink || b.meetUrl || '';
+    const hasVerifiedMeet =
+      isConfirmedMeetStatus(b.meetStatus) && isValidGoogleMeetUrl(rawUrl);
     return [
       b.id || '',
       b.date || '',
@@ -496,9 +505,9 @@ export class GoogleDbService {
       b.learningGoal || '',
       b.status === 'cancelled' ? 'CANCELLED' : 'CONFIRMED',
       b.createdAt || '',
-      b.meetLink || b.meetUrl || '',
-      b.meetingCode || '',
-      b.meetStatus || '',
+      hasVerifiedMeet ? rawUrl : '',
+      hasVerifiedMeet ? (b.meetingCode || extractMeetingCode(rawUrl)) : '',
+      hasVerifiedMeet ? 'confirmed' : (b.meetStatus === 'pending_host_link' ? 'pending_host_link' : ''),
     ];
   }
 
@@ -519,13 +528,19 @@ export class GoogleDbService {
     const learningGoal = row[9] ? String(row[9]).trim() : 'Daily Conversational Fluency';
     const status = row[10] ? String(row[10]).trim().toUpperCase() : 'CONFIRMED';
     const createdAt = row[11] ? String(row[11]).trim() : new Date().toISOString();
-    const meetLink = row[12] ? String(row[12]).trim() : undefined;
-    const meetingCode = row[13] ? String(row[13]).trim() : undefined;
-    const meetStatus = (row[14] ? String(row[14]).trim() : undefined) as Booking['meetStatus'];
+    const rawMeetLink = row[12] ? String(row[12]).trim() : undefined;
+    const rawMeetStatus = row[14] ? String(row[14]).trim() : undefined;
 
     if (!id || !date || !startTime || status === 'CANCELLED') {
       return null;
     }
+
+    const verifiedMeetLink =
+      rawMeetStatus !== 'auto_generated' &&
+      (!rawMeetStatus || isConfirmedMeetStatus(rawMeetStatus)) &&
+      isValidGoogleMeetUrl(rawMeetLink)
+        ? normalizeVerifiedMeetUrl(rawMeetLink)
+        : null;
 
     return {
       id,
@@ -539,9 +554,23 @@ export class GoogleDbService {
       endTime: endTime || '15:00',
       learningGoal,
       status: 'confirmed',
-      ...(meetLink ? { meetLink, meetUrl: meetLink } : {}),
-      ...(meetingCode ? { meetingCode } : {}),
-      ...(meetStatus ? { meetStatus } : {}),
+      ...(verifiedMeetLink
+        ? {
+            meetLink: verifiedMeetLink,
+            meetUrl: verifiedMeetLink,
+            meetingCode: extractMeetingCode(verifiedMeetLink),
+            meetStatus: 'confirmed' as const,
+            meetProvider: 'google-calendar-meet' as const,
+          }
+        : rawMeetStatus
+        ? {
+            meetLink: '',
+            meetUrl: '',
+            meetingCode: '',
+            meetStatus: 'pending_host_link' as const,
+            meetProvider: 'pending' as const,
+          }
+        : {}),
       createdAt,
     };
   }

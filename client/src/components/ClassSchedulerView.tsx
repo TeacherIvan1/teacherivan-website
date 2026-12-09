@@ -40,9 +40,11 @@ import {
   purgeBookingFromAllLocalCaches,
   upsertBookingInAllLocalCaches,
   mergeBookingsAdditive,
+  getVerifiedMeetUrl,
   type BookingFocusLesson,
   type BookingRecord,
   type MeetProvisionStatus,
+  type MeetProvider,
 } from '../modules/auth/vaultSync';
 import {
   buildPersonalizedPathSections,
@@ -79,7 +81,9 @@ export interface Booking {
   meetUrl?: string;
   meetingCode?: string;
   meetStatus?: MeetProvisionStatus;
+  meetEventId?: string;
   calendarEventId?: string;
+  meetProvider?: MeetProvider;
   focusLessons?: BookingFocusLesson[];
   studentStageSnapshot?: StudentLearningStage;
   createdAt: string;
@@ -90,7 +94,7 @@ function downloadBookingIcs(booking: Booking): void {
   const compactDate = booking.date.replace(/-/g, '');
   const startCompact = `${booking.startTime.replace(':', '')}00`;
   const endCompact = `${booking.endTime.replace(':', '')}00`;
-  const meetUrl = booking.meetLink || booking.meetUrl || '';
+  const meetUrl = getVerifiedMeetUrl(booking) || '';
   const summary = `Teacher Ivan 1-on-1 English Class (${booking.startTime} BOT)`;
   const description = [
     `Goal: ${booking.learningGoal}`,
@@ -493,7 +497,7 @@ export const ClassSchedulerView: React.FC = () => {
   };
 
   const handleCopyMeetLink = async (booking: Booking) => {
-    const url = booking.meetLink || booking.meetUrl;
+    const url = getVerifiedMeetUrl(booking);
     if (!url || typeof navigator === 'undefined' || !navigator.clipboard) return;
     try {
       await navigator.clipboard.writeText(url);
@@ -568,12 +572,12 @@ export const ClassSchedulerView: React.FC = () => {
     }
   };
 
-  // WhatsApp confirmation url builder (includes Google Meet access link)
+  // WhatsApp confirmation url builder (includes Google Meet access link only when verified)
   const getWhatsAppConfirmationUrl = (booking: Booking): string => {
-    const meetUrl = booking.meetLink || booking.meetUrl;
+    const meetUrl = getVerifiedMeetUrl(booking);
     const rawMsg = isEs
-      ? `Hola Teacher Ivan! Confirmo mi clase semanal 1 a 1 de inglés para el ${booking.date} (${booking.dayOfWeek}) de ${booking.startTime} a ${booking.endTime} (Hora Bolivia). Mi meta de aprendizaje es: "${booking.learningGoal}". Estudiante: ${booking.studentName}.${meetUrl ? ` Enlace Google Meet: ${meetUrl}` : ''} ¡Nos vemos!`
-      : `Hello Teacher Ivan! I confirm my 1-on-1 English class scheduled for ${booking.date} (${booking.dayOfWeek}) from ${booking.startTime} to ${booking.endTime} (Bolivia Time). My learning goal is: "${booking.learningGoal}". Student: ${booking.studentName}.${meetUrl ? ` Google Meet Link: ${meetUrl}` : ''} See you then!`;
+      ? `Hola Teacher Ivan! Confirmo mi clase semanal 1 a 1 de inglés para el ${booking.date} (${booking.dayOfWeek}) de ${booking.startTime} a ${booking.endTime} (Hora Bolivia). Mi meta de aprendizaje es: "${booking.learningGoal}". Estudiante: ${booking.studentName}.${meetUrl ? ` Enlace Google Meet: ${meetUrl}` : ' ¿Me confirmas el enlace de Google Meet?'} ¡Nos vemos!`
+      : `Hello Teacher Ivan! I confirm my 1-on-1 English class scheduled for ${booking.date} (${booking.dayOfWeek}) from ${booking.startTime} to ${booking.endTime} (Bolivia Time). My learning goal is: "${booking.learningGoal}". Student: ${booking.studentName}.${meetUrl ? ` Google Meet Link: ${meetUrl}` : ' Could you share the Google Meet link?'} See you then!`;
     const cleanPhone = TEACHER_PHONE.replace(/[^0-9]/g, '');
     return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(rawMsg)}`;
   };
@@ -921,18 +925,32 @@ export const ClassSchedulerView: React.FC = () => {
                 </span>
               </span>
               <div className="flex items-center gap-1 shrink-0">
-                {(nextStudentBooking.meetLink || nextStudentBooking.meetUrl) && (
-                  <a
-                    id={`mobile-join-meet-btn-${nextStudentBooking.id}`}
-                    href={nextStudentBooking.meetLink || nextStudentBooking.meetUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-2 py-1.5 rounded-lg bg-[#1A3153] text-[#E09B30] font-montserrat font-extrabold text-[10px] uppercase inline-flex items-center gap-1"
-                  >
-                    <Video size={11} aria-hidden="true" />
-                    <span>Meet</span>
-                  </a>
-                )}
+                {(() => {
+                  const verifiedUrl = getVerifiedMeetUrl(nextStudentBooking);
+                  return verifiedUrl ? (
+                    <a
+                      id={`mobile-join-meet-btn-${nextStudentBooking.id}`}
+                      href={verifiedUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2 py-1.5 rounded-lg bg-[#1A3153] text-[#E09B30] font-montserrat font-extrabold text-[10px] uppercase inline-flex items-center gap-1"
+                    >
+                      <Video size={11} aria-hidden="true" />
+                      <span>Meet</span>
+                    </a>
+                  ) : (
+                    <a
+                      id={`mobile-pending-meet-btn-${nextStudentBooking.id}`}
+                      href={getWhatsAppConfirmationUrl(nextStudentBooking)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-800 dark:text-amber-300 font-montserrat font-bold text-[10px] inline-flex items-center gap-1"
+                    >
+                      <MessageCircle size={11} aria-hidden="true" />
+                      <span>{isEs ? 'Meet pend.' : 'Meet pending'}</span>
+                    </a>
+                  );
+                })()}
                 <button
                   type="button"
                   onClick={() =>
@@ -1231,52 +1249,85 @@ export const ClassSchedulerView: React.FC = () => {
                   <p className="text-xs text-[#A7C7E7]">
                     Goal: <span className="text-[#FAFAFA] font-semibold">{booking.learningGoal}</span>
                   </p>
-                  {(booking.meetLink || booking.meetUrl) && (
-                    <div
-                      id={`booking-meet-access-${booking.id}`}
-                      className="flex flex-wrap items-center gap-2 pt-1.5"
-                    >
-                      <a
-                        id={`join-meet-btn-${booking.id}`}
-                        href={booking.meetLink || booking.meetUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-3.5 py-1.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[#091326] font-montserrat font-extrabold text-xs inline-flex items-center gap-1.5 shadow-sm transition-colors"
+                  {(() => {
+                    const verifiedMeetUrl = getVerifiedMeetUrl(booking);
+                    return verifiedMeetUrl ? (
+                      <div
+                        id={`booking-meet-access-${booking.id}`}
+                        className="flex flex-wrap items-center gap-2 pt-1.5"
                       >
-                        <Video size={14} aria-hidden="true" />
-                        <span>{isEs ? 'Unirse a Google Meet' : 'Join Google Meet'}</span>
-                        <ExternalLink size={11} aria-hidden="true" />
-                      </a>
-                      <button
-                        id={`copy-meet-btn-${booking.id}`}
-                        type="button"
-                        onClick={() => handleCopyMeetLink(booking)}
-                        className="px-3 py-1.5 rounded-full bg-[#091326]/75 hover:bg-[#091326] border border-[#A7C7E7]/35 text-[#A7C7E7] hover:text-[#FAFAFA] font-mono text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
+                        <a
+                          id={`join-meet-btn-${booking.id}`}
+                          href={verifiedMeetUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3.5 py-1.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[#091326] font-montserrat font-extrabold text-xs inline-flex items-center gap-1.5 shadow-sm transition-colors"
+                        >
+                          <Video size={14} aria-hidden="true" />
+                          <span>{isEs ? 'Unirse a Google Meet' : 'Join Google Meet'}</span>
+                          <ExternalLink size={11} aria-hidden="true" />
+                        </a>
+                        <button
+                          id={`copy-meet-btn-${booking.id}`}
+                          type="button"
+                          onClick={() => handleCopyMeetLink(booking)}
+                          className="px-3 py-1.5 rounded-full bg-[#091326]/75 hover:bg-[#091326] border border-[#A7C7E7]/35 text-[#A7C7E7] hover:text-[#FAFAFA] font-mono text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {copiedMeetId === booking.id ? (
+                            <Check size={12} className="text-emerald-400" aria-hidden="true" />
+                          ) : (
+                            <Copy size={12} aria-hidden="true" />
+                          )}
+                          <span>
+                            {copiedMeetId === booking.id
+                              ? isEs
+                                ? 'Enlace copiado ✓'
+                                : 'Link copied ✓'
+                              : booking.meetingCode || 'Google Meet'}
+                          </span>
+                        </button>
+                        <button
+                          id={`download-ics-btn-${booking.id}`}
+                          type="button"
+                          onClick={() => downloadBookingIcs(booking)}
+                          className="px-3 py-1.5 rounded-full bg-[#091326]/65 hover:bg-[#091326] border border-[#A7C7E7]/25 text-[#A7C7E7] hover:text-[#FAFAFA] font-montserrat font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <CalendarPlus size={12} aria-hidden="true" />
+                          <span>{isEs ? 'Calendario (.ics)' : 'Add to Calendar'}</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div
+                        id={`booking-meet-pending-${booking.id}`}
+                        className="flex flex-wrap items-center gap-2 pt-1.5"
                       >
-                        {copiedMeetId === booking.id ? (
-                          <Check size={12} className="text-emerald-400" aria-hidden="true" />
-                        ) : (
-                          <Copy size={12} aria-hidden="true" />
-                        )}
-                        <span>
-                          {copiedMeetId === booking.id
-                            ? isEs
-                              ? 'Enlace copiado ✓'
-                              : 'Link copied ✓'
-                            : booking.meetingCode || 'Google Meet'}
+                        <span className="px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-200 font-inter text-xs">
+                          {isEs
+                            ? 'Enlace de Google Meet pendiente de confirmación con Teacher Ivan'
+                            : 'Google Meet link pending confirmation with Teacher Ivan'}
                         </span>
-                      </button>
-                      <button
-                        id={`download-ics-btn-${booking.id}`}
-                        type="button"
-                        onClick={() => downloadBookingIcs(booking)}
-                        className="px-3 py-1.5 rounded-full bg-[#091326]/65 hover:bg-[#091326] border border-[#A7C7E7]/25 text-[#A7C7E7] hover:text-[#FAFAFA] font-montserrat font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <CalendarPlus size={12} aria-hidden="true" />
-                        <span>{isEs ? 'Calendario (.ics)' : 'Add to Calendar'}</span>
-                      </button>
-                    </div>
-                  )}
+                        <a
+                          id={`pending-meet-whatsapp-${booking.id}`}
+                          href={getWhatsAppConfirmationUrl(booking)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3 py-1.5 rounded-full bg-[#25D366]/20 hover:bg-[#25D366]/30 border border-[#25D366]/50 text-[#FAFAFA] font-montserrat font-bold text-[11px] inline-flex items-center gap-1.5"
+                        >
+                          <MessageCircle size={12} aria-hidden="true" />
+                          <span>{isEs ? 'Solicitar enlace por WhatsApp' : 'Request link on WhatsApp'}</span>
+                        </a>
+                        <button
+                          id={`download-ics-btn-${booking.id}`}
+                          type="button"
+                          onClick={() => downloadBookingIcs(booking)}
+                          className="px-3 py-1.5 rounded-full bg-[#091326]/65 hover:bg-[#091326] border border-[#A7C7E7]/25 text-[#A7C7E7] hover:text-[#FAFAFA] font-montserrat font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <CalendarPlus size={12} aria-hidden="true" />
+                          <span>{isEs ? 'Calendario (.ics)' : 'Add to Calendar'}</span>
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">

@@ -114,7 +114,7 @@ test('GoogleDbService - Booking row serialization and deserialization', () => {
     learningGoal: 'Tech & Job Interviews',
     meetLink: 'https://meet.google.com/abc-defg-hij',
     meetingCode: 'abc-defg-hij',
-    meetStatus: 'auto_generated',
+    meetStatus: 'confirmed',
     createdAt: '2026-11-20T10:00:00.000Z',
   };
 
@@ -128,7 +128,7 @@ test('GoogleDbService - Booking row serialization and deserialization', () => {
   assert.equal(row[10], 'CONFIRMED');
   assert.equal(row[12], 'https://meet.google.com/abc-defg-hij');
   assert.equal(row[13], 'abc-defg-hij');
-  assert.equal(row[14], 'auto_generated');
+  assert.equal(row[14], 'confirmed');
 
   const parsed = service.rowToBooking(row);
   assert.ok(parsed);
@@ -139,6 +139,14 @@ test('GoogleDbService - Booking row serialization and deserialization', () => {
   assert.equal(parsed.studentEmail, 'test@example.com');
   assert.equal(parsed.meetLink, 'https://meet.google.com/abc-defg-hij');
   assert.equal(parsed.meetingCode, 'abc-defg-hij');
+  assert.equal(parsed.meetStatus, 'confirmed');
+
+  // Legacy auto_generated Meet links must be stripped on read
+  const legacyRow = [...row];
+  legacyRow[14] = 'auto_generated';
+  const legacyParsed = service.rowToBooking(legacyRow);
+  assert.equal(legacyParsed?.meetLink, '');
+  assert.equal(legacyParsed?.meetStatus, 'pending_host_link');
 
   // Legacy 12-col row compatibility
   const parsedLegacy12 = service.rowToBooking(row.slice(0, 12));

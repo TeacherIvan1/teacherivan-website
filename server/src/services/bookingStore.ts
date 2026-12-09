@@ -4,7 +4,14 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import crypto from 'crypto';
 import { userStore, type StudentLearningStage } from './userStore.js';
-import { generateDeterministicMeetCode, extractMeetingCode, type MeetProvisionStatus } from './googleMeetService.js';
+import {
+  extractMeetingCode,
+  isValidGoogleMeetUrl,
+  isConfirmedMeetStatus,
+  normalizeVerifiedMeetUrl,
+  type MeetProvisionStatus,
+  type MeetProvider,
+} from './googleMeetService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -44,8 +51,10 @@ export interface Booking {
   meetLink?: string;
   meetUrl?: string;
   meetingCode?: string;
-  meetStatus?: MeetProvisionStatus;
+  meetStatus?: MeetProvisionStatus | 'auto_generated';
+  meetEventId?: string;
   calendarEventId?: string;
+  meetProvider?: MeetProvider;
   focusLessons?: BookingFocusLesson[];
   studentStageSnapshot?: StudentLearningStage;
   createdAt: string;
@@ -123,7 +132,7 @@ export class BookingStore {
               continue;
             }
             if (this.cancelledBookingIds.has(b.id)) continue;
-            this.bookings.set(b.id, { ...b, status: 'confirmed' });
+            this.bookings.set(b.id, this.sanitizeBookingMeetFields({ ...b, status: 'confirmed' }));
           }
         }
       } else {
@@ -223,7 +232,7 @@ export class BookingStore {
         }
         if (this.cancelledBookingIds.has(b.id)) continue;
         if (!this.bookings.has(b.id)) {
-          this.bookings.set(b.id, { ...b, status: 'confirmed' });
+          this.bookings.set(b.id, this.sanitizeBookingMeetFields({ ...b, status: 'confirmed' }));
         }
       }
     }
@@ -307,7 +316,9 @@ export class BookingStore {
     meetUrl?: string;
     meetingCode?: string;
     meetStatus?: MeetProvisionStatus;
+    meetEventId?: string;
     calendarEventId?: string;
+    meetProvider?: MeetProvider;
   }): Booking {
     // 1. Verify Day of Week (Monday to Friday only)
     const dayOfWeek = this.getDayOfWeek(data.date);
@@ -389,11 +400,13 @@ export class BookingStore {
     }
 
     const id = `bkg_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-    const fallbackCode = generateDeterministicMeetCode(
-      `${id}:${data.studentEmail.toLowerCase()}:${data.date}:${slot.start}`
+    const candidateLink = normalizeVerifiedMeetUrl(data.meetLink || data.meetUrl);
+    const hasConfirmedLink = Boolean(
+      candidateLink && (!data.meetStatus || isConfirmedMeetStatus(data.meetStatus))
     );
-    const resolvedMeetLink = (data.meetLink || data.meetUrl || `https://meet.google.com/${fallbackCode}`).trim();
-    const resolvedCode = (data.meetingCode || extractMeetingCode(resolvedMeetLink)).trim();
+    const resolvedMeetLink = hasConfirmedLink && candidateLink ? candidateLink : '';
+    const resolvedCode = resolvedMeetLink ? (data.meetingCode || extractMeetingCode(resolvedMeetLink)).trim() : '';
+    const eventId = data.meetEventId || data.calendarEventId;
 
     const newBooking: Booking = {
       id,
@@ -410,8 +423,11 @@ export class BookingStore {
       meetLink: resolvedMeetLink,
       meetUrl: resolvedMeetLink,
       meetingCode: resolvedCode,
-      meetStatus: data.meetStatus || 'auto_generated',
-      ...(data.calendarEventId ? { calendarEventId: data.calendarEventId } : {}),
+      meetStatus: resolvedMeetLink ? 'confirmed' : 'pending_host_link',
+      meetProvider: resolvedMeetLink
+        ? data.meetProvider || (eventId ? 'google-calendar-meet' : 'configured-room')
+        : 'pending',
+      ...(eventId ? { meetEventId: eventId, calendarEventId: eventId } : {}),
       ...(Array.isArray(data.focusLessons) && data.focusLessons.length > 0 ? { focusLessons: data.focusLessons } : {}),
       ...(data.studentStageSnapshot ? { studentStageSnapshot: data.studentStageSnapshot } : {}),
       createdAt: new Date().toISOString(),
@@ -420,6 +436,65 @@ export class BookingStore {
     this.bookings.set(newBooking.id, newBooking);
     this.saveToDisk();
     return newBooking;
+  }
+
+  private sanitizeBookingMeetFields(booking: Booking): Booking {
+    const rawUrl = booking.meetLink || booking.meetUrl;
+    const rawStatus = booking.meetStatus as string | undefined;
+    const verifiedUrl =
+      rawStatus !== 'auto_generated' &&
+      (!rawStatus || isConfirmedMeetStatus(rawStatus)) &&
+      isValidGoogleMeetUrl(rawUrl)
+        ? normalizeVerifiedMeetUrl(rawUrl)
+        : null;
+
+    if (!verifiedUrl) {
+      const eventId = booking.meetEventId || booking.calendarEventId;
+      return {
+        ...booking,
+        meetLink: '',
+        meetUrl: '',
+        meetingCode: '',
+        meetStatus: 'pending_host_link',
+        meetProvider: 'pending',
+        ...(eventId ? { meetEventId: eventId, calendarEventId: eventId } : {}),
+      };
+    }
+
+    const eventId = booking.meetEventId || booking.calendarEventId;
+    return {
+      ...booking,
+      meetLink: verifiedUrl,
+      meetUrl: verifiedUrl,
+      meetingCode: extractMeetingCode(verifiedUrl),
+      meetStatus: 'confirmed',
+      meetProvider: booking.meetProvider || (eventId ? 'google-calendar-meet' : 'configured-room'),
+      ...(eventId ? { meetEventId: eventId, calendarEventId: eventId } : {}),
+    };
+  }
+
+  public updateBookingMeetLink(id: string, rawMeetLink: string): Booking {
+    const booking = this.bookings.get(id);
+    if (!booking || booking.status === 'cancelled' || this.cancelledBookingIds.has(id)) {
+      throw new Error('Booking not found or already cancelled.');
+    }
+    const verified = normalizeVerifiedMeetUrl(rawMeetLink);
+    if (!verified) {
+      throw new Error('Please enter a valid Google Meet link (https://meet.google.com/xxx-yyyy-zzz).');
+    }
+    const eventId = booking.meetEventId || booking.calendarEventId;
+    const updated: Booking = {
+      ...booking,
+      meetLink: verified,
+      meetUrl: verified,
+      meetingCode: extractMeetingCode(verified),
+      meetStatus: 'confirmed',
+      meetProvider: eventId ? 'google-calendar-meet' : 'configured-room',
+      updatedAt: new Date().toISOString(),
+    };
+    this.bookings.set(id, updated);
+    this.saveToDisk();
+    return updated;
   }
 
   public rescheduleBooking(
@@ -431,7 +506,9 @@ export class BookingStore {
       meetUrl?: string;
       meetingCode?: string;
       meetStatus?: MeetProvisionStatus;
+      meetEventId?: string;
       calendarEventId?: string;
+      meetProvider?: MeetProvider;
     }
   ): Booking {
     const existing = this.bookings.get(id);
@@ -455,14 +532,20 @@ export class BookingStore {
       }
     }
 
-    const resolvedMeetLink = (
-      updates.meetLink ||
-      updates.meetUrl ||
-      existing.meetLink ||
-      existing.meetUrl ||
-      `https://meet.google.com/${generateDeterministicMeetCode(`${id}:${updates.date}:${slot.start}`)}`
-    ).trim();
-    const resolvedCode = (updates.meetingCode || existing.meetingCode || extractMeetingCode(resolvedMeetLink)).trim();
+    const updateUrl = normalizeVerifiedMeetUrl(updates.meetLink || updates.meetUrl);
+    const existingSanitized = this.sanitizeBookingMeetFields(existing);
+    const resolvedMeetLink =
+      updateUrl && (!updates.meetStatus || isConfirmedMeetStatus(updates.meetStatus))
+        ? updateUrl
+        : existingSanitized.meetLink || '';
+    const resolvedCode = resolvedMeetLink
+      ? (updates.meetingCode || extractMeetingCode(resolvedMeetLink)).trim()
+      : '';
+    const eventId =
+      updates.meetEventId ||
+      updates.calendarEventId ||
+      existing.meetEventId ||
+      existing.calendarEventId;
 
     const updated: Booking = {
       ...existing,
@@ -474,10 +557,11 @@ export class BookingStore {
       meetLink: resolvedMeetLink,
       meetUrl: resolvedMeetLink,
       meetingCode: resolvedCode,
-      meetStatus: updates.meetStatus || existing.meetStatus || 'auto_generated',
-      ...(updates.calendarEventId || existing.calendarEventId
-        ? { calendarEventId: updates.calendarEventId || existing.calendarEventId }
-        : {}),
+      meetStatus: resolvedMeetLink ? 'confirmed' : 'pending_host_link',
+      meetProvider: resolvedMeetLink
+        ? updates.meetProvider || existingSanitized.meetProvider || (eventId ? 'google-calendar-meet' : 'configured-room')
+        : 'pending',
+      ...(eventId ? { meetEventId: eventId, calendarEventId: eventId } : {}),
       updatedAt: new Date().toISOString(),
     };
 
