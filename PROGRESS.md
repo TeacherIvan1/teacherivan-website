@@ -91,3 +91,12 @@ Shared handoff log for **Antigravity** and **OpenAI Codex**.
   - Shared `createTurnEventCallbacks` across initial connect and reconnect, added 20s processing watchdog + `onTurnError` clearing, returned `boolean` from `sendTextMessage`, and cleared `isThinking` across all terminal/interruption states in `client/src/modules/conversation/conversationStore.ts`, `client/src/modules/live/voiceSessionClient.ts`, and `client/src/modules/live/geminiLiveClient.ts`.
   - Added unit tests in `client/src/modules/latency/latency.test.ts` and `server/src/services/voiceBudget.test.ts`.
 - **Verification**: `npx tsc -p client/tsconfig.json --noEmit`, `npx tsc -p server/tsconfig.json --noEmit`, `npm test`, `npm test -w server` (36/36 passed), `npm run build`, and `npm run security:scan` all exited `0`.
+
+### 2026-12-09 14:21 — Antigravity: Switch Tutor LLM to `gemini-3.5-flash-lite` & Per-Model Timeout Fallback
+- **Root Causes (from Render logs)**:
+  - `gemini-3.1-flash-lite` returned `503 UNAVAILABLE` and later timed out at `18002ms` (`TURN_TIMEOUT`), while retired fallback models `gemini-2.5-flash-lite` and `gemini-2.5-flash` returned `404 NOT_FOUND` ("no longer available to new users. Please update your code to use `models/gemini-3.5-flash-lite`").
+- **Changes**:
+  - Updated `server/src/services/deepgramVoiceService.ts` to default to `gemini-3.5-flash-lite` (with `GEMINI_TUTOR_MODEL` / `VOICE_COACH_MODEL` / `GEMINI_MODEL` overrides and fallback chain `['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash']`), added `buildValidContents()` turn normalization, replaced `AbortSignal.timeout` with explicit `AbortController` timers cleaned up in `finally` (`TURN_TIMEOUT_MS = 22_000`, `MODEL_FIRST_TOKEN_TIMEOUT_MS = 7_500`, `TTS_FETCH_TIMEOUT_MS = 8_000`), and added stage/model diagnostics on errors and fallbacks.
+  - Updated active Gemini fallback chains in `server/src/services/curriculumGenerator.ts` and `server/src/services/reportService.ts` to `['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash']`.
+  - Added `buildValidContents` unit test in `server/src/services/voiceBudget.test.ts`.
+- **Verification**: `npx tsc -p server/tsconfig.json --noEmit`, `npx tsc -p client/tsconfig.json --noEmit`, `npm test -w server` (37/37 passed), `npm test` (116/116 passed), `npm run build`, and `npm run security:scan` all exited `0`.

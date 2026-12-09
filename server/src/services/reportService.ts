@@ -300,13 +300,11 @@ export async function generateSessionReport(params: ReportGenerationParams): Pro
     throw new Error('GEMINI_API_KEY is not configured on the server. Please check your .env file.');
   }
 
-  // Active Gemini 3.x and Lite fallback chain (no retired 2.0-flash)
+  // Active Gemini 3.x fallback chain (retired 2.x models removed)
   const REPORT_MODELS = [
-    'gemini-3.1-flash-lite',
     'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
     'gemini-3.8-flash',
-    'gemini-2.5-flash-lite',
-    'gemini-2.5-flash',
   ];
   const configuredModel = process.env.GEMINI_REPORT_MODEL;
   const candidateModels = configuredModel

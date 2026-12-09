@@ -491,7 +491,7 @@ export function getDeterministicSprint(
 
 /**
  * Generates an AI-tailored 5-Day Micro-Learning Sprint using Gemini
- * (gemini-3.1-flash-lite -> gemini-2.5-flash), with an instant deterministic
+ * (gemini-3.5-flash-lite -> gemini-3.1-flash-lite -> gemini-3.8-flash), with an instant deterministic
  * fallback so the platform never fails.
  */
 export async function generateWeeklySprint(
@@ -506,7 +506,7 @@ export async function generateWeeklySprint(
     return getDeterministicSprint(goals, planTier);
   }
 
-  const CANDIDATE_MODELS = ['gemini-3.1-flash-lite', 'gemini-2.5-flash'];
+  const CANDIDATE_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'];
   const ai = new GoogleGenAI({ apiKey });
 
   const safeTargetLevel = sanitizeInput(goals.targetLevel, 20) || 'B1';
@@ -991,7 +991,7 @@ export async function generateCustomResource(req: CustomResourceRequest): Promis
     return getDeterministicCustomResource(req);
   }
 
-  const CANDIDATE_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+  const CANDIDATE_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'];
   const ai = new GoogleGenAI({ apiKey });
 
   const safeTopic = sanitizeInput(req.topic, 300);
@@ -1322,7 +1322,7 @@ export async function generateCustomLesson(req: CustomLessonRequest): Promise<Ge
 
   const band = normalizeCefrBand(req.cefrLevel);
   const cefrInfo = CEFR_STANDARDS_MATRIX[band];
-  const CANDIDATE_MODELS = ['gemini-3.1-flash-lite', 'gemini-2.5-flash'];
+  const CANDIDATE_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'];
   const ai = new GoogleGenAI({ apiKey });
 
   const safeTopic = sanitizeInput(req.topic, 260) || 'Everyday Communication';
@@ -1753,7 +1753,7 @@ export async function evaluateLessonWriting(
     });
   }
 
-  const CANDIDATE_MODELS = ['gemini-3.1-flash-lite', 'gemini-2.5-flash'];
+  const CANDIDATE_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'];
   const ai = new GoogleGenAI({ apiKey });
 
   const safeTopic = sanitizeInput(req.topic, 260) || 'English Communication';
@@ -2068,7 +2068,7 @@ export async function evaluateLessonOral(
     });
   }
 
-  const CANDIDATE_MODELS = ['gemini-3.1-flash-lite', 'gemini-2.5-flash'];
+  const CANDIDATE_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'];
   const ai = new GoogleGenAI({ apiKey });
 
   const safeTitle = sanitizeInput(req.lessonTitle, 180) || 'Spoken Practice';

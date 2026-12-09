@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { readVoiceBudget, reserveVoiceUsage, voiceCharge, VoiceBudgetExceeded, voiceMonth } from './voiceBudget.js';
-import { splitVoiceSentences } from './deepgramVoiceService.js';
+import { splitVoiceSentences, buildValidContents } from './deepgramVoiceService.js';
 
 test('voice budget reserves batches serially and never crosses the local cap', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'ti-voice-budget-'));
@@ -37,4 +37,20 @@ test('voice synthesis receives full sentences and preserves the unfinished tail'
     splitVoiceSentences('Nice job talking about your coding hobby, and what project are you building', true),
     [['Nice job talking about your coding hobby,'], 'and what project are you building']
   );
+});
+
+test('buildValidContents merges consecutive same-role turns and ensures alternating turns ending on user', () => {
+  const normalized = buildValidContents([
+    { role: 'model', parts: [{ text: 'Stray greeting' }] },
+    { role: 'user', parts: [{ text: 'Hello' }] },
+    { role: 'user', parts: [{ text: 'Can you hear me?' }] },
+    { role: 'model', parts: [{ text: 'Yes, I hear you.' }] },
+    { role: 'user', parts: [{ text: 'Great!' }] },
+    { role: 'model', parts: [{ text: 'Dangling model reply' }] },
+  ]);
+  assert.deepEqual(normalized, [
+    { role: 'user', parts: [{ text: 'Hello Can you hear me?' }] },
+    { role: 'model', parts: [{ text: 'Yes, I hear you.' }] },
+    { role: 'user', parts: [{ text: 'Great!' }] },
+  ]);
 });
