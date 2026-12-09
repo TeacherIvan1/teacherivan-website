@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { readVoiceBudget, reserveVoiceUsage, voiceCharge, VoiceBudgetExceeded, voiceMonth } from './voiceBudget.js';
-import { splitVoiceSentences, buildValidContents } from './deepgramVoiceService.js';
+import { splitVoiceSentences, buildValidContents, compactVoiceInstruction } from './deepgramVoiceService.js';
 
 test('voice budget reserves batches serially and never crosses the local cap', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'ti-voice-budget-'));
@@ -53,4 +53,11 @@ test('buildValidContents merges consecutive same-role turns and ensures alternat
     { role: 'model', parts: [{ text: 'Yes, I hear you.' }] },
     { role: 'user', parts: [{ text: 'Great!' }] },
   ]);
+});
+
+test('compactVoiceInstruction collapses blank lines/whitespace and caps instruction length', () => {
+  const verbose = 'Line 1   with   spaces\n\n\n   Line 2  \n' + 'x'.repeat(2000);
+  const compact = compactVoiceInstruction(verbose, 120);
+  assert.ok(compact.startsWith('Line 1 with spaces\nLine 2\n'));
+  assert.ok(compact.length <= 120);
 });

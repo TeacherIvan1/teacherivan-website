@@ -201,5 +201,23 @@ describe('LatencyTracker Instance Tracking', () => {
     tracker.markFirstChunkPlayed();
     assert.strictEqual(tracker.getStats().totalTurnsMeasured, 3);
     assert.strictEqual(tracker.getLastStageMetrics()?.lastFailureReason, null);
+
+    // 5. Stage metrics capture sttFinalMs and populate clientFirstPlayMs upon markFirstChunkPlayed()
+    tracker.markEndOfSpeech();
+    tracker.recordStageMetrics({
+      turnId: 4,
+      sttFinalMs: 280,
+      llmFirstTokenMs: 420,
+      ttsFirstByteMs: 690,
+      firstAudioSendMs: 695,
+      modelUsed: 'gemini-3.5-flash-lite',
+      hedged: false,
+    });
+    tracker.markFirstChunkReceived();
+    tracker.markFirstChunkPlayed();
+    const stages = tracker.getLastStageMetrics();
+    assert.strictEqual(stages?.sttFinalMs, 280);
+    assert.strictEqual(stages?.llmFirstTokenMs, 420);
+    assert(typeof stages?.clientFirstPlayMs === 'number' && stages.clientFirstPlayMs >= 0);
   });
 });

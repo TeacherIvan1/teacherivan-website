@@ -7,10 +7,12 @@ type BridgeCallbacks = GeminiLiveCallbacks & {
   onTurnError?: (event: { turnId?: number; code?: string; message?: string }) => void;
   onStageMetrics?: (metrics: {
     turnId?: number;
+    sttFinalMs?: number | null;
     llmFirstTokenMs: number | null;
     ttsFirstByteMs: number | null;
     firstAudioSendMs: number | null;
     modelUsed?: string;
+    hedged?: boolean;
   }) => void;
 };
 

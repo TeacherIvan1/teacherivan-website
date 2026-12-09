@@ -119,10 +119,12 @@ function createTurnEventCallbacks(
 
     onStageMetrics: (metrics: {
       turnId?: number;
+      sttFinalMs?: number | null;
       llmFirstTokenMs: number | null;
       ttsFirstByteMs: number | null;
       firstAudioSendMs: number | null;
       modelUsed?: string;
+      hedged?: boolean;
     }) => {
       latencyTracker.recordStageMetrics(metrics);
       set({ lastTurnStages: latencyTracker.getLastStageMetrics() });
@@ -376,6 +378,11 @@ async function attemptAutoReconnect(
 
           audioManager.setOnFirstChunkPlayed(() => {
             latencyTracker.markFirstChunkPlayed();
+            const stages = latencyTracker.getLastStageMetrics();
+            set({ lastTurnStages: stages });
+            if (stages) {
+              debugLog('websocket', 'info', 'Voice turn completed timing breakdown (ms)', stages);
+            }
           });
 
           // Resume audio capture and send to Gemini Live
@@ -531,6 +538,11 @@ export const useConversationStore = create<ConversationState>((set, get) => {
               // Hook first audio chunk playback into latency tracker
               audioManager.setOnFirstChunkPlayed(() => {
                 latencyTracker.markFirstChunkPlayed();
+                const stages = latencyTracker.getLastStageMetrics();
+                set({ lastTurnStages: stages });
+                if (stages) {
+                  debugLog('websocket', 'info', 'Voice turn completed timing breakdown (ms)', stages);
+                }
               });
 
               // Start capturing microphone audio via AudioWorklet and stream to Gemini Live

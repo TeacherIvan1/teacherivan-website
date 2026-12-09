@@ -98,7 +98,7 @@ export const LatencyMetricsPanel: React.FC = () => {
         </div>
       </div>
 
-      {lastTurnStages && (lastTurnStages.llmFirstTokenMs !== null || lastTurnStages.ttsFirstByteMs !== null || lastTurnStages.lastFailureReason) && (
+      {lastTurnStages && (lastTurnStages.sttFinalMs !== undefined || lastTurnStages.llmFirstTokenMs !== null || lastTurnStages.ttsFirstByteMs !== null || lastTurnStages.lastFailureReason) && (
         <div
           style={{
             marginTop: 10,
@@ -113,17 +113,25 @@ export const LatencyMetricsPanel: React.FC = () => {
             gap: '6px 14px',
           }}
         >
+          {typeof lastTurnStages.sttFinalMs === 'number' && (
+            <span>STT: <strong>{lastTurnStages.sttFinalMs} ms</strong></span>
+          )}
           {lastTurnStages.llmFirstTokenMs !== null && (
-            <span>LLM 1st token: <strong>{lastTurnStages.llmFirstTokenMs} ms</strong></span>
+            <span>LLM: <strong>{lastTurnStages.llmFirstTokenMs} ms</strong></span>
           )}
           {lastTurnStages.ttsFirstByteMs !== null && (
-            <span>TTS 1st byte: <strong>{lastTurnStages.ttsFirstByteMs} ms</strong></span>
+            <span>TTS: <strong>{lastTurnStages.ttsFirstByteMs} ms</strong></span>
           )}
           {lastTurnStages.firstAudioSendMs !== null && (
-            <span>WS send: <strong>{lastTurnStages.firstAudioSendMs} ms</strong></span>
+            <span>WS: <strong>{lastTurnStages.firstAudioSendMs} ms</strong></span>
+          )}
+          {typeof lastTurnStages.clientFirstPlayMs === 'number' && (
+            <span>Play: <strong>{lastTurnStages.clientFirstPlayMs} ms</strong></span>
           )}
           {lastTurnStages.modelUsed && (
-            <span style={{ color: '#94a3b8' }}>Model: {lastTurnStages.modelUsed}</span>
+            <span style={{ color: '#94a3b8' }}>
+              Model: {lastTurnStages.modelUsed}{lastTurnStages.hedged ? ' (hedged)' : ''}
+            </span>
           )}
           {lastTurnStages.lastFailureReason && (
             <span>Last turn issue: <strong>{lastTurnStages.lastFailureReason}</strong></span>

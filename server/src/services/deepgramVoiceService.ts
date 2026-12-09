@@ -1,13 +1,15 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import WebSocket, { RawData } from 'ws';
 import { reserveVoiceUsage, voiceMonth, VoiceBudgetExceeded } from './voiceBudget.js';
 
 export type Turn = { role: 'user' | 'model'; parts: { text: string }[] };
 const AUDIO_BYTES_PER_SECOND = 32_000;
 const MAX_QUEUE_BYTES = AUDIO_BYTES_PER_SECOND * 5;
-const TURN_TIMEOUT_MS = 22_000;
-const MODEL_FIRST_TOKEN_TIMEOUT_MS = 7_500;
+const TURN_TIMEOUT_MS = 18_000;
+const HEDGE_DELAY_MS = 1_500;
 const TTS_FETCH_TIMEOUT_MS = 8_000;
+const MAX_VOICE_INSTRUCTION_CHARS = 1_800;
+const MAX_VOICE_HISTORY_TURNS = 8;
 
 export function splitVoiceSentences(pending: string, flushFirstClause = false): [string[], string] {
   const sentences: string[] = [];
@@ -33,6 +35,21 @@ export function splitVoiceSentences(pending: string, flushFirstClause = false): 
     }
   }
   return [sentences, pending.slice(start)];
+}
+
+/**
+ * Compacts verbose persona/scenario instructions for faster LLM prefill while
+ * preserving key pedagogical directives within `maxChars`.
+ */
+export function compactVoiceInstruction(raw: string, maxChars = MAX_VOICE_INSTRUCTION_CHARS): string {
+  if (!raw) return '';
+  const compacted = raw
+    .split(/\r?\n/)
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n');
+  if (compacted.length <= maxChars) return compacted;
+  return compacted.slice(0, maxChars).trimEnd();
 }
 
 /**
@@ -96,9 +113,23 @@ function linkTimeoutController(parent: AbortSignal, timeoutMs: number): {
   };
 }
 
+function isInvalidThinkingArgError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /400|INVALID_ARGUMENT|thinking/i.test(msg);
+}
+
 type TtsFetchResult =
   | { ok: true; res: Response }
   | { ok: false; err: unknown };
+
+type StreamChunk = { text?: string };
+
+interface OpenedModelStream {
+  modelUsed: string;
+  firstText: string;
+  iterator: AsyncIterator<StreamChunk>;
+  controller: AbortController;
+}
 
 export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): void {
   const key = process.env.DEEPGRAM_API_KEY!.trim();
@@ -135,6 +166,7 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
   let voice = 'teacher-ivan';
   let segments: string[] = [];
   let interim = '';
+  let utteranceStartAt: number | null = null;
   let turnId = 0;
   let activeTurnId = 0;
   let generation: AbortController | undefined;
@@ -243,6 +275,176 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
     }
   }
 
+  async function openModelUntilFirstToken(
+    candidateModel: string,
+    contents: Turn[],
+    systemInstruction: string,
+    parentSignal: AbortSignal
+  ): Promise<OpenedModelStream> {
+    const attemptController = new AbortController();
+    const onAbort = () => attemptController.abort(parentSignal.reason);
+    if (parentSignal.aborted) {
+      attemptController.abort(parentSignal.reason);
+    } else {
+      parentSignal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    const requestStream = async (useMinimalThinking: boolean): Promise<AsyncIterable<StreamChunk>> => {
+      return ai.models.generateContentStream({
+        model: candidateModel,
+        contents,
+        config: {
+          systemInstruction,
+          maxOutputTokens: 140,
+          abortSignal: attemptController.signal,
+          ...(useMinimalThinking && candidateModel.startsWith('gemini-3')
+            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } }
+            : {}),
+        },
+      });
+    };
+
+    try {
+      let stream: AsyncIterable<StreamChunk>;
+      try {
+        stream = await requestStream(true);
+      } catch (err) {
+        if (!attemptController.signal.aborted && isInvalidThinkingArgError(err)) {
+          stream = await requestStream(false);
+        } else {
+          throw err;
+        }
+      }
+      const iterator = stream[Symbol.asyncIterator]();
+      while (true) {
+        attemptController.signal.throwIfAborted();
+        const next = await iterator.next();
+        if (next.done) {
+          throw new Error(`Model "${candidateModel}" finished stream with empty output`);
+        }
+        const text = next.value?.text ?? '';
+        if (text.trim().length > 0) {
+          return {
+            modelUsed: candidateModel,
+            firstText: text,
+            iterator,
+            controller: attemptController,
+          };
+        }
+      }
+    } finally {
+      parentSignal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  async function racePrimaryAndHedge(
+    primaryModel: string,
+    secondaryModel: string | undefined,
+    contents: Turn[],
+    systemInstruction: string,
+    parentSignal: AbortSignal,
+    turnIdValue: number,
+    turnStartAt: number
+  ): Promise<{ stream: OpenedModelStream; hedged: boolean }> {
+    const primaryPromise = openModelUntilFirstToken(primaryModel, contents, systemInstruction, parentSignal);
+
+    if (!secondaryModel) {
+      return { stream: await primaryPromise, hedged: false };
+    }
+
+    return new Promise<{ stream: OpenedModelStream; hedged: boolean }>((resolve, reject) => {
+      let settled = false;
+      let hedged = false;
+      let secondaryStarted = false;
+      let primaryErr: unknown = null;
+      let secondaryErr: unknown = null;
+      let primaryFinished = false;
+      let secondaryFinished = false;
+      let hedgeTimer: NodeJS.Timeout | undefined;
+      let primaryOpened: OpenedModelStream | undefined;
+      let secondaryOpened: OpenedModelStream | undefined;
+
+      const finishWin = (winner: OpenedModelStream, wasHedged: boolean) => {
+        if (settled) {
+          winner.controller.abort();
+          return;
+        }
+        settled = true;
+        if (hedgeTimer) clearTimeout(hedgeTimer);
+        if (winner === primaryOpened && secondaryOpened) secondaryOpened.controller.abort();
+        if (winner === secondaryOpened && primaryOpened) primaryOpened.controller.abort();
+        resolve({ stream: winner, hedged: wasHedged });
+      };
+
+      const startSecondary = (reason: string) => {
+        if (settled || secondaryStarted || parentSignal.aborted) return;
+        secondaryStarted = true;
+        hedged = true;
+        console.warn('[DeepgramVoice] hedge fallback launched:', {
+          turnId: turnIdValue,
+          primaryModel,
+          secondaryModel,
+          elapsedMs: Date.now() - turnStartAt,
+          reason,
+        });
+        openModelUntilFirstToken(secondaryModel, contents, systemInstruction, parentSignal).then(
+          (opened) => {
+            secondaryOpened = opened;
+            if (!settled && primaryOpened) {
+              opened.controller.abort();
+              return;
+            }
+            finishWin(opened, true);
+          },
+          (err) => {
+            secondaryFinished = true;
+            secondaryErr = err;
+            if (!settled && primaryFinished) {
+              settled = true;
+              if (hedgeTimer) clearTimeout(hedgeTimer);
+              reject(secondaryErr || primaryErr);
+            }
+          }
+        );
+      };
+
+      hedgeTimer = setTimeout(() => {
+        startSecondary(`primary > ${HEDGE_DELAY_MS}ms without first token`);
+      }, HEDGE_DELAY_MS);
+
+      primaryPromise.then(
+        (opened) => {
+          primaryOpened = opened;
+          if (!settled) {
+            finishWin(opened, hedged);
+          } else {
+            opened.controller.abort();
+          }
+        },
+        (err) => {
+          primaryFinished = true;
+          primaryErr = err;
+          if (settled || parentSignal.aborted) {
+            if (!settled) {
+              settled = true;
+              if (hedgeTimer) clearTimeout(hedgeTimer);
+              reject(err);
+            }
+            return;
+          }
+          if (!secondaryStarted) {
+            if (hedgeTimer) clearTimeout(hedgeTimer);
+            startSecondary(err instanceof Error ? err.message : String(err));
+          } else if (secondaryFinished) {
+            settled = true;
+            if (hedgeTimer) clearTimeout(hedgeTimer);
+            reject(secondaryErr || primaryErr);
+          }
+        }
+      );
+    });
+  }
+
   function interrupt() {
     if (!playing && !generation) return;
     generation?.abort();
@@ -251,7 +453,7 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
     send({ type: 'interrupt', turnId: ++turnId });
   }
 
-  async function respond(text: string, typed = false) {
+  async function respond(text: string, typed = false, sttFinalMs = 0) {
     if (playing || generation) {
       interrupt();
     }
@@ -262,6 +464,7 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
     let ttsFirstByteMs: number | null = null;
     let firstAudioSendMs: number | null = null;
     let modelUsed = coachModels[0];
+    let hedged = false;
     let stage: 'llm_connect' | 'llm_stream' | 'tts_fetch' | 'tts_stream' = 'llm_connect';
 
     const controller = new AbortController();
@@ -282,12 +485,16 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
       history.push({ role: 'user', parts: [{ text }] });
       pushedHistory = true;
     }
-    if (history.length > 16) history.splice(0, history.length - 16);
+    if (history.length > MAX_VOICE_HISTORY_TURNS) {
+      history.splice(0, history.length - MAX_VOICE_HISTORY_TURNS);
+    }
     const contents = buildValidContents(history);
+    const systemInstruction = `You are an English coach. Give a brief natural correction and one follow-up question. Use at most two short spoken sentences. Never ask for personal information. Redirect harmful material to a safe English exercise.\n${instruction}`;
 
     let reply = '';
     let sentAudioChunk = false;
     let firstClauseFlushed = false;
+    let winningController: AbortController | undefined;
     try {
       let pending = '';
       // Pipeline Deepgram TTS fetches concurrently with LLM streaming while emitting audio in strict FIFO order
@@ -318,6 +525,8 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
                   type: 'metrics',
                   turnId: id,
                   modelUsed,
+                  hedged,
+                  sttFinalMs,
                   llmFirstTokenMs,
                   ttsFirstByteMs,
                   firstAudioSendMs,
@@ -328,73 +537,59 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
         );
       };
 
-      let streamSucceeded = false;
-      let lastModelErr: unknown = null;
-      for (const candidateModel of coachModels) {
-        signal.throwIfAborted();
-        modelUsed = candidateModel;
-        stage = 'llm_connect';
-        let yieldedAnyText = false;
-        const modelTimeout = linkTimeoutController(signal, MODEL_FIRST_TOKEN_TIMEOUT_MS);
-        let firstTokenTimerCleared = false;
-        const clearFirstTokenTimer = () => {
-          if (!firstTokenTimerCleared) {
-            firstTokenTimerCleared = true;
-            modelTimeout.cleanup();
-          }
-        };
-        try {
-          const stream = await ai.models.generateContentStream({
-            model: candidateModel,
-            contents,
-            config: {
-              systemInstruction: `You are an English coach. Give a brief natural correction and one follow-up question. Use at most two short spoken sentences. Never ask for personal information. Redirect harmful material to a safe English exercise.\n${instruction}`,
-              maxOutputTokens: 180,
-              abortSignal: modelTimeout.controller.signal,
-            },
-          });
-          stage = 'llm_stream';
-          for await (const chunk of stream) {
-            signal.throwIfAborted();
-            const chunkText = chunk.text ?? '';
-            if (chunkText.trim().length > 0) {
-              yieldedAnyText = true;
-              clearFirstTokenTimer();
-              if (llmFirstTokenMs === null) {
-                llmFirstTokenMs = Date.now() - turnStartAt;
-              }
-            }
-            pending += chunkText;
-            const [sentences, rest] = splitVoiceSentences(pending, !firstClauseFlushed);
-            pending = rest;
-            if (sentences.length > 0) {
-              firstClauseFlushed = true;
-              for (const sentence of sentences) {
-                enqueueSentence(sentence);
-              }
-            }
-          }
-          clearFirstTokenTimer();
-          streamSucceeded = true;
-          break;
-        } catch (modelErr) {
-          clearFirstTokenTimer();
-          lastModelErr = modelErr;
-          const stalledOnFirstToken = modelTimeout.didTimeout() && !signal.aborted && !yieldedAnyText;
-          if (signal.aborted || yieldedAnyText) {
-            throw modelErr;
-          }
-          console.warn('[DeepgramVoice] model fallback triggered:', {
-            turnId: id,
-            failedModel: candidateModel,
-            stage: stalledOnFirstToken ? 'llm_first_token_timeout' : stage,
-            elapsedMs: Date.now() - turnStartAt,
-            reason: modelErr instanceof Error ? modelErr.message : String(modelErr),
-          });
+      const processTextChunk = (chunkText: string) => {
+        if (!chunkText) return;
+        if (llmFirstTokenMs === null && chunkText.trim().length > 0) {
+          llmFirstTokenMs = Date.now() - turnStartAt;
         }
+        pending += chunkText;
+        const [sentences, rest] = splitVoiceSentences(pending, !firstClauseFlushed);
+        pending = rest;
+        if (sentences.length > 0) {
+          firstClauseFlushed = true;
+          for (const sentence of sentences) {
+            enqueueSentence(sentence);
+          }
+        }
+      };
+
+      let opened: OpenedModelStream;
+      try {
+        const raced = await racePrimaryAndHedge(
+          coachModels[0],
+          coachModels[1],
+          contents,
+          systemInstruction,
+          signal,
+          id,
+          turnStartAt
+        );
+        opened = raced.stream;
+        hedged = raced.hedged;
+      } catch (raceErr) {
+        if (signal.aborted || !coachModels[2]) {
+          throw raceErr;
+        }
+        console.warn('[DeepgramVoice] fallback to tertiary model:', {
+          turnId: id,
+          modelUsed: coachModels[2],
+          elapsedMs: Date.now() - turnStartAt,
+          reason: raceErr instanceof Error ? raceErr.message : String(raceErr),
+        });
+        opened = await openModelUntilFirstToken(coachModels[2], contents, systemInstruction, signal);
+        hedged = true;
       }
-      if (!streamSucceeded && lastModelErr) {
-        throw lastModelErr;
+
+      modelUsed = opened.modelUsed;
+      winningController = opened.controller;
+      stage = 'llm_stream';
+      processTextChunk(opened.firstText);
+
+      while (true) {
+        signal.throwIfAborted();
+        const next = await opened.iterator.next();
+        if (next.done) break;
+        processTextChunk(next.value?.text ?? '');
       }
 
       if (pending.trim()) {
@@ -410,6 +605,8 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
       console.log('[DeepgramVoice] turn completed:', {
         turnId: id,
         modelUsed,
+        hedged,
+        sttFinalMs,
         llmFirstTokenMs,
         ttsFirstByteMs,
         firstAudioSendMs,
@@ -436,7 +633,9 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
       console.error('[DeepgramVoice] turn error:', {
         turnId: id,
         modelUsed,
+        hedged,
         stage,
+        sttFinalMs,
         timedOut: turnTimedOut,
         elapsedMs: Date.now() - turnStartAt,
         message: errMsg,
@@ -454,6 +653,7 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
       }
     } finally {
       clearTimeout(turnTimer);
+      winningController?.abort();
       if (activeTurnId === id) {
         playing = false;
       }
@@ -465,9 +665,11 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
 
   function finishTurn() {
     const text = segments.join(' ').trim().slice(0, 3000);
+    const sttFinalMs = utteranceStartAt !== null ? Math.max(0, Date.now() - utteranceStartAt) : 0;
     segments = [];
     interim = '';
-    if (text) void respond(text);
+    utteranceStartAt = null;
+    if (text) void respond(text, false, sttFinalMs);
   }
 
   function openUpstream(): Promise<void> {
@@ -488,6 +690,7 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
       let event;
       try { event = JSON.parse(asBuffer(data).toString('utf8')); } catch { return; }
       if (event.type === 'SpeechStarted') {
+        if (utteranceStartAt === null) utteranceStartAt = Date.now();
         if (playing) interrupt();
         return;
       }
@@ -497,6 +700,7 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
       }
       if (event.type !== 'Results') return;
       const text = event.channel?.alternatives?.[0]?.transcript?.trim() || '';
+      if (text && utteranceStartAt === null) utteranceStartAt = Date.now();
       if (playing && text.split(/\s+/).filter(Boolean).length >= 2) {
         interrupt();
       }
@@ -535,7 +739,7 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
       let message;
       try { message = JSON.parse(bytes.toString('utf8')); } catch { client.close(1003); return; }
       if (!configured && message?.type === 'setup' && typeof message.instruction === 'string') {
-        instruction = message.instruction.slice(0, 12_000);
+        instruction = compactVoiceInstruction(message.instruction);
         voice = message.voice === 'Aoede' ? 'emma' : 'teacher-ivan';
         configured = true;
         // Pre-warm Deepgram STT WebSocket immediately on setup to eliminate cold-start handshake latency on first speech
@@ -550,7 +754,7 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
         sends = sends.then(() => { if (!closed && upstream?.readyState === WebSocket.OPEN) upstream.send('{"type":"Finalize"}'); }).catch(fail);
       } else if (configured && message?.type === 'text' && typeof message.text === 'string') {
         const text = message.text.trim().slice(0, 1000);
-        if (text) void respond(text, true);
+        if (text) void respond(text, true, 0);
       }
       return;
     }

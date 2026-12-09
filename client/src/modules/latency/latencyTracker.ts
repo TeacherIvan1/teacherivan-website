@@ -39,10 +39,13 @@ export interface TurnLatencyRecord {
 
 export interface StageLatencyMetrics {
   turnId?: number;
+  sttFinalMs?: number | null;
   llmFirstTokenMs: number | null;
   ttsFirstByteMs: number | null;
   firstAudioSendMs: number | null;
+  clientFirstPlayMs?: number | null;
   modelUsed?: string;
+  hedged?: boolean;
   lastFailureReason?: string | null;
 }
 
@@ -203,6 +206,16 @@ export class LatencyTracker {
       this.records.push({ ...this.currentTurn });
       this.currentTurnRecorded = true;
     }
+
+    this.lastStageMetrics = {
+      ...(this.lastStageMetrics ?? {
+        llmFirstTokenMs: null,
+        ttsFirstByteMs: null,
+        firstAudioSendMs: null,
+      }),
+      clientFirstPlayMs: this.currentTurn.latencyToFirstChunkPlayedMs ?? null,
+    };
+
     this.notify();
   }
 
@@ -247,6 +260,7 @@ export class LatencyTracker {
   public recordStageMetrics(metrics: StageLatencyMetrics): void {
     this.lastStageMetrics = {
       ...metrics,
+      clientFirstPlayMs: metrics.clientFirstPlayMs ?? this.lastStageMetrics?.clientFirstPlayMs ?? null,
       lastFailureReason: null,
     };
   }
