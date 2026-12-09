@@ -144,3 +144,33 @@ Shared handoff log for **Antigravity** and **OpenAI Codex**.
   - `npm run build` (server + client): passed
   - `npm run security:scan`: passed
 - **Next**: Run `npm run google:calendar-auth -w server` locally (or visit `/api/bookings/calendar-oauth/start` as admin after whitelisting the redirect URI in Google Cloud Console) and save `GOOGLE_CALENDAR_REFRESH_TOKEN` on Render.
+
+### 2026-12-09 19:16 (-04:00) Codex
+
+- Installed REA 7.0.0 with checksum-verified portable Node v24.24.0 in `O:/Projects/rea-snaptrude-audit`. Applied the Codex-only MCP registration and verified the offline launcher and 274 advertised tools. The running chat needs a restart to load the registration.
+- Wrote `O:/Projects/rea-snaptrude-audit/SNAPTRUDE_ARCHITECTURE_REPORT.md` and sanitized evidence. The report covers all six requested pillars and a prioritized Blender, Bonsai, IfcOpenShell, CADCraft MCP and Three.js blueprint. Public evidence includes React, Redux Toolkit, Babylon.js, meshoptimizer WASM, and a WebSocket upgrade to the collaboration host. Signed-in behavior remains open pending an authorized project capture.
+- Verification passed for `node -v`, `setup --client codex --skill=false --dry-run`, `setup --client codex --skill=false --yes --json`, `codex mcp get rea --json`, stdio `initialize` and `tools/list`, REA `inspect-web-network-capture` (227 HAR entries), and REA `inspect-web-page`. Playwright/CDP startup checks, a five-module AST import inspection, and the report/evidence validator passed. No application build, unit tests, or secrets scan ran for this report-only task.
+
+
+### 2026-12-09 19:54 (-04:00) Codex
+
+- Reviewed all 227 sanitized HAR records through the active REA 7.0.0 MCP. Wrote `O:/Projects/rea-snaptrude-audit/HAR_PATTERNS_EXTRACTION.md` and linked it from `SNAPTRUDE_ARCHITECTURE_REPORT.md`. The report labels the startup evidence and editor hypotheses and maps them to IFC-first authoring, CADCraft drawings, and Three.js web twins.
+- Built Cota Estudio at `O:/Projects/arch-studio-sales-prototype` with React, TypeScript, Vite, Tailwind, Lucide and React Three Fiber. Three local project fixtures share design data across model, plan and metrados. Published client links pin a revision. The calculator uses illustrative plans with credit caps and carries its scenario into the local pilot summary.
+- Passed REA `inspect_web_network_capture` and seven `inspect_analysis_view` pages, the report label and cross-link checks, `npm install --no-audit --no-fund --prefer-offline`, `npx tsc --noEmit` and `npm run build`. Vite reported the lazy 3D bundle size warning. Playwright passed the desktop walkthrough, mobile checks at 360/375/390 px, and local-request and browser-error checks. `npm run dev -- --host 127.0.0.1 --port 5173` remains running and `curl.exe http://localhost:5173/` returned HTTP 200.
+- Open item for the audit is an authorized signed-in capture of editor and collaboration behavior. The prototype uses simulated models, pricing and requests. Setup, the sales walkthrough and the cover image prompt are in its README.
+
+### 2026-12-09 20:05 (-04:00) - Antigravity: 5 Lessons/Day x 5 Exercises/Lesson & Humanizer Copy Upgrade
+- **Changes**:
+  - Extended `NodePedagogicalRole` in `client/src/modules/curriculum/pathTypes.ts` with `'applied'` and added backwards-compatible `-n-3-simulation` to `-n-5-simulation` lookup fallback in `client/src/modules/curriculum/pathCurriculum.ts`.
+  - Updated `compileEightWeekGoalTrack` in `client/src/modules/curriculum/weekBlueprintCompiler.ts` so every Monday to Friday unit compiles 5 progressive lessons (`foundation`, `collocations`, `applied`, `production`, `simulation`; 200 lessons/goal) and every lesson compiles 5 distinct exercises (1,000 exercises/goal) with Humanizer normalization, chunked speaking flow builder, and bilingual IPA matching.
+  - Resolved two weekly collisions (`dailyFluencyPath.ts` Week 2 Monday, `ieltsPrepPath.ts` Week 2 Friday), eliminated em/en dashes, curly quotes, and AI filler tells across all 5 goal path files (`dailyFluencyPath.ts`, `jobInterviewsPath.ts`, `scholarshipPath.ts`, `ieltsPrepPath.ts`, `businessExecutivePath.ts`).
+  - Updated 5-node offsets, role badges, daily `0/5` counter badge, and stepper UI in `DuolingoPathView.tsx`, `SectionOverviewModal.tsx`, and `LessonSimulatorModal.tsx`.
+  - Scaled backend `getDeterministicCustomLesson` and `generateCustomLesson` (`server/src/services/curriculumGenerator.ts`) and `upgradeFeatures.test.ts` to 5 guided exercises per generated lesson with Humanizer formatting.
+  - Updated `client/src/modules/curriculum/pathCurriculum.test.ts` to enforce 5x5 structure, Humanizer rules, zero duplicates, and 200-lesson stage snapshots across all 5 goal tracks.
+- **Verification**:
+  - `npx tsc -p server/tsconfig.json --noEmit`: passed
+  - `npx tsc -p client/tsconfig.json --noEmit`: passed
+  - `npm test -w server`: 41/41 passed
+  - `npm test` (client): 117/117 passed
+  - `npm run build`: passed (`server` + `client`)
+  - `npm run security:scan`: passed

@@ -331,6 +331,14 @@ export const LessonSimulatorModal: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {!isCompleted && (
+              <span
+                id="lesson-simulator-step-counter"
+                className="px-2.5 py-1 rounded-full bg-[var(--bg-sunken)] border border-[var(--border-hairline)] text-[var(--text-primary)] font-mono font-bold text-xs tabular-nums"
+              >
+                {Math.min(currentIndex + 1, queue.length)}/{queue.length}
+              </span>
+            )}
             <CompactPersonaToggle compact darkSurface={false} />
             <span className="px-2.5 py-1 rounded-full bg-[#E09B30]/15 border border-[#E09B30]/50 text-[#9A6515] dark:text-[#E09B30] font-montserrat font-black text-xs inline-flex items-center gap-1 tabular-nums">
               <Flame size={13} aria-hidden="true" />
@@ -399,8 +407,8 @@ export const LessonSimulatorModal: React.FC = () => {
                 </h2>
                 <p className="font-inter text-sm text-[var(--text-secondary)]">
                   {isEs
-                    ? 'Excelente práctica. Tu progreso en el Mapa Interactivo ha sido actualizado.'
-                    : 'Great practice! Your progress on the Interactive Map has been updated.'}
+                    ? 'Buen trabajo. Tu progreso en el Mapa Interactivo ya quedó guardado.'
+                    : 'Nice work! Your progress on the Interactive Map is saved.'}
                 </p>
               </div>
 

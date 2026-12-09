@@ -137,7 +137,7 @@ describe('Workstreams 4, 5 & 7: CEFR Standards, Multi-Week Map & Custom Lesson G
 
     assert.strictEqual(lesson.cefrBand, 'B2');
     assert.strictEqual(lesson.targetVocabulary.length, 5);
-    assert.strictEqual(lesson.guidedExercises.length, 4);
+    assert.strictEqual(lesson.guidedExercises.length, 5);
     assert.ok(lesson.grammarSpotlight.examples.length >= 2);
     assert.ok(lesson.productionPrompts.speakingPromptEn.includes('System Architecture Trade-Offs'));
   });

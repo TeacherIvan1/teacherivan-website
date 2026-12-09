@@ -1201,7 +1201,7 @@ export function getDeterministicCustomLesson(req: CustomLessonRequest): Generate
     C1: [
       { term: 'far-reaching implications', phonetic: '/ˌfɑːrˈriːtʃɪŋ ˌɪmplɪˈkeɪʃənz/', partOfSpeech: 'collocation', definitionEn: 'Deep consequences affecting many areas over time', definitionEs: 'Implicaciones de gran alcance', example: `Decisions around ${topic} carry far-reaching implications.` },
       { term: 'mitigate operational risk', phonetic: '/ˈmɪtɪɡeɪt ˌɑːpəˈreɪʃənəl rɪsk/', partOfSpeech: 'collocation', definitionEn: 'To proactively lower potential execution failures', definitionEs: 'Mitigar riesgos operativos', example: 'Clear contingency protocols mitigate operational risk.' },
-      { term: 'pivotal turning point', phonetic: '/ˈpɪvətəl ˈtɜːrnɪŋ pɔɪnt/', partOfSpeech: 'collocation', definitionEn: 'A decisive moment that transforms outcomes', definitionEs: 'Punto de inflexión decisivo', example: 'That project served as a pivotal turning point in my career.' },
+      { term: 'decisive turning point', phonetic: '/dɪˈsaɪsɪv ˈtɜːrnɪŋ pɔɪnt/', partOfSpeech: 'collocation', definitionEn: 'A critical moment that changes the outcome', definitionEs: 'Un momento decisivo que cambia el resultado', example: 'That project was a decisive turning point in my career.' },
       { term: 'it stands to reason that', phonetic: '/ɪt stændz tə ˈriːzən ðæt/', partOfSpeech: 'discourse stem', definitionEn: 'It is logical and well-supported to conclude that', definitionEs: 'Es lógico concluir que', example: 'It stands to reason that daily speaking builds automatic reflexes.' },
       { term: 'substantiate a claim', phonetic: '/səbˈstænʃieɪt ə kleɪm/', partOfSpeech: 'collocation', definitionEn: 'To back an argument with verifiable evidence', definitionEs: 'Respaldar un argumento con evidencia', example: 'Always substantiate a claim with concrete examples.' },
     ],
@@ -1286,7 +1286,7 @@ export function getDeterministicCustomLesson(req: CustomLessonRequest): Generate
         id: 'ex-4',
         type: 'sentence_upgrade',
         promptEn: `Upgrade this basic sentence for ${topic}: "I think this plan is very good for our results."`,
-        promptEs: `Eleva esta oración básica al nivel ${band} para ${topic}: "I think this plan is very good for our results."`,
+        promptEs: `Mejora esta oración para llevarla al nivel ${band} en ${topic}: "I think this plan is very good for our results."`,
         options: [
           `From my perspective, this approach helps us ${vocab[1].term} on ${topic}.`,
           `This plan is very, very good for make results.`,
@@ -1294,18 +1294,33 @@ export function getDeterministicCustomLesson(req: CustomLessonRequest): Generate
           `For me, the plan have much good results.`,
         ],
         answer: `From my perspective, this approach helps us ${vocab[1].term} on ${topic}.`,
-        explanationEn: 'Using "From my perspective" + strong verb collocations eliminates vague adjectives.',
-        explanationEs: 'Usar "From my perspective" junto a colocaciones verbales eleva la claridad y precisión.',
+        explanationEn: 'Using "From my perspective" with strong verbs sounds clearer than vague adjectives.',
+        explanationEs: 'Usar "From my perspective" junto a verbos precisos mejora la claridad al hablar.',
+      },
+      {
+        id: 'ex-5',
+        type: 'multiple_choice',
+        promptEn: `Pick the response that naturally uses "${vocab[2].term}" when discussing ${topic}.`,
+        promptEs: `Elige la respuesta que usa "${vocab[2].term}" con naturalidad al hablar de ${topic}.`,
+        options: [
+          vocab[2].example,
+          `I always doing ${vocab[2].term} in ${topic}.`,
+          `We are look to ${vocab[2].term} yesterday.`,
+          `They have very much ${vocab[2].term} now.`,
+        ],
+        answer: vocab[2].example,
+        explanationEn: `"${vocab[2].term}" means: ${vocab[2].definitionEn}.`,
+        explanationEs: `"${vocab[2].term}" significa: ${vocab[2].definitionEs}.`,
       },
     ],
     productionPrompts: {
-      speakingPromptEn: `Open the Voice Lab with Teacher Ivan or Emma and speak for 60–90 seconds about "${topic}" using at least 2 expressions from this worksheet (${vocab[0].term}, ${vocab[2].term}).`,
+      speakingPromptEn: `Open the Voice Lab with Teacher Ivan or Emma and speak for 60-90 seconds about "${topic}" using at least 2 expressions from this worksheet (${vocab[0].term}, ${vocab[2].term}).`,
       speakingPromptEs: `Abre el Simulador de Voz con Teacher Ivan o Emma y habla de 60 a 90 segundos sobre "${topic}" usando al menos 2 expresiones de esta ficha (${vocab[0].term}, ${vocab[2].term}).`,
-      writingPromptEn: `Write a concise 80–100 word response connecting "${topic}" to your goal ("${studentObjective}"). Include "${vocab[1].term}" and "${vocab[4].term}".`,
+      writingPromptEn: `Write a concise 80-100 word response connecting "${topic}" to your goal ("${studentObjective}"). Include "${vocab[1].term}" and "${vocab[4].term}".`,
       writingPromptEs: `Escribe una respuesta breve de 80 a 100 palabras conectando "${topic}" con tu objetivo ("${studentObjective}"). Incluye "${vocab[1].term}" y "${vocab[4].term}".`,
       voiceScenarioPreset,
     },
-    teacherTipEn: `Teacher Ivan Tip: Don’t try to translate every Spanish word. Anchor your next Voice Lab answer with "${vocab[0].term}" and speak at a calm, steady pace.`,
+    teacherTipEn: `Teacher Ivan Tip: Don't try to translate every Spanish word. Anchor your next Voice Lab answer with "${vocab[0].term}" and speak at a calm, steady pace.`,
     teacherTipEs: `Consejo de Teacher Ivan: No traduzcas palabra por palabra desde el español. Inicia tu respuesta en el Simulador usando "${vocab[0].term}" con un ritmo tranquilo y claro.`,
     generatedBy: 'deterministic-fallback',
     createdAt: new Date().toISOString(),
@@ -1348,6 +1363,7 @@ export async function generateCustomLesson(req: CustomLessonRequest): Promise<Ge
   const prompt = `You are Teacher Ivan, an expert bilingual CEFR English curriculum architect.
 Create a complete, printable CEFR-${band} structured lesson and interactive worksheet tailored to this student.
 Use neutral Latin American Spanish (tuteo: tu, puedes, completa, habla) for all Spanish text.
+Write in warm, natural human prose without em dashes, en dashes, curly quotes, bracketed tags, or robotic AI filler words.
 
 ${SYSTEM_GUARDRAILS}
 
@@ -1402,7 +1418,7 @@ OUTPUT STRICT JSON ONLY (no markdown fences):
   "teacherTipEn": "practical 1-2 sentence tip",
   "teacherTipEs": "consejo práctico de 1-2 oraciones en español neutral"
 }
-Provide 5 targetVocabulary items and 4 guidedExercises.`;
+Provide 5 targetVocabulary items and 5 guidedExercises.`;
 
   for (const model of CANDIDATE_MODELS) {
     try {
@@ -1429,6 +1445,20 @@ Provide 5 targetVocabulary items and 4 guidedExercises.`;
         Array.isArray(parsed.guidedExercises) &&
         parsed.guidedExercises.length > 0
       ) {
+        const fallbackLesson = getDeterministicCustomLesson(req);
+        const normalizedExercises: LessonExerciseItem[] = parsed.guidedExercises
+          .slice(0, 5)
+          .map((item: LessonExerciseItem, idx: number) => ({
+            ...item,
+            id: item.id || `ex-${idx + 1}`,
+          }));
+        for (const fallbackEx of fallbackLesson.guidedExercises) {
+          if (normalizedExercises.length >= 5) break;
+          if (!normalizedExercises.some((ex) => ex.id === fallbackEx.id)) {
+            normalizedExercises.push(fallbackEx);
+          }
+        }
+
         return {
           id: `lesson_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           topic: safeTopic,
@@ -1450,12 +1480,12 @@ Provide 5 targetVocabulary items and 4 guidedExercises.`;
             explanationEs: cefrInfo.assessmentCriteriaEs,
             examples: [],
           },
-          guidedExercises: parsed.guidedExercises,
+          guidedExercises: normalizedExercises,
           productionPrompts: parsed.productionPrompts || {
             speakingPromptEn: `Practice "${safeTopic}" in the 24/7 Voice Lab.`,
             speakingPromptEs: `Practica "${safeTopic}" en el Simulador de Voz 24/7.`,
-            writingPromptEn: `Write 80–100 words about "${safeTopic}".`,
-            writingPromptEs: `Escribe 80–100 palabras sobre "${safeTopic}".`,
+            writingPromptEn: `Write 80-100 words about "${safeTopic}".`,
+            writingPromptEs: `Escribe 80-100 palabras sobre "${safeTopic}".`,
             voiceScenarioPreset: 'casual-coffee',
           },
           teacherTipEn: parsed.teacherTipEn || cefrInfo.assessmentCriteriaEn,

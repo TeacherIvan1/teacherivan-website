@@ -99,6 +99,15 @@ export function findPathLessonById(
       if (found) return found;
     }
   }
+  if (lessonId.endsWith('-n-3-simulation')) {
+    const migratedId = lessonId.replace(/-n-3-simulation$/, '-n-5-simulation');
+    for (const sec of sections) {
+      for (const unit of sec.units) {
+        const found = unit.nodes.find((n) => n.id === migratedId);
+        if (found) return found;
+      }
+    }
+  }
   return null;
 }
 

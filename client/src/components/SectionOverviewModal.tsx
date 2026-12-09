@@ -69,13 +69,13 @@ export const SectionOverviewModal: React.FC<SectionOverviewModalProps> = ({
                 className="font-montserrat font-extrabold text-base sm:text-lg"
               >
                 {isEs
-                  ? 'Ruta de 8 Semanas × 5 Unidades (Lun–Vie)'
-                  : '8-Week Roadmap × 5 Daily Units (Mon–Fri)'}
+                  ? 'Ruta de 8 Semanas x 5 Unidades (Lun a Vie)'
+                  : '8-Week Roadmap x 5 Daily Units (Mon to Fri)'}
               </h2>
               <p className="font-inter text-xs text-[#A7C7E7]">
                 {isEs
-                  ? `${totalCompletedUnits}/${allUnits.length} unidades completadas — salta a cualquier semana o día`
-                  : `${totalCompletedUnits}/${allUnits.length} daily units completed — jump to any week or day`}
+                  ? `${totalCompletedUnits}/${allUnits.length} unidades completadas. Salta a cualquier semana o día.`
+                  : `${totalCompletedUnits}/${allUnits.length} daily units completed. Jump to any week or day.`}
               </p>
             </div>
           </div>
@@ -196,7 +196,7 @@ export const SectionOverviewModal: React.FC<SectionOverviewModalProps> = ({
                             isUnitActive ? 'text-[#A7C7E7]' : 'text-[var(--text-secondary)]'
                           }`}
                         >
-                          {uDone}/{uTotal} {isEs ? 'act.' : 'steps'}
+                          {uDone}/{uTotal} {isEs ? 'lecc.' : 'lessons'}
                         </div>
                       </button>
                     );

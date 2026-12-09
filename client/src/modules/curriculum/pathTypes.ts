@@ -76,6 +76,7 @@ export const WEEKDAY_SCHEDULE: WeekdayScheduleMeta[] = [
 export type NodePedagogicalRole =
   | 'foundation'
   | 'collocations'
+  | 'applied'
   | 'production'
   | 'simulation';
 
@@ -367,7 +368,7 @@ export function compileGoalSections(specs: GoalUnitSpec[]): PathSection[] {
     const unitId = `${sectionId}-u-1`;
 
     const roleOrder: Array<{
-      role: NodePedagogicalRole;
+      role: keyof GoalUnitSpec['nodes'];
       lessonNumber: number;
       kind: 'lesson' | 'review';
       xpReward: number;

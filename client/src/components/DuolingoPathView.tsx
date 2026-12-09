@@ -18,6 +18,7 @@ import {
   Play,
   RotateCcw,
   Sparkles,
+  Target,
   Video,
   Volume2,
 } from 'lucide-react';
@@ -55,13 +56,14 @@ import { RiggedCharacter } from './RiggedCharacter';
 import { UnitGuidebookModal } from './UnitGuidebookModal';
 import { SectionOverviewModal } from './SectionOverviewModal';
 
-const STAGGER_OFFSETS = [0, 44, -36];
+const STAGGER_OFFSETS = [0, 42, 16, -38, 0];
 
 const ROLE_BADGE_MAP: Record<NodePedagogicalRole, { es: string; en: string }> = {
-  foundation: { es: '01 Base y Estructuras', en: '01 Core Patterns' },
-  collocations: { es: '02 Vocabulario y Precisión', en: '02 Expressions' },
-  production: { es: '03 Producción Oral', en: '03 Live Production' },
-  simulation: { es: '03 Práctica Oral', en: '03 Live Speak' },
+  foundation: { es: '01 Base práctica', en: '01 Core Patterns' },
+  collocations: { es: '02 Expresiones', en: '02 Expressions' },
+  applied: { es: '03 Ajustes finos', en: '03 Error Lab' },
+  production: { es: '04 Armado fluido', en: '04 Sentence Flow' },
+  simulation: { es: '05 Práctica oral', en: '05 Live Speaking' },
 };
 
 export interface DuolingoPathViewProps {
@@ -193,6 +195,8 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
   const nextActiveNode =
     activeUnit.nodes.find((n) => !completedSet.has(n.id)) ||
     activeUnit.nodes[activeUnit.nodes.length - 1];
+  const activeUnitDoneCount = activeUnit.nodes.filter((n) => completedSet.has(n.id)).length;
+  const activeUnitTotalCount = activeUnit.nodes.length;
 
   const selectedNode =
     activeUnit.nodes.find((n) => n.id === selectedNodeId) || null;
@@ -294,7 +298,13 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
     if (node.pedagogicalRole === 'collocations') {
       return <Layers size={22} aria-hidden="true" />;
     }
-    if (node.pedagogicalRole === 'simulation' || node.pedagogicalRole === 'production') {
+    if (node.pedagogicalRole === 'applied') {
+      return <Target size={22} aria-hidden="true" />;
+    }
+    if (node.pedagogicalRole === 'production') {
+      return <BookOpen size={22} aria-hidden="true" />;
+    }
+    if (node.pedagogicalRole === 'simulation') {
       return <Award size={24} aria-hidden="true" />;
     }
     return <Sparkles size={22} aria-hidden="true" />;
@@ -394,8 +404,8 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
           >
             <div className="text-[11px] font-montserrat font-bold uppercase tracking-wider text-[#A7C7E7]">
               {isEs
-                ? 'Elige tu objetivo (8 semanas × 5 unidades diarias Lun–Vie = 40 unidades):'
-                : 'Choose your study objective (8 weeks × 5 Mon–Fri units = 40 daily units):'}
+                ? 'Elige tu objetivo (8 semanas x 5 unidades diarias Lun a Vie = 40 unidades):'
+                : 'Choose your study objective (8 weeks x 5 Mon to Fri units = 40 daily units):'}
             </div>
             <div className="flex flex-wrap gap-2">
               {GOAL_TRACKS.map((track) => {
@@ -418,7 +428,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                         isSelectedTrack ? 'text-[#091326]/85' : 'text-[#A7C7E7]'
                       }`}
                     >
-                      {isEs ? '8 Semanas • 40 Unidades Lun–Vie' : '8 Weeks • 40 Mon–Fri Units'}
+                      {isEs ? '8 Semanas • 40 Unidades Lun a Vie' : '8 Weeks • 40 Mon to Fri Units'}
                     </div>
                   </button>
                 );
@@ -493,6 +503,12 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                 {stageSnapshot.completedUnitsCount || 0}/{stageSnapshot.totalUnitsCount || 40}{' '}
                 {isEs ? 'unidades' : 'units'} • {stageSnapshot.weeklyCompletionPct}%
               </span>
+              <span
+                id="duolingo-daily-lessons-pill"
+                className="px-2 py-0.5 rounded-full bg-[#091326] border border-[#E09B30]/45 text-[10px] font-mono font-bold text-[#E09B30] tabular-nums"
+              >
+                {isEs ? 'Hoy' : 'Today'}: {activeUnitDoneCount}/{activeUnitTotalCount}
+              </span>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E09B30]/15 border border-[#E09B30]/40 text-[#E09B30] text-[10px] font-montserrat font-bold tabular-nums">
                 <Flame size={11} aria-hidden="true" />
                 <span>{streakDays}d • {totalDisplayXp} XP</span>
@@ -537,7 +553,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                   : 'text-[#A7C7E7] hover:text-[#FAFAFA]'
               }`}
             >
-              {isEs ? 'Plan Lun–Vie' : 'Mon–Fri Plan'}
+              {isEs ? 'Plan Lun a Vie' : 'Mon to Fri Plan'}
             </button>
           </div>
         </div>
@@ -564,7 +580,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
             <div className="text-[11px] font-montserrat font-bold uppercase tracking-wider text-[var(--text-secondary)]">
               {isEs
                 ? `Semana ${activeSection.weekNumber} • Lunes a Viernes`
-                : `Week ${activeSection.weekNumber} • Monday–Friday`}
+                : `Week ${activeSection.weekNumber} • Monday to Friday`}
             </div>
 
             <div
@@ -750,7 +766,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                               • {node.cefrBand}
                             </span>
                             <span className="text-[11px] font-mono text-[#A7C7E7] tabular-nums">
-                              {node.exercises.length} {isEs ? 'actividades' : 'steps'} • +{node.xpReward} XP
+                              {node.exercises.length} {isEs ? 'ejercicios' : 'exercises'} • +{node.xpReward} XP
                             </span>
                           </div>
                           <h4 className="font-montserrat font-extrabold text-sm sm:text-base text-[#FAFAFA]">
@@ -1059,8 +1075,8 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                 : `Next 1-on-1 Class: ${myBookings[0].dayOfWeek} ${myBookings[0].date} (${myBookings[0].startTime} BOT)`
               : maxWeeklyClasses > 0
               ? isEs
-                ? `${maxWeeklyClasses} clases 1-a-1 disponibles (Lun–Vie 14:00–20:00 BOT)`
-                : `${maxWeeklyClasses} live 1-on-1 classes/wk (Mon–Fri 14:00–20:00 BOT)`
+                ? `${maxWeeklyClasses} clases 1-a-1 disponibles (Lun a Vie 14:00-20:00 BOT)`
+                : `${maxWeeklyClasses} live 1-on-1 classes/wk (Mon to Fri 14:00-20:00 BOT)`
               : isEs
               ? 'Clases 1-a-1 en vivo con Plan Pro y Executive'
               : 'Live 1-on-1 classes with Pro & Executive plans'}

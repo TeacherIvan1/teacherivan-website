@@ -32,8 +32,9 @@ function collectCodeFiles(dir: string, acc: string[] = []): string[] {
 }
 
 describe('8-Week × 5-Day Curriculum Architecture & Canonical Mascot Models', () => {
-  it('builds all 5 Goal Tracks with 8 Weekly Sections × 5 Mon–Fri Daily Units (=40 units/goal), zero duplicates, and neutral LATAM tuteo', () => {
+  it('builds all 5 Goal Tracks with 8 Weekly Sections x 5 Mon-Fri Units x 5 Lessons x 5 Exercises (200 lessons & 1,000 exercises/goal) with Humanizer copy and neutral LATAM tuteo', () => {
     const forbiddenVoseo = /\b(hablá|probá|tenés|podés|vos|sos|elegí|agendá)\b/i;
+    const forbiddenHumanizerTells = /[\u2014\u2013\u2018\u2019\u201C\u201D]|\b(let's dive|dive straight into|here's the thing|pivotal|tapestry)\b/i;
     const expectedDays = WEEKDAY_SCHEDULE.map((w) => w.dayOfWeek);
 
     for (const track of GOAL_TRACKS) {
@@ -64,6 +65,11 @@ describe('8-Week × 5-Day Curriculum Architecture & Canonical Mascot Models', ()
         );
         assert.equal(forbiddenVoseo.test(section.titleEs), false, `Voseo leak in ${track.key} ${section.id}`);
         assert.equal(forbiddenVoseo.test(section.milestoneEs), false, `Voseo leak in ${track.key} ${section.id} milestone`);
+        assert.equal(
+          forbiddenHumanizerTells.test(`${section.titleEn} ${section.titleEs} ${section.milestoneEn} ${section.milestoneEs}`),
+          false,
+          `Humanizer tell in ${track.key} ${section.id}`
+        );
 
         const seenWeekPrompts = new Set<string>();
         const seenWeekAnswers = new Set<string>();
@@ -89,25 +95,40 @@ describe('8-Week × 5-Day Curriculum Architecture & Canonical Mascot Models', ()
 
           assert.equal(unit.guidebook.keyPhrases.length, 4);
           assert.equal(unit.guidebook.grammarTips.length, 2);
-          assert.equal(unit.nodes.length, 3);
+          assert.equal(unit.nodes.length, 5, `${unit.id} must have 5 daily lessons`);
           assert.deepEqual(
             unit.nodes.map((n) => n.pedagogicalRole),
-            ['foundation', 'collocations', 'simulation']
+            ['foundation', 'collocations', 'applied', 'production', 'simulation']
           );
 
           assert.equal(forbiddenVoseo.test(unit.titleEs), false, `Voseo leak in ${unit.id} titleEs`);
           assert.equal(forbiddenVoseo.test(unit.canDoEs), false, `Voseo leak in ${unit.id} canDoEs`);
           assert.equal(/recasting/i.test(unit.canDoEs), false, `Recasting jargon in ${unit.id}`);
+          assert.equal(
+            forbiddenHumanizerTells.test(`${unit.titleEn} ${unit.titleEs} ${unit.canDoEn} ${unit.canDoEs}`),
+            false,
+            `Humanizer tell in ${unit.id}`
+          );
 
           for (const tip of unit.guidebook.grammarTips) {
             assert.equal(forbiddenVoseo.test(tip.titleEs), false, `Voseo leak in ${unit.id} tip title`);
             assert.equal(forbiddenVoseo.test(tip.bodyEs), false, `Voseo leak in ${unit.id} tip body`);
+            assert.equal(
+              forbiddenHumanizerTells.test(`${tip.titleEn} ${tip.titleEs} ${tip.bodyEn} ${tip.bodyEs}`),
+              false,
+              `Humanizer tell in ${unit.id} guidebook tip`
+            );
           }
 
           for (const node of unit.nodes) {
-            assert.ok(node.exercises.length >= 2);
+            assert.equal(node.exercises.length, 5, `${node.id} must have exactly 5 exercises`);
             assert.equal(forbiddenVoseo.test(node.titleEs), false, `Voseo leak in ${node.id} title`);
             assert.equal(forbiddenVoseo.test(node.subtitleEs), false, `Voseo leak in ${node.id} subtitle`);
+            assert.equal(
+              forbiddenHumanizerTells.test(`${node.titleEn} ${node.titleEs} ${node.subtitleEn} ${node.subtitleEs}`),
+              false,
+              `Humanizer tell in ${node.id}`
+            );
 
             for (const ex of node.exercises) {
               const normPrompt = ex.promptEn.trim().toLowerCase();
@@ -146,6 +167,11 @@ describe('8-Week × 5-Day Curriculum Architecture & Canonical Mascot Models', ()
               assert.equal(/[\[\]]/.test(ex.promptEs), false, `Bracket tag leak in ${ex.id} promptEs: ${ex.promptEs}`);
               assert.equal(/Goal tie-in:|Conéctalo con tu meta:|Reto Oral \(/i.test(ex.promptEn + ex.promptEs), false, `Meta-prompt leak in ${ex.id}`);
               assert.equal(/"[^"]*"[^"]*"/.test(ex.promptEn) || /"[^"]*"[^"]*"/.test(ex.promptEs), false, `Nested double-quote artifact in ${ex.id}`);
+              assert.equal(
+                forbiddenHumanizerTells.test(`${ex.promptEn} ${ex.promptEs} ${ex.explanationEn} ${ex.explanationEs}`),
+                false,
+                `Humanizer tell in ${ex.id}`
+              );
             }
           }
         }
@@ -154,10 +180,15 @@ describe('8-Week × 5-Day Curriculum Architecture & Canonical Mascot Models', ()
       assert.equal(totalGoalUnits, 40, `${track.key} must compile exactly 40 daily units`);
     }
 
-    const crossGoalHit = findLessonAcrossAllGoalPaths('ielts-prep-week-3-wed-n-3-simulation');
+    const crossGoalHit = findLessonAcrossAllGoalPaths('ielts-prep-week-3-wed-n-5-simulation');
     assert.ok(crossGoalHit);
     assert.equal(crossGoalHit?.weekNumber, 3);
     assert.equal(crossGoalHit?.dayOfWeek, 'Wednesday');
+    assert.equal(crossGoalHit?.exercises.length, 5);
+
+    const legacyCrossGoalHit = findLessonAcrossAllGoalPaths('ielts-prep-week-3-wed-n-3-simulation');
+    assert.ok(legacyCrossGoalHit);
+    assert.equal(legacyCrossGoalHit?.id, 'ielts-prep-week-3-wed-n-5-simulation');
   });
 
   it('standardizes canonical Golden Retriever Ivan & Tabby Kitten Emma mascot assets with zero stale human chibi paths', () => {
@@ -250,11 +281,11 @@ describe('8-Week × 5-Day Curriculum Architecture & Canonical Mascot Models', ()
       primaryGoal: 'Tech & Job Interviews',
     });
 
-    // Complete all 3 nodes of Week 3 Wednesday
+    // Complete all 5 lessons of Week 3 Wednesday
     const week3Wed = sections[2].units[2];
     assert.equal(week3Wed.dayOfWeek, 'Wednesday');
     const completed = week3Wed.nodes.map((n) => n.id);
-    assert.ok(findPathLessonById(sections, week3Wed.nodes[2].id));
+    assert.ok(findPathLessonById(sections, week3Wed.nodes[4].id));
 
     const stage = computeStudentStageSnapshot({
       sections,
@@ -272,8 +303,8 @@ describe('8-Week × 5-Day Curriculum Architecture & Canonical Mascot Models', ()
     assert.equal(stage.unitNumber, 3);
     assert.equal(stage.dayOfWeek, 'Wednesday');
     assert.equal(stage.dayLabelEn, 'Wednesday');
-    assert.equal(stage.completedLessonsCount, 3);
-    assert.equal(stage.totalLessonsCount, 120);
+    assert.equal(stage.completedLessonsCount, 5);
+    assert.equal(stage.totalLessonsCount, 200);
     assert.equal(stage.completedUnitsCount, 1);
     assert.equal(stage.totalUnitsCount, 40);
     assert.equal(stage.weeklyCompletionPct, 20);
