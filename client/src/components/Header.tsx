@@ -27,6 +27,8 @@ import { BrandWordmark } from './BrandWordmark';
 import { useTheme } from '../modules/theme/ThemeContext';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { useCookieConsent } from '../context/CookieConsentContext';
+import { isStoreApp } from '../config/mobile';
+import { openPrivacyRequest } from './PrivacyRequests';
 import { getGeneralWhatsAppUrl } from '../utils/whatsapp';
 import { ShieldCheck, SlidersHorizontal, MessageCircle } from 'lucide-react';
 import { NotificationBellButton, NotificationCenterHost } from './NotificationCenter';
@@ -417,6 +419,9 @@ export const Header: React.FC = () => {
                   )}
                 </div>
 
+                <button type="button" className="min-h-11 rounded-lg px-2 text-xs underline" onClick={() => openLegalModal('privacy')}>
+                  {isEs ? 'Privacidad' : 'Privacy'}
+                </button>
                 <button
                   id="sign-out-btn"
                   type="button"
@@ -690,7 +695,12 @@ export const Header: React.FC = () => {
                 </button>
               ) : (
                 <div className="space-y-2">
-                  {/* Legal, Privacy & WhatsApp Links (Replaces public Footer inside mobile portal) */}
+                  <button type="button" className="min-h-11 w-full px-3 text-left text-sm underline" onClick={() => { setIsMobileDrawerOpen(false); openPrivacyRequest('delete_account'); }}>
+                    {isEs ? 'Eliminar mi cuenta' : 'Delete my account'}
+                  </button>
+                  <button type="button" className="min-h-11 w-full px-3 text-left text-sm underline" onClick={() => { setIsMobileDrawerOpen(false); openPrivacyRequest('report_ai_content'); }}>
+                    {isEs ? 'Reportar contenido de IA' : 'Report AI content'}
+                  </button>
                   <div className="pt-1 pb-2 space-y-1 border-b border-[var(--border-hairline)]">
                     <a
                       href={getGeneralWhatsAppUrl(isEs ? 'es' : 'en')}
@@ -734,7 +744,7 @@ export const Header: React.FC = () => {
                       <ShieldCheck size={14} className="text-[#9A6515] dark:text-[#E09B30]" />
                       <span>{isEs ? 'Política de Cookies' : 'Cookie Policy'}</span>
                     </button>
-                    <button
+                    {!isStoreApp && <button
                       type="button"
                       onClick={() => {
                         setIsMobileDrawerOpen(false);
@@ -744,7 +754,7 @@ export const Header: React.FC = () => {
                     >
                       <SlidersHorizontal size={14} className="text-[#9A6515] dark:text-[#E09B30]" />
                       <span>{isEs ? 'Configurar Cookies' : 'Cookie Settings'}</span>
-                    </button>
+                    </button>}
                   </div>
 
                   <button

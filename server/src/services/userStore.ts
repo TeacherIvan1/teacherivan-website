@@ -86,7 +86,11 @@ export interface User {
 export const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'ivan@teacherivan.com').trim().toLowerCase();
 export const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || (process.env.NODE_ENV === 'production' ? '' : 'IvanAdmin2026!');
 export const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH || '';
-export const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'ti-jwt-dev-secret-key-32chars-min-ok!');
+const localSessionSecret = crypto.randomBytes(32).toString('hex');
+
+function fallbackStudentPassword(): string {
+  return process.env.NODE_ENV === 'production' ? '' : hashPassword('Student2026!');
+}
 
 export function isValeriaOrE2ESyntheticUser(user: {
   email?: string;
@@ -487,6 +491,9 @@ export class UserStore {
     if (!usernameOrEmail || !password) {
       return { success: false, error: 'Username and password are required' };
     }
+    if (process.env.NODE_ENV === 'production' && ['Student2026!', 'Sofia2026!', 'IvanAdmin2026!'].includes(password)) {
+      return { success: false, error: 'Reset your password by email before signing in.' };
+    }
     const normUser = this.normalizeUsername(usernameOrEmail);
     const normEmail = this.normalizeEmail(usernameOrEmail);
 
@@ -645,7 +652,7 @@ export class UserStore {
       const updated: User = {
         ...existing,
         username: chosenUsername || existing.username,
-        password: securePassword || existing.password || (isAdmin ? (ADMIN_PASSWORD ? hashPassword(ADMIN_PASSWORD) : '') : hashPassword('Student2026!')),
+        password: securePassword || existing.password || (isAdmin ? (ADMIN_PASSWORD ? hashPassword(ADMIN_PASSWORD) : '') : fallbackStudentPassword()),
         fullName: data.fullName ? data.fullName.trim() : existing.fullName,
         phoneNumber: data.phoneNumber !== undefined ? sanitizePhoneNumber(data.phoneNumber) : sanitizePhoneNumber(existing.phoneNumber),
         dateOfBirth: data.dateOfBirth ? data.dateOfBirth.trim() : existing.dateOfBirth,
@@ -673,7 +680,7 @@ export class UserStore {
     const newUser: User = {
       id: isAdmin ? 'usr_admin_ivan' : `usr_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
       username: chosenUsername,
-      password: securePassword || (isAdmin ? (ADMIN_PASSWORD ? hashPassword(ADMIN_PASSWORD) : '') : hashPassword('Student2026!')),
+      password: securePassword || (isAdmin ? (ADMIN_PASSWORD ? hashPassword(ADMIN_PASSWORD) : '') : fallbackStudentPassword()),
       fullName: data.fullName ? data.fullName.trim() : (isAdmin ? 'Teacher Ivan (Admin)' : 'Student'),
       email: normEmail,
       phoneNumber: sanitizePhoneNumber(data.phoneNumber),
@@ -816,7 +823,7 @@ export class UserStore {
       username: chosenUsername,
       password: clientUser.password
         ? (clientUser.password.startsWith('scrypt$') ? clientUser.password : hashPassword(clientUser.password))
-        : (isAdmin ? (ADMIN_PASSWORD ? hashPassword(ADMIN_PASSWORD) : '') : hashPassword('Student2026!')),
+        : (isAdmin ? (ADMIN_PASSWORD ? hashPassword(ADMIN_PASSWORD) : '') : fallbackStudentPassword()),
       fullName: clientUser.fullName ? clientUser.fullName.trim() : (isAdmin ? 'Teacher Ivan (Admin)' : 'Student'),
       email: normEmail,
       phoneNumber: sanitizePhoneNumber(clientUser.phoneNumber),
@@ -865,7 +872,7 @@ export class UserStore {
         this.users.set(normEmail, {
           ...incoming,
           phoneNumber: cleanIncomingPhone,
-          password: securePassword || hashPassword('Student2026!'),
+          password: securePassword || fallbackStudentPassword(),
           email: normEmail,
           username: incoming.username ? this.normalizeUsername(incoming.username) : this.normalizeUsername(normEmail.split('@')[0]),
         });
@@ -1070,16 +1077,16 @@ export class UserStore {
     role: 'student' | 'admin' = 'student',
     expiresIn: '12h' | '7d' = '7d'
   ): string {
-    const secret = JWT_SECRET || 'ti-jwt-fallback-secret-key-32chars!';
+    const secret = process.env.JWT_SECRET || localSessionSecret;
     return jwt.sign({ userId, role }, secret, { expiresIn });
   }
 
   /**
-   * Cryptographically verifies a JWT session token with legacy base64 fallback.
+   * Cryptographically verifies a signed JWT session token.
    */
   public verifySessionToken(token: string): { userId: string; role: 'student' | 'admin' } | null {
     if (!token) return null;
-    const secret = JWT_SECRET || 'ti-jwt-fallback-secret-key-32chars!';
+    const secret = process.env.JWT_SECRET || localSessionSecret;
 
     try {
       const decoded = jwt.verify(token, secret) as { userId: string; role?: 'student' | 'admin' };
@@ -1089,19 +1096,7 @@ export class UserStore {
           role: decoded.role === 'admin' ? 'admin' : 'student',
         };
       }
-    } catch {
-      // Legacy base64 token fallback during rolling migration
-      try {
-        const decodedStr = Buffer.from(token, 'base64').toString('utf8');
-        const parts = decodedStr.split(':');
-        if (parts.length >= 2 && (parts[0].startsWith('usr_') || parts[0].includes('@'))) {
-          return {
-            userId: parts[0],
-            role: parts[1] === 'admin' ? 'admin' : 'student',
-          };
-        }
-      } catch {}
-    }
+    } catch {}
 
     return null;
   }

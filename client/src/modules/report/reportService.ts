@@ -4,7 +4,8 @@ import {
   SessionReport,
   ReportStats,
 } from './types';
-import { getApiUrl } from '../../config/api';
+import { aiFetch } from '../auth/aiFetch';
+import { useAiConsent } from '../conversation/aiConsent';
 
 /**
  * Validates that an object conforms to the SessionReport interface.
@@ -91,9 +92,9 @@ export async function requestReportGeneration(
   payload: ReportRequestPayload,
   isRetry: boolean = false
 ): Promise<ReportApiResponse> {
+  if (!useAiConsent.getState().accepted) return { success: false, error: 'AI consent required' };
   try {
-    const url = getApiUrl('/api/report');
-    const response = await fetch(url, {
+    const response = await aiFetch('/api/report', {
       method: 'POST',
       credentials: 'include',
       headers: {

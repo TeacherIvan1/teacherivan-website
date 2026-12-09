@@ -1,8 +1,10 @@
 import { SessionReport } from './types';
+import { isStoreApp } from '../../config/mobile';
 
 const DB_NAME = 'GeminiTutorReportsDB';
 const DB_VERSION = 1;
 const STORE_NAME = 'reports';
+let mobileReports: SessionReport[] = [];
 
 /**
  * Opens or upgrades the IndexedDB database instance.
@@ -48,6 +50,10 @@ function openDatabase(): Promise<IDBDatabase | null> {
  * Saves a session report to IndexedDB.
  */
 export async function saveReportToIndexedDB(report: SessionReport): Promise<void> {
+  if (isStoreApp) {
+    mobileReports = [report, ...mobileReports.filter(({ id }) => id !== report.id)].slice(0, 30);
+    return;
+  }
   try {
     const db = await openDatabase();
     if (!db) {
@@ -90,6 +96,7 @@ export async function saveReportToIndexedDB(report: SessionReport): Promise<void
  * Retrieves all saved reports from IndexedDB, sorted by creation date descending.
  */
 export async function getAllReportsFromIndexedDB(): Promise<SessionReport[]> {
+  if (isStoreApp) return [...mobileReports];
   try {
     const db = await openDatabase();
     if (!db) {
@@ -131,6 +138,10 @@ export async function getAllReportsFromIndexedDB(): Promise<SessionReport[]> {
  * Deletes a single session report by ID.
  */
 export async function deleteReportFromIndexedDB(id: string): Promise<void> {
+  if (isStoreApp) {
+    mobileReports = mobileReports.filter((report) => report.id !== id);
+    return;
+  }
   try {
     const db = await openDatabase();
     if (!db) {
@@ -172,6 +183,10 @@ export async function deleteReportFromIndexedDB(id: string): Promise<void> {
  * Clears all saved session reports.
  */
 export async function deleteAllReportsFromIndexedDB(): Promise<void> {
+  if (isStoreApp) {
+    mobileReports = [];
+    return;
+  }
   try {
     const db = await openDatabase();
     if (!db) {

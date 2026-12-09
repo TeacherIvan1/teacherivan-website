@@ -10,13 +10,11 @@ import path from 'path';
 const TARGET_DIRECTORIES = [
   path.resolve(process.cwd(), 'client/src'),
   path.resolve(process.cwd(), 'server/src'),
+  path.resolve(process.cwd(), 'client/dist'),
+  path.resolve(process.cwd(), 'client/dist-mobile'),
+  path.resolve(process.cwd(), 'android/app/src/main'),
+  path.resolve(process.cwd(), 'ios/App/App'),
 ];
-
-// If client/dist exists, also scan it to ensure bundled assets are clean
-const distPath = path.resolve(process.cwd(), 'client/dist');
-if (fs.existsSync(distPath)) {
-  TARGET_DIRECTORIES.push(distPath);
-}
 
 const FORBIDDEN_PATTERNS = [
   {
@@ -40,9 +38,19 @@ const FORBIDDEN_PATTERNS = [
     regex: /(?:password|passwd|pwd)\s*[:=]\s*['"]IvanAdmin2026!['"]/i,
     ignoreIn: [/test/i],
   },
+  {
+    name: 'Private key material',
+    regex: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----(?:\r?\n|\\n)[A-Za-z0-9+/=]{12,}/,
+  },
+  {
+    name: 'Hardcoded credential assignment',
+    regex: /\b(?:DEEPGRAM_API_KEY|GEMINI_API_KEY|GOOGLE_CLIENT_SECRET|SMTP_PASS|JWT_SECRET)\s*[:=]\s*['"][A-Za-z0-9_!@#$%^*./+-]{16,}['"]/,
+    ignoreIn: [/\.test\.[cm]?ts$/i],
+  },
 ];
 
-const IGNORE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.svg', '.webp', '.mp3', '.mp4', '.ico', '.woff', '.woff2'];
+const IGNORE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.mp3', '.mp4', '.ico', '.woff', '.woff2'];
+const SECRET_FILE = /^(?:\.env(?:\.|$)|credentials.*\.json$)|\.(?:jks|keystore|p8|p12|pem|key|mobileprovision)$/i;
 
 let violationsFound = 0;
 
@@ -61,6 +69,12 @@ function scanDirectory(dir) {
       continue;
     }
 
+    if (SECRET_FILE.test(entry.name)) {
+      console.error(`[SECURITY ERROR] Secret filename in: ${path.relative(process.cwd(), fullPath)}`);
+      violationsFound++;
+      continue;
+    }
+
     const ext = path.extname(entry.name).toLowerCase();
     if (IGNORE_EXTENSIONS.includes(ext)) continue;
 
@@ -75,7 +89,6 @@ function scanDirectory(dir) {
         const match = content.match(rule.regex);
         if (match) {
           console.error(`[SECURITY ERROR] ${rule.name} detected in: ${path.relative(process.cwd(), fullPath)}`);
-          console.error(`  Match snippet: "${match[0].substring(0, 15)}..."`);
           violationsFound++;
         }
       }

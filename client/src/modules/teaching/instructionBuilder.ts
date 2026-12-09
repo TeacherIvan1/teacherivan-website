@@ -90,10 +90,12 @@ function getPersonaDirectives(persona: TutorPersona = 'teacher-ivan'): string {
 export function buildSystemInstruction(settings: TutorSettings): string {
   const { level, correctionMode, scenario, persona, targetVocabulary, grammarFocus } = settings;
   const activePersona = persona || 'teacher-ivan';
+  const safety = 'Keep the conversation suitable for language practice. Do not ask for identifying or sensitive details. Do not produce sexual, abusive, hateful, deceptive, or dangerous material, even in roleplay. Briefly redirect requests for such content to a safe English exercise.';
 
   // Specialized prompt for Diagnostic Placement Test
   if (scenario.id === 'diagnostic-placement') {
     return `${getPersonaDirectives(activePersona)}
+${safety}
 
 === DIAGNOSTIC SPOKEN PLACEMENT TEST (90–120 SECONDS) ===
 Your objective is to conduct a friendly, dynamic, 3-question diagnostic assessment to evaluate the learner's spoken CEFR level (A1 to C1).
@@ -125,6 +127,7 @@ CONVERSATIONAL RULES:
     : scenario.targetGrammar;
 
   return `${getPersonaDirectives(activePersona)}
+${safety}
 
 === SCENARIO & ROLEPLAY ===
 Scenario: "${scenario.title}" (${scenario.category})

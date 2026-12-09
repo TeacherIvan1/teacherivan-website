@@ -9,6 +9,7 @@
  */
 
 import { getEnvVar } from '../config/api';
+import { isStoreApp } from '../config/mobile';
 
 export const GA4_SCRIPT_ID = 'ti-ga4-gtag-script';
 export const COOKIE_CONSENT_STORAGE_KEY = 'ti_cookie_consent_v1';
@@ -28,7 +29,7 @@ export type ConversionEventName =
 let isGa4Initialized = false;
 
 export function getGa4MeasurementId(): string {
-  return getEnvVar('VITE_GA4_MEASUREMENT_ID') || '';
+  return isStoreApp ? '' : (getEnvVar('VITE_GA4_MEASUREMENT_ID') || '');
 }
 
 export function getStoredCookieConsent(): CookieConsentRecord | null {

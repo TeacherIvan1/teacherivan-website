@@ -101,6 +101,19 @@ export async function sendPasswordResetEmail(
     `Si no solicitaste este cambio, ignora este mensaje.`,
   ].join('\n');
 
+  const result = await sendServiceEmail({ to, subject, html, text }, {
+    type: 'password_reset', fullName: recipientName, resetUrl, expiresMinutes,
+  });
+  if (!result.delivered && process.env.NODE_ENV === 'development') {
+    console.warn('[EmailService] Local password reset link:', resetUrl);
+  }
+  return result;
+}
+
+export async function sendServiceEmail(
+  { to, subject, html, text }: { to: string; subject: string; html?: string; text: string },
+  webhookFields: { type: string } & Record<string, unknown>
+): Promise<EmailDeliveryResult> {
   let lastError: string | undefined;
 
   // 1. SMTP (nodemailer) — free / Bring-Your-Own SMTP (Gmail App Password, Brevo, Zoho, etc.)
@@ -127,9 +140,10 @@ export async function sendPasswordResetEmail(
         },
         connectionTimeout: 10000,
         greetingTimeout: 10000,
+        socketTimeout: 15000,
       });
 
-      await transporter.sendMail({
+      const result = await transporter.sendMail({
         from,
         to,
         subject,
@@ -137,7 +151,7 @@ export async function sendPasswordResetEmail(
         text,
       });
 
-      console.info(`[EmailService] ✓ Password reset email dispatched via SMTP to ${to}`);
+      if (!result.accepted.length) throw new Error('Recipient was not accepted');
       return { delivered: true, mode: 'smtp' };
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
@@ -155,6 +169,7 @@ export async function sendPasswordResetEmail(
         'Teacher Ivan <no-reply@teacherivan.com>';
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
+        signal: AbortSignal.timeout(15000),
         headers: {
           Authorization: `Bearer ${resendApiKey}`,
           'Content-Type': 'application/json',
@@ -184,14 +199,12 @@ export async function sendPasswordResetEmail(
     try {
       const res = await fetch(webhookUrl, {
         method: 'POST',
+        signal: AbortSignal.timeout(15000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          type: 'password_reset',
+          ...webhookFields,
           to,
-          fullName: recipientName,
           subject,
-          resetUrl,
-          expiresMinutes,
           html,
           text,
         }),
@@ -207,10 +220,5 @@ export async function sendPasswordResetEmail(
     }
   }
 
-  if (process.env.NODE_ENV !== 'test') {
-    console.warn(
-      `[EmailService] WARNING: No email transport configured (set SMTP_HOST/SMTP_USER/SMTP_PASS/MAIL_FROM or RESEND_API_KEY). Reset link for ${to}: ${resetUrl}`
-    );
-  }
   return { delivered: false, mode: 'dev-log', ...(lastError ? { error: lastError } : {}) };
 }

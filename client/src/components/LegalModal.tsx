@@ -3,11 +3,17 @@ import { ShieldCheck, FileText, BookOpen, X, MessageCircle, Mail, SlidersHorizon
 import { useCookieConsent } from '../context/CookieConsentContext';
 import { useTranslation } from '../modules/i18n/languageStore';
 import { useScrollLock } from '../hooks/useScrollLock';
+import { isStoreApp } from '../config/mobile';
+import { openPrivacyRequest } from './PrivacyRequests';
+import { useAiConsent } from '../modules/conversation/aiConsent';
+import { useConversationStore } from '../modules/conversation/conversationStore';
+import { personaVoicePlayer } from '../modules/audio/personaVoicePlayer';
 import { getGeneralWhatsAppUrl } from '../utils/whatsapp';
 
 export const LegalModal: React.FC = () => {
   const { activeLegalModal, openLegalModal, closeLegalModal, openCookiePreferences } = useCookieConsent();
   const { isEs } = useTranslation();
+  const aiAccepted = useAiConsent((state) => state.accepted);
 
   const isOpen = activeLegalModal !== null;
   useScrollLock(isOpen);
@@ -152,19 +158,19 @@ export const LegalModal: React.FC = () => {
                     : '90s spoken diagnostic and up to 5 daily autonomous practice sessions.'}
                 </li>
                 <li>
-                  <strong>Essential (300 BOB / $45 USD):</strong>{' '}
+                  <strong>{isStoreApp ? 'Essential:' : 'Essential (300 BOB / $45 USD):'}</strong>{' '}
                   {isEs
                     ? 'Acceso 24/7 ilimitado al Laboratorio de Voz y al Mapa Interactivo con rutas personalizadas A1–C1 (0 clases 1-a-1 en vivo).'
                     : 'Unlimited 24/7 access to Voice Lab and the goal-tailored Interactive Map A1–C1 (0 live 1-on-1 classes).'}
                 </li>
                 <li>
-                  <strong>Pro (580 BOB / $85 USD):</strong>{' '}
+                  <strong>{isStoreApp ? 'Pro:' : 'Pro (580 BOB / $85 USD):'}</strong>{' '}
                   {isEs
                     ? 'Todo lo incluido en Essential más 3 clases 1-a-1 en vivo por semana (Lun–Vie, 14:00–20:00 BOT).'
                     : 'Everything in Essential plus 3 live 1-on-1 classes per week (Mon–Fri, 14:00–20:00 BOT).'}
                 </li>
                 <li>
-                  <strong>Executive (850 BOB / $125 USD):</strong>{' '}
+                  <strong>{isStoreApp ? 'Executive:' : 'Executive (850 BOB / $125 USD):'}</strong>{' '}
                   {isEs
                     ? 'Todo lo incluido en Essential más 5 clases 1-a-1 en vivo por semana (Lun–Vie, 14:00–20:00 BOT).'
                     : 'Everything in Essential plus 5 live 1-on-1 classes per week (Mon–Fri, 14:00–20:00 BOT).'}
@@ -210,8 +216,8 @@ export const LegalModal: React.FC = () => {
                 <li>
                   <strong>{isEs ? 'Procesamiento de Voz en Tiempo Real:' : 'Real-Time Voice Processing:'}</strong>{' '}
                   {isEs
-                    ? 'Durante las sesiones en el Laboratorio de Voz 24/7 con Teacher Ivan y Emma, tu audio se procesa en tiempo real para generar respuestas conversacionales, corrección natural al instante y reportes de fluidez. Nunca vendemos ni compartimos tu voz con terceros.'
-                    : 'During 24/7 Voice Lab sessions with Teacher Ivan and Emma, your voice audio is processed in real time to deliver spoken replies, instant natural corrections, and fluency reports. We never sell or share voice data with third parties.'}
+                    ? 'Con tu permiso explícito, Deepgram puede recibir el audio para transcribirlo y el texto de las respuestas para darles voz. Google Gemini recibe las transcripciones y el texto de ejercicios u objetivos para generar respuestas, actividades y reportes. En algunas prácticas Google también procesa el audio directamente. Los servicios gratuitos de Google pueden usar el contenido para mejorar sus productos y someterlo a revisión humana. Evita compartir información personal o sensible. Teacher Ivan no guarda grabaciones de audio.'
+                    : 'With your explicit permission, Deepgram may receive audio for transcription and reply text to generate speech. Google Gemini receives transcripts and exercise text or goals to generate replies, activities, and reports. For some activities, Google also processes the audio directly. Google’s unpaid services may use content to improve products and make it available for human review. Avoid sharing personal or sensitive information. Teacher Ivan does not store audio recordings.'}
                 </li>
               </ul>
             </div>
@@ -222,8 +228,8 @@ export const LegalModal: React.FC = () => {
               </h3>
               <p>
                 {isEs
-                  ? 'Las comunicaciones se protegen con cifrado TLS/HTTPS y cookies HttpOnly (ti_session). Los perfiles académicos y reservas se almacenan en archivos seguros del servidor y en el registro privado de Google Sheets de Teacher Ivan exclusivamente para seguimiento pedagógico. También podemos enviarte avisos dentro de la app sobre rachas de estudio, lecciones pendientes, recordatorios de reserva de fin de semana o comunicados enviados por Teacher Ivan; en dispositivos móviles, la app solicita automáticamente el permiso nativo de notificaciones del navegador para entregarte estas alertas (puedes revocarlo en cualquier momento desde tu navegador).'
-                  : 'All traffic is encrypted over TLS/HTTPS with HttpOnly cookies (ti_session). Student profiles and bookings are persisted in protected server storage and Teacher Ivan’s private Google Sheets coaching roster solely for educational delivery. We may also display in-app announcements from Teacher Ivan and automated reminders for study streaks, pending lessons, and weekend 1-on-1 booking windows; on mobile devices, the app automatically requests native browser notification permission to deliver these reminders, which you can revoke at any time in your browser or device settings.'}
+                  ? 'Protegemos las comunicaciones con HTTPS. Guardamos perfiles y reservas en el servidor y en el registro privado de Google Sheets. Google Calendar y Meet reciben los datos necesarios para programar las clases y enviar invitaciones. Mostramos recordatorios y avisos dentro de la app. En el sitio web también puedes habilitar avisos del navegador. Usamos el correo para recuperar el acceso y gestionar solicitudes de datos y reportes.'
+                  : 'We use HTTPS to protect communications. We store profiles and bookings on the server and in a private Google Sheets roster. Google Calendar and Meet receive the details needed to schedule classes and send invitations. We display reminders and announcements in the app. On the website you can also enable browser notifications. We use email for account recovery, privacy requests, and reports.'}
               </p>
             </div>
 
@@ -233,9 +239,30 @@ export const LegalModal: React.FC = () => {
               </h3>
               <p>
                 {isEs
-                  ? 'Puedes solicitar en cualquier momento la consulta, actualización o eliminación definitiva de tu cuenta y datos académicos escribiendo directamente a Teacher Ivan por WhatsApp (+591 72878330) o al correo ivan@teacherivan.com.'
-                  : 'You may request access, correction, or permanent deletion of your account and academic records at any time by contacting Teacher Ivan via WhatsApp (+591 72878330) or email at ivan@teacherivan.com.'}
+                  ? 'Puedes solicitar acceso, corrección o eliminación de tu cuenta y datos académicos aquí. Te confirmaremos por correo cuando completemos la solicitud. Conservamos los datos de la cuenta mientras esté activa y los registros exigidos por ley durante el plazo aplicable.'
+                  : 'You can request access, correction, or deletion of your account and academic records here. We’ll confirm by email when we complete your request. We keep account data while the account is active and retain legally required records for the applicable period.'}
               </p>
+            </div>
+            <div className="flex flex-wrap gap-x-4">
+              {([
+                ['delete_account', 'Eliminar mi cuenta', 'Delete my account'],
+                ['access_data', 'Solicitar mis datos', 'Request my data'],
+                ['correct_data', 'Corregir mis datos', 'Correct my data'],
+                ['report_ai_content', 'Reportar contenido de IA', 'Report AI content'],
+              ] as const).map(([action, es, en]) => (
+                <button key={action} type="button" className="min-h-11 font-semibold underline"
+                  onClick={() => { closeLegalModal(); openPrivacyRequest(action); }}>
+                  {isEs ? es : en}
+                </button>
+              ))}
+              {aiAccepted && (
+                <button type="button" className="min-h-11 font-semibold underline" onClick={() => {
+                  useAiConsent.getState().decide(false);
+                  useConversationStore.getState().stopSession({ skipGlobalReport: true });
+                  useConversationStore.getState().clearMessages();
+                  personaVoicePlayer.disconnect();
+                }}>{isEs ? 'Desactivar permiso de IA' : 'Withdraw AI permission'}</button>
+              )}
             </div>
           </div>
         ) : (
@@ -248,8 +275,8 @@ export const LegalModal: React.FC = () => {
               </h3>
               <p>
                 {isEs
-                  ? 'Utilizamos la cookie de sesión HttpOnly "ti_session" (duración: 7 días) para autenticar tu cuenta de estudiante de forma segura sin exponer credenciales en scripts externos. Además guardamos en el almacenamiento local de tu navegador tus preferencias de idioma (ES/EN), tema claro/oscuro, elección de cookies, preferencia de voz (Ivan/Emma), progreso de lecciones en el Mapa Interactivo y estado de lectura de notificaciones.'
-                  : 'We use the HttpOnly session cookie "ti_session" (7-day duration) to authenticate your account securely without exposing secrets to scripts. We also store non-sensitive browser preferences (ES/EN language, light/dark theme, cookie consent, tutor voice preference, Interactive Map progress, and notification read/dismiss state) locally in your browser.'}
+                  ? 'Usamos una cookie de sesión llamada “ti_session” que dura hasta 7 días. Si tu navegador bloquea esa cookie, podemos mantener la sesión en la pestaña durante hasta 12 horas. También guardamos en tu dispositivo las preferencias de idioma, apariencia, voz y cookies, el progreso de lecciones y el estado de lectura de las notificaciones.'
+                  : 'We use a session cookie called “ti_session” that lasts up to 7 days. If your browser blocks that cookie, we can keep you signed in to the tab for up to 12 hours. We also store your language, appearance, voice and cookie preferences, lesson progress, and notification read status on your device.'}
               </p>
             </div>
 
@@ -261,21 +288,21 @@ export const LegalModal: React.FC = () => {
               </h3>
               <p>
                 {isEs
-                  ? 'Solo si seleccionas "Aceptar todas" o habilitas las cookies analíticas en la configuración, cargamos Google Analytics 4 (con anonimización de IP) para medir métricas generales de uso (registro, selección de planes y apertura del tutor de voz). Si eliges "Solo esenciales", Google Analytics no se carga en absoluto.'
-                  : 'Only if you click "Accept All" or enable analytics cookies in preferences, we load Google Analytics 4 (with IP anonymization) to measure aggregate platform engagement (sign-ups, plan selection, and voice tutor launches). If you choose "Essential Only", Google Analytics is never loaded.'}
+                  ? 'En el sitio web, solo si seleccionas "Aceptar todas" o habilitas las cookies analíticas en la configuración, cargamos Google Analytics 4 (con anonimización de IP) para medir métricas generales de uso (registro, selección de planes y apertura del tutor de voz). Si eliges "Solo esenciales", Google Analytics no se carga en absoluto.'
+                  : 'On the website, only if you click "Accept All" or enable analytics cookies in preferences, we load Google Analytics 4 (with IP anonymization) to measure aggregate platform engagement (sign-ups, plan selection, and voice tutor launches). If you choose "Essential Only", Google Analytics is never loaded.'}
               </p>
             </div>
 
             <div className="p-4 rounded-2xl bg-[#1A3153]/5 dark:bg-[#091326]/60 border border-[#1A3153]/15 dark:border-[#A7C7E7]/25 space-y-2">
               <h3 className="font-montserrat font-bold text-sm text-[#1A3153] dark:text-[#FAFAFA]">
                 {isEs
-                  ? '3. Notificaciones Web del Navegador (Solicitud Automática en Móviles)'
-                  : '3. Browser Web Push Notifications (Automatic Mobile Prompt)'}
+                  ? '3. Notificaciones del navegador'
+                  : '3. Browser Notifications'}
               </h3>
               <p>
                 {isEs
-                  ? 'En dispositivos móviles (< 768px) cuyo navegador soporte la API nativa de notificaciones y aún no tengan una decisión guardada, teacherivan.com solicita automáticamente el permiso nativo del navegador para enviarte recordatorios de estudio, alertas de racha o lecciones pendientes, y avisos de clases o comunicados de Teacher Ivan. Guardamos tus preferencias de recordatorios y estado de lectura en almacenamiento local (ti_notif_prefs, ti_notif_read_ids, ti_notif_dismissed_ids) sin rastreadores publicitarios de terceros. Puedes silenciar o revocar estos permisos en cualquier momento desde la configuración de sitio de tu navegador (icono de candado o ajustes junto a la barra de dirección → Notificaciones) o desde el Centro de Notificaciones dentro de la plataforma.'
-                  : 'On mobile devices (< 768px) whose browser supports the native Notification API and still has a "default" permission state, teacherivan.com automatically triggers the browser’s native notification permission request so we can deliver learning reminders, streak and pending-lesson alerts, and class or platform announcements from Teacher Ivan. Your reminder preferences and notification read/dismiss state are stored in local browser storage (ti_notif_prefs, ti_notif_read_ids, ti_notif_dismissed_ids) without third-party ad trackers. You can mute, manage, or revoke browser notification permissions at any time in your device or browser site settings (tap the lock/settings icon in the address bar → Notifications) or inside the in-app Notification Center.'}
+                  ? 'En el sitio web puedes habilitar notificaciones del navegador en el Centro de Notificaciones y retirar el permiso desde los ajustes del navegador. La app instalada muestra recordatorios dentro del Centro de Notificaciones. Tus preferencias y estado de lectura se guardan en tu dispositivo.'
+                  : 'On the website, you can enable browser notifications from the Notification Center and revoke permission from browser settings. The installed app shows reminders inside the Notification Center. Your preferences and read status are stored on your device.'}
               </p>
             </div>
 
@@ -290,7 +317,7 @@ export const LegalModal: React.FC = () => {
                     : 'You can update your cookie and reminder preferences at any time.'}
                 </p>
               </div>
-              <button
+              {!isStoreApp && <button
                 type="button"
                 onClick={() => {
                   closeLegalModal();
@@ -300,7 +327,7 @@ export const LegalModal: React.FC = () => {
               >
                 <SlidersHorizontal size={13} />
                 <span>{isEs ? 'Configurar Cookies' : 'Cookie Settings'}</span>
-              </button>
+              </button>}
             </div>
           </div>
         )}

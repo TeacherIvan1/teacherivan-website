@@ -14,6 +14,7 @@ node_modules/
 # Build artifacts & distribution
 dist/
 **/dist/
+client/dist-mobile/
 build/
 **/build/
 *.tsbuildinfo
@@ -29,6 +30,16 @@ build/
 *.pem
 *.key
 *.cert
+*.p8
+*.p12
+*.mobileprovision
+*.jks
+*.keystore
+*.aab
+*.apk
+*.ipa
+*.xcarchive/
+/.local/
 credentials*.json
 secrets/
 
@@ -60,6 +71,7 @@ coverage/
 .gemini/
 **/.gemini/
 server/data/sheets_sync_log.json
+server/data/voice-usage.json
 
 # OS and Editor metadata
 .DS_Store

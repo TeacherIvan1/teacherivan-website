@@ -497,9 +497,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
       try {
         let serverUser: UserProfile | null = null;
-        const meUrl = user?.id || user?.email
-          ? getApiUrl(`/api/auth/me?userId=${encodeURIComponent(user.id || user.email)}`)
-          : getApiUrl('/api/auth/me');
+        const meUrl = getApiUrl('/api/auth/me');
 
         const resMe = await authFetch(meUrl, {
           method: 'GET',
@@ -513,30 +511,19 @@ export const useAuthStore = create<AuthState>((set, get) => {
         }
 
         const cachedBookings = getStudentBookingsCache();
-        if (!serverUser && user && user.email) {
-          const resSync = await authFetch(getApiUrl('/api/auth/sync'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ user, bookings: cachedBookings }),
-          });
-          if (resSync.ok) {
-            const jsonSync = await resSync.json();
-            if (jsonSync.user) serverUser = jsonSync.user;
-            if (typeof jsonSync.sessionToken === 'string' && jsonSync.sessionToken.trim()) {
-              setEphemeralSessionToken(jsonSync.sessionToken);
-            }
-            if (Array.isArray(jsonSync.bookings) && jsonSync.bookings.length > 0) {
-              saveStudentBookingsCache(jsonSync.bookings);
-            }
-          }
-        } else if (serverUser && cachedBookings.length > 0) {
+        if (resMe.status === 401 && user && get().user?.id === user.id) {
+          get().signOut();
+          return;
+        }
+        if (get().user?.id !== user?.id) return;
+        if (serverUser && cachedBookings.length > 0) {
           authFetch(getApiUrl('/api/auth/sync'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ user: serverUser, bookings: cachedBookings }),
+            body: JSON.stringify({ bookings: cachedBookings }),
           })
             .then(async (r) => {
-              if (r.ok) {
+              if (r.ok && get().user?.id === serverUser?.id) {
                 const j = await r.json();
                 if (typeof j.sessionToken === 'string' && j.sessionToken.trim()) {
                   setEphemeralSessionToken(j.sessionToken);

@@ -16,6 +16,10 @@
     "build:client": "npm run build -w client",
     "test": "npm run test -w client",
     "security:scan": "node scripts/check-secrets.mjs",
+    "mobile:compliance": "node scripts/mobile-compliance.mjs",
+    "mobile:build-web": "npm exec -w client -- tsc --noEmit && npm exec -w client -- vite build --mode mobile",
+    "mobile:prepare": "npm run mobile:compliance -- --prebuild && npm run mobile:build-web && npm run security:scan && cap sync",
+    "mobile:verify-artifact": "python3 scripts/verify-mobile-artifact.py",
     "sau:auth-check": "npm run sau:auth-check --prefix media-pipeline",
     "campaign:audit": "npm run campaign:audit --prefix media-pipeline",
     "campaign:dry-run": "npm run campaign:dry-run --prefix media-pipeline",
@@ -23,7 +27,17 @@
     "campaign:retry-failed": "npm run campaign:retry-failed --prefix media-pipeline"
   },
   "devDependencies": {
+    "@capacitor/cli": "8.6.3",
     "concurrently": "^9.1.2",
     "ffmpeg-static": "^5.3.0"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.3",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/browser": "8.0.5",
+    "@capacitor/core": "8.6.3",
+    "@capacitor/haptics": "8.0.2",
+    "@capacitor/ios": "8.6.3",
+    "@capacitor/status-bar": "8.0.4"
   }
 }

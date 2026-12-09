@@ -22,7 +22,7 @@ import {
   type PathLessonNode,
 } from '../modules/curriculum/pathCurriculum';
 import { useAuthStore } from '../modules/auth/authStore';
-import { authFetch } from '../modules/auth/authHeaders';
+import { aiFetch } from '../modules/auth/aiFetch';
 import { getApiUrl } from '../config/api';
 import { useTranslation } from '../modules/i18n/languageStore';
 import {
@@ -173,7 +173,7 @@ export const InlineLessonOralCoach: React.FC<InlineLessonOralCoachProps> = ({
     setEvalError(null);
 
     try {
-      const res = await authFetch(getApiUrl('/api/curriculum/evaluate-oral'), {
+      const res = await aiFetch(getApiUrl('/api/curriculum/evaluate-oral'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

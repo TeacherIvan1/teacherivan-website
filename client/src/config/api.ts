@@ -7,7 +7,7 @@
  *   - VITE_WS_URL: Optional WebSocket URL (if using a custom proxy/gateway for Live API)
  *
  * In local development:
- *   - VITE_API_URL falls back to "http://localhost:3001"
+ *   - Vite proxies /api in development. Production builds default to the public Render API.
  *   - Live WebSocket connects directly to Google Gemini Live API with the minted ephemeral token
  */
 
@@ -39,15 +39,16 @@ export function getEnvVar(key: string): string | undefined {
 }
 
 const envApiUrl = getEnvVar('VITE_API_URL');
+const defaultApiUrl = import.meta.env?.PROD ? 'https://teacherivan-website.onrender.com' : '';
 
 export const API_BASE_URL: string = (
-  envApiUrl || 'http://localhost:3001'
+  envApiUrl || defaultApiUrl
 ).replace(/\/+$/, '');
 
 /**
  * Returns a fully qualified URL for an API endpoint.
  * Handles paths with or without leading slashes.
- * e.g. getApiUrl('/api/token') -> 'https://api.teacherivan.com/api/token' (or 'http://localhost:3001/api/token')
+ * Uses the configured API origin, or a same-origin Vite proxy path in development.
  */
 export function getApiUrl(endpoint: string): string {
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;

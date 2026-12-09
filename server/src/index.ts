@@ -14,12 +14,15 @@ import bookingRouter from './routes/bookings.js';
 import curriculumRouter from './routes/curriculum.js';
 import sheetsRouter from './routes/sheets.js';
 import notificationsRouter from './routes/notifications.js';
+import voiceRouter, { attachVoiceStream } from './routes/voice.js';
+import privacyRouter from './routes/privacy.js';
 import { userStore } from './services/userStore.js';
 import { bookingStore } from './services/bookingStore.js';
 import { googleDbService } from './services/googleDbService.js';
 import { getEmailDeliveryStatus } from './services/emailService.js';
 import { initRemoteBackup } from './services/remoteBackup.js';
 import { requireAdmin, optionalAuth, AuthenticatedRequest } from './middleware/auth.js';
+import { requireMobileAiAccess } from './middleware/mobileAi.js';
 
 // Resolve directory paths for ESM
 const __filename = fileURLToPath(import.meta.url);
@@ -58,6 +61,8 @@ app.use(cookieParser());
 const allowedOrigins = [
   'https://teacherivan.com',
   'https://www.teacherivan.com',
+  'capacitor://app.teacherivan.com',
+  'https://app.teacherivan.com',
   ...(isProd
     ? []
     : [
@@ -100,7 +105,7 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-AI-Consent'],
   })
 );
 
@@ -202,12 +207,14 @@ app.use('/api/report', aiGenLimiter);
 app.use('/api/token', tokenLimiter);
 
 // Routes
-app.use('/api/token', tokenRouter);
-app.use('/api/report', reportRouter);
+app.use('/api/token', requireMobileAiAccess, tokenRouter);
+app.use('/api/voice', requireMobileAiAccess, voiceRouter);
+app.use('/api/report', requireMobileAiAccess, reportRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/bookings', bookingRouter);
-app.use('/api/curriculum', curriculumRouter);
+app.use('/api/curriculum', requireMobileAiAccess, curriculumRouter);
 app.use('/api/sheets', sheetsRouter);
+app.use('/api/privacy', privacyRouter);
 app.use('/api', notificationsRouter);
 
 // GET /api/users/export (Protected by requireAdmin)
@@ -229,6 +236,7 @@ app.post('/api/users/rehydrate-roster', optionalAuth, (req: AuthenticatedRequest
   try {
     const { users, bookings, cancelledBookingIds } = req.body || {};
     const callingUser = req.user;
+    if (!callingUser) return res.status(401).json({ error: 'Please sign in to continue.' });
 
     if (Array.isArray(users) && users.length > 0) {
       if (!callingUser || callingUser.role !== 'admin') {
@@ -239,7 +247,7 @@ app.post('/api/users/rehydrate-roster', optionalAuth, (req: AuthenticatedRequest
     }
 
     let safeBookings = Array.isArray(bookings) ? bookings : [];
-    const safeCancelledIds = Array.isArray(cancelledBookingIds)
+    const safeCancelledIds = callingUser.role === 'admin' && Array.isArray(cancelledBookingIds)
       ? cancelledBookingIds.filter((cid: unknown): cid is string => typeof cid === 'string' && cid.trim().length > 0)
       : [];
 
@@ -267,11 +275,13 @@ app.post('/api/users/rehydrate-roster', optionalAuth, (req: AuthenticatedRequest
 
     return res.status(200).json({
       status: 'ok',
-      totalUsers: mergedUsers.length,
-      totalBookings: mergedBookings.length,
-      users: mergedUsers,
-      bookings: mergedBookings,
-      cancelledBookingIds: bookingStore.getCancelledBookingIds(),
+      ...(callingUser.role === 'admin' ? {
+        totalUsers: mergedUsers.length,
+        totalBookings: mergedBookings.length,
+        users: mergedUsers,
+        bookings: mergedBookings,
+        cancelledBookingIds: bookingStore.getCancelledBookingIds(),
+      } : {}),
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -337,7 +347,7 @@ app.get('/api/health', (_req, res) => {
 });
 
 // Start listening
-app.listen(port, () => {
+const httpServer = app.listen(port, () => {
   const hasKey = Boolean(
     process.env.GEMINI_API_KEY &&
     process.env.GEMINI_API_KEY.trim() !== '' &&
@@ -370,3 +380,4 @@ app.listen(port, () => {
     console.warn('[Google Database] Startup sync notice:', err);
   });
 });
+attachVoiceStream(httpServer, allowedOrigins);

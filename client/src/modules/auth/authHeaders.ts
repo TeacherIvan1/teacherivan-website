@@ -5,12 +5,15 @@
  * the browser blocks third-party SameSite=None cookies.
  */
 
+import { isStoreApp } from '../../config/mobile';
+
 const SESSION_BEARER_KEY = 'ti_ephemeral_bearer';
 let inMemoryToken: string | null = null;
 
 export function setEphemeralSessionToken(token: string | null): void {
   const clean = token && token.trim() ? token.trim() : null;
   inMemoryToken = clean;
+  if (isStoreApp) return;
   try {
     if (typeof sessionStorage !== 'undefined') {
       if (clean) {
@@ -26,6 +29,7 @@ export function setEphemeralSessionToken(token: string | null): void {
 
 export function getEphemeralSessionToken(): string | null {
   if (inMemoryToken) return inMemoryToken;
+  if (isStoreApp) return null;
   try {
     if (typeof sessionStorage !== 'undefined') {
       const stored = sessionStorage.getItem(SESSION_BEARER_KEY);

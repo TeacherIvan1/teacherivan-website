@@ -123,7 +123,8 @@ export class AudioManager {
             autoGainControl: true,
           },
         });
-      } catch {
+      } catch (error) {
+        if (!(error instanceof DOMException) || error.name !== 'OverconstrainedError') throw error;
         // Fallback when hardware rejects explicit sampleRate/sampleSize while preserving mono + DSP
         this.mediaStream = await navigator.mediaDevices.getUserMedia({
           audio: {

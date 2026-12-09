@@ -16,6 +16,11 @@ import {
 } from '../middleware/auth.js';
 
 const router = Router();
+
+function publicUser<T extends { password?: string }>(user: T): Omit<T, 'password'> {
+  const { password: _password, ...profile } = user;
+  return profile;
+}
 const googleOAuthClient = process.env.GOOGLE_CLIENT_ID ? new OAuth2Client(process.env.GOOGLE_CLIENT_ID) : null;
 
 /**
@@ -128,7 +133,7 @@ router.post('/register', (req: Request, res: Response) => {
 
     return res.status(200).json({
       status: 'ok',
-      user,
+      user: publicUser(user),
       sessionToken,
       needsProfileCompletion: !user.profileCompleted,
     });
@@ -180,7 +185,7 @@ router.post('/login', (req: Request, res: Response) => {
 
     return res.status(200).json({
       status: 'ok',
-      user,
+      user: publicUser(user),
       sessionToken,
       needsProfileCompletion: false,
     });
@@ -204,6 +209,12 @@ router.post('/logout', (req: Request, res: Response) => {
  * POST /api/auth/recover-password
  */
 router.post('/recover-password', (req: Request, res: Response) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(410).json({
+      errorEs: 'Solicita un enlace de recuperación por correo.',
+      errorEn: 'Request a password reset link by email.',
+    });
+  }
   try {
     const { username, verificationContact, newPassword } = req.body || {};
 
@@ -292,10 +303,11 @@ router.post('/forgot-password', async (req: Request, res: Response) => {
       const baseOrigin =
         envClientOrigin && /^https?:\/\//i.test(envClientOrigin)
           ? envClientOrigin.replace(/\/+$/, '')
-          : typeof origin === 'string' && /^https?:\/\//i.test(origin)
+          : process.env.NODE_ENV !== 'production' && typeof origin === 'string' && /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(origin)
           ? origin.replace(/\/+$/, '')
           : 'https://teacherivan.com';
-      const resetUrl = `${baseOrigin}/?resetToken=${encodeURIComponent(rawToken)}`;
+      const resetPath = baseOrigin === 'https://teacherivan.com' ? '/reset-password/?token=' : '/?resetToken=';
+      const resetUrl = `${baseOrigin}${resetPath}${encodeURIComponent(rawToken)}`;
 
       const delivery = await sendPasswordResetEmail({
         to: user.email,
@@ -428,7 +440,7 @@ router.put('/profile', requireAuth, (req: AuthenticatedRequest, res: Response) =
 
     return res.status(200).json({
       status: 'ok',
-      user: updated,
+      user: publicUser(updated),
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -507,7 +519,7 @@ router.post('/google', optionalAuth, async (req: AuthenticatedRequest, res: Resp
 
       return res.status(200).json({
         status: 'ok',
-        user: updatedUser,
+        user: publicUser(updatedUser),
         sessionToken,
         needsProfileCompletion: false,
       });
@@ -534,7 +546,7 @@ router.post('/google', optionalAuth, async (req: AuthenticatedRequest, res: Resp
 
       return res.status(200).json({
         status: 'ok',
-        user,
+        user: publicUser(user),
         sessionToken,
         needsProfileCompletion: false,
       });
@@ -555,7 +567,7 @@ router.post('/google', optionalAuth, async (req: AuthenticatedRequest, res: Resp
 
     return res.status(200).json({
       status: 'ok',
-      user: tempUser,
+      user: publicUser(tempUser),
       sessionToken,
       needsProfileCompletion: true,
     });
@@ -570,20 +582,9 @@ router.post('/google', optionalAuth, async (req: AuthenticatedRequest, res: Resp
  * GET /api/auth/me
  * Reads authenticated session strictly from `ti_session` HttpOnly cookie (or test Bearer header).
  */
-router.get('/me', optionalAuth, (req: AuthenticatedRequest, res: Response) => {
+router.get('/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   try {
-    let user = req.user;
-
-    if (!user) {
-      const queryId = (req.query.userId || req.query.id || req.query.email) as string | undefined;
-      if (queryId) {
-        user = userStore.findById(queryId) || userStore.findByEmail(queryId);
-      }
-    }
-
-    if (!user) {
-      return res.status(401).json({ error: 'Unauthorized / User not found' });
-    }
+    const user = req.user!;
 
     const jwtToken = userStore.createSessionToken(user.id, user.role || 'student', '7d');
     const sessionToken = userStore.createSessionToken(user.id, user.role || 'student', '12h');
@@ -591,7 +592,7 @@ router.get('/me', optionalAuth, (req: AuthenticatedRequest, res: Response) => {
 
     return res.status(200).json({
       status: 'ok',
-      user,
+      user: publicUser(user),
       sessionToken,
     });
   } catch (err: unknown) {
@@ -604,23 +605,16 @@ router.get('/me', optionalAuth, (req: AuthenticatedRequest, res: Response) => {
 /**
  * POST /api/auth/ack-plan-notification
  */
-router.post('/ack-plan-notification', optionalAuth, (req: AuthenticatedRequest, res: Response) => {
+router.post('/ack-plan-notification', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { userId, email } = req.body || {};
-    const targetId = req.user ? req.user.id : (userId || email);
-
-    if (!targetId) {
-      return res.status(400).json({ error: 'User identifier required' });
-    }
-
-    const updated = userStore.ackPlanNotification(targetId);
+    const updated = userStore.ackPlanNotification(req.user!.id);
     if (!updated) {
       return res.status(404).json({ error: 'User not found' });
     }
 
     return res.status(200).json({
       status: 'ok',
-      user: updated,
+      user: publicUser(updated),
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -632,21 +626,11 @@ router.post('/ack-plan-notification', optionalAuth, (req: AuthenticatedRequest, 
 /**
  * POST /api/auth/sync
  */
-router.post('/sync', optionalAuth, (req: AuthenticatedRequest, res: Response) => {
+router.post('/sync', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userPayload = req.body?.user || req.body;
+    const user = req.user!;
     const incomingBookings = req.body?.bookings || req.body?.myBookings || [];
 
-    if (!userPayload || !userPayload.email) {
-      return res.status(400).json({ error: 'Valid user profile required for sync' });
-    }
-
-    const safePayload = { ...userPayload };
-    if (safePayload.role === 'admin' && userStore.normalizeEmail(safePayload.email) !== userStore.normalizeEmail(ADMIN_EMAIL)) {
-      safePayload.role = 'student';
-    }
-
-    const user = userStore.syncClientUser(safePayload);
     const jwtToken = userStore.createSessionToken(user.id, user.role || 'student', '7d');
     const sessionToken = userStore.createSessionToken(user.id, user.role || 'student', '12h');
     setAuthCookie(res, jwtToken, req);
@@ -664,7 +648,7 @@ router.post('/sync', optionalAuth, (req: AuthenticatedRequest, res: Response) =>
 
     return res.status(200).json({
       status: 'ok',
-      user,
+      user: publicUser(user),
       sessionToken,
       bookings: userBookings,
     });
@@ -695,7 +679,7 @@ router.put('/:id/plan', requireAdmin, (req: AuthenticatedRequest, res: Response)
 
     return res.status(200).json({
       status: 'ok',
-      user: updated,
+      user: publicUser(updated),
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -741,7 +725,7 @@ router.put('/stage', requireAuth, (req: AuthenticatedRequest, res: Response) => 
 
     return res.status(200).json({
       status: 'ok',
-      user: updated,
+      user: publicUser(updated),
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

@@ -47,6 +47,12 @@ jobs:
       - name: Verify build artifacts security scan (dist)
         run: npm run security:scan
 
+      - name: Generate mobile domain associations
+        run: node scripts/mobile-associations.mjs
+        env:
+          MOBILE_APPLE_TEAM_ID: ${{ vars.MOBILE_APPLE_TEAM_ID }}
+          MOBILE_ANDROID_SIGNING_SHA256: ${{ vars.MOBILE_ANDROID_SIGNING_SHA256 }}
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
 

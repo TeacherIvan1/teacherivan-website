@@ -253,6 +253,37 @@ export class GoogleDbService {
     };
   }
 
+  private async voiceUsageSheet() {
+    if (!this.isConfigured() || !this.sheetsClient || !this.spreadsheetId) {
+      throw new Error('Durable voice usage ledger is unavailable');
+    }
+    return { client: this.sheetsClient, spreadsheetId: this.spreadsheetId };
+  }
+
+  public async readVoiceUsageRows(): Promise<unknown[][]> {
+    const { client, spreadsheetId } = await this.voiceUsageSheet();
+    try {
+      return (await client.spreadsheets.values.get({ spreadsheetId, range: 'VoiceUsage!A:D' })).data.values ?? [];
+    } catch (error) {
+      if ((error as { code?: number }).code !== 400) throw error;
+      await client.spreadsheets.batchUpdate({
+        spreadsheetId, requestBody: { requests: [{ addSheet: { properties: { title: 'VoiceUsage' } } }] },
+      });
+      return [];
+    }
+  }
+
+  public async appendVoiceUsageRow(row: [string, number, number, number]): Promise<unknown[][]> {
+    const { client, spreadsheetId } = await this.voiceUsageSheet();
+    const result = await client.spreadsheets.values.append({
+      spreadsheetId, range: 'VoiceUsage!A:D', valueInputOption: 'RAW',
+      insertDataOption: 'INSERT_ROWS', requestBody: { values: [row] },
+    }, { retry: false });
+    const rowNumber = result.data.updates?.updatedRange?.match(/!A(\d+):D\d+$/)?.[1];
+    if (!rowNumber) throw new Error('Voice ledger did not confirm the reservation');
+    return (await client.spreadsheets.values.get({ spreadsheetId, range: `VoiceUsage!A1:D${rowNumber}` })).data.values ?? [];
+  }
+
   /**
    * Checks whether the 'Users' and 'Bookings' sheets exist with proper headers.
    * If missing, creates the sheets and seeds the headers.

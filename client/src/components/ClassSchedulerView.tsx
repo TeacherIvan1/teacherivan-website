@@ -1,3 +1,4 @@
+import { isStoreApp } from '../config/mobile';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Calendar as CalendarIcon,
@@ -353,7 +354,9 @@ export const ClassSchedulerView: React.FC = () => {
         : (isEs
             ? 'El Plan Gratuito incluye 5 sesiones diarias en el Laboratorio de Voz, pero no incluye clases en vivo 1 a 1. ¡Escríbele a Teacher Ivan por WhatsApp para activar tu plan Pro (3 clases/sem) o Executive (5 clases/sem)!'
             : 'The Free Plan includes 5 daily Voice Lab sessions, but does not include 1-on-1 live classes. Message Teacher Ivan on WhatsApp to activate your Pro (3 classes/wk) or Executive (5 classes/wk) plan!');
-      setActionError(upgradeMsg);
+      setActionError(isStoreApp
+        ? (isEs ? 'Tu plan actual no incluye clases individuales.' : 'Your current plan does not include one-on-one classes.')
+        : upgradeMsg);
       return;
     }
 
@@ -957,7 +960,9 @@ export const ClassSchedulerView: React.FC = () => {
               </div>
             </>
           ) : maxWeeklyClasses === 0 ? (
-            <>
+            isStoreApp ? (
+              <span className="text-xs text-[var(--text-secondary)]">{isEs ? 'Tu plan no incluye clases individuales.' : 'Your plan does not include one-on-one classes.'}</span>
+            ) : <>
               <span className="font-inter text-[11px] text-[var(--text-secondary)] truncate">
                 {isEs ? 'Activa Pro o Executive para 1-a-1' : 'Upgrade to Pro/Executive for 1-on-1'}
               </span>
@@ -1056,7 +1061,7 @@ export const ClassSchedulerView: React.FC = () => {
       </div>
 
       {/* Upgrade Banner (If user has 0 weekly classes: Essential or Free) */}
-      {maxWeeklyClasses === 0 && (
+      {!isStoreApp && maxWeeklyClasses === 0 && (
         <div
           id="free-plan-upgrade-banner"
           className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#12223a] to-[#1A3153] border-2 border-[#E09B30] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xl animate-in fade-in"
@@ -1127,7 +1132,7 @@ export const ClassSchedulerView: React.FC = () => {
             <span>{actionError}</span>
           </div>
           <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-            {(maxWeeklyClasses === 0 || userPlan === 'free') && (
+            {!isStoreApp && (maxWeeklyClasses === 0 || userPlan === 'free') && (
               <a
                 href="https://wa.me/59172878330?text=Hola%20Teacher%20Ivan!%20Quiero%20activar%20mi%20plan%20de%20clases%20de%20ingl%C3%A9s."
                 target="_blank"

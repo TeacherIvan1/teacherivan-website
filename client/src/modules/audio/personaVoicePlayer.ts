@@ -1,4 +1,5 @@
 import { getLiveWebSocketUrl } from '../../config/api';
+import { useAiConsent } from '../conversation/aiConsent';
 import { requestEphemeralToken } from '../auth/tokenService';
 import type { TutorPersona } from '../teaching/types';
 import { base64ToFloat32Array, QueuedAudioPlayer } from './queuedAudioPlayer';
@@ -583,6 +584,8 @@ export class PersonaVoicePlayer {
       if (mySeq !== this.requestSeq) {
         return false;
       }
+      if (!useAiConsent.getState().accepted && !await useAiConsent.getState().request()) return false;
+      if (mySeq !== this.requestSeq) return false;
 
       // Instant zero-latency playback for previously heard phrases
       const cached = this.cache.get(cacheKey);

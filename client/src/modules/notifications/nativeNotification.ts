@@ -1,3 +1,5 @@
+import { isStoreApp } from '../../config/mobile';
+
 export type BrowserNotificationPermission = NotificationPermission | 'unsupported';
 
 export interface NativeNotificationPayload {
@@ -8,7 +10,7 @@ export interface NativeNotificationPayload {
 }
 
 export function isBrowserNotificationSupported(): boolean {
-  return typeof window !== 'undefined' && 'Notification' in window && Boolean(window.Notification);
+  return !isStoreApp && typeof window !== 'undefined' && 'Notification' in window && Boolean(window.Notification);
 }
 
 export function getBrowserNotificationPermission(): BrowserNotificationPermission {

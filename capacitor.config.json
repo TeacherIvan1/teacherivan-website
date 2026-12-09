@@ -1,14 +1,11 @@
 {
   "appId": "com.teacherivan.app",
   "appName": "Teacher Ivan",
-  "webDir": "client/dist",
-  "bundledWebRuntime": false,
+  "webDir": "client/dist-mobile",
   "server": {
-    "url": "https://teacherivan.com",
+    "hostname": "app.teacherivan.com",
+    "androidScheme": "https",
     "cleartext": false
-  },
-  "android": {
-    "allowMixedContent": true
   },
   "ios": {
     "preferredContentMode": "mobile"

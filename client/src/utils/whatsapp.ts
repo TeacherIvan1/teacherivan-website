@@ -7,6 +7,7 @@
  */
 
 import { trackEvent } from './analytics';
+import { isStoreApp } from '../config/mobile';
 
 export const OFFICIAL_WHATSAPP_NUMBER = '59172878330';
 export const OFFICIAL_WHATSAPP_DISPLAY = '+591 72878330';
@@ -27,6 +28,9 @@ export function buildWhatsAppUrl(message: string): string {
  * Default General Inquiry URL (`ES` / `EN`)
  */
 export function getGeneralWhatsAppUrl(lang: 'es' | 'en' = 'es'): string {
+  if (isStoreApp) return buildWhatsAppUrl(lang === 'es'
+    ? 'Hola, necesito ayuda con mi cuenta de Teacher Ivan.'
+    : 'Hi, I need help with my Teacher Ivan account.');
   const text =
     lang === 'es'
       ? '¡Hola Teacher Ivan! Vi tu plataforma teacherivan.com y me gustaría recibir más información sobre los planes y clases de inglés.'

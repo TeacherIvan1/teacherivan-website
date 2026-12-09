@@ -11,6 +11,8 @@ import {
   translatePrimaryGoal,
   translateFocusSkill,
 } from '../modules/i18n/goalLabels';
+import { aiFetch } from '../modules/auth/aiFetch';
+import { useAiConsent } from '../modules/conversation/aiConsent';
 import { getApiUrl } from '../config/api';
 import { useScrollLock } from '../hooks/useScrollLock';
 
@@ -91,17 +93,19 @@ export const MandatoryGoalsModal: React.FC<GoalsModalProps> = ({
 
       // 2. Request AI Personalized 5-Day Micro-Learning Sprint
       try {
-        const res = await fetch(getApiUrl('/api/curriculum/generate-sprint'), {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ learningGoals: goals }),
-        });
+        if (await useAiConsent.getState().request()) {
+          const res = await aiFetch(getApiUrl('/api/curriculum/generate-sprint'), {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ learningGoals: goals }),
+          });
 
-        if (res.ok) {
-          const data = await res.json();
-          if (data.sprint) {
-            setPersonalizedSprint(data.sprint);
+          if (res.ok) {
+            const data = await res.json();
+            if (data.sprint) {
+              setPersonalizedSprint(data.sprint);
+            }
           }
         }
       } catch (genErr) {

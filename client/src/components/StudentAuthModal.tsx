@@ -35,6 +35,9 @@ import {
 import { useSprintStore } from '../modules/sprint/sprintStore';
 import { useNavigationStore } from '../modules/navigation/navigationStore';
 import { getApiUrl } from '../config/api';
+import { isStoreApp } from '../config/mobile';
+import { aiFetch } from '../modules/auth/aiFetch';
+import { useAiConsent } from '../modules/conversation/aiConsent';
 import { GOOGLE_CLIENT_ID } from '../config/auth';
 import { useTheme } from '../modules/theme/ThemeContext';
 import { useScrollLock } from '../hooks/useScrollLock';
@@ -286,17 +289,19 @@ export const StudentAuthModal: React.FC = () => {
 
       // Immediately generate tailored 5-day sprint
       try {
-        const res = await fetch(getApiUrl('/api/curriculum/generate-sprint'), {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ learningGoals }),
-        });
+        if (!isStoreApp && await useAiConsent.getState().request()) {
+          const res = await aiFetch(getApiUrl('/api/curriculum/generate-sprint'), {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ learningGoals }),
+          });
 
-        if (res.ok) {
-          const data = await res.json();
-          if (data.sprint) {
-            setPersonalizedSprint(data.sprint);
+          if (res.ok) {
+            const data = await res.json();
+            if (data.sprint) {
+              setPersonalizedSprint(data.sprint);
+            }
           }
         }
       } catch (genErr) {
@@ -447,7 +452,7 @@ export const StudentAuthModal: React.FC = () => {
 
   // Initialize Google Identity Services (GIS) button on both Sign-In and Sign-Up Step 1
   useEffect(() => {
-    if (!isAuthModalOpen || isRecoverMode || isResetMode || isCompletingProfile) return;
+    if (isStoreApp || !isAuthModalOpen || isRecoverMode || isResetMode || isCompletingProfile) return;
     if (!isSignInMode && step !== 1) return;
 
     let retryCount = 0;
@@ -1008,7 +1013,7 @@ export const StudentAuthModal: React.FC = () => {
             /* ========================================================================= */
             <form onSubmit={handleSignInSubmit} className="space-y-4">
               {/* Google Identity Services Button */}
-              <div className="space-y-3 mb-2">
+              {!isStoreApp && <div className="space-y-3 mb-2">
                 <div
                   ref={googleBtnContainerRef}
                   id="google-signin-btn-container-login"
@@ -1021,7 +1026,7 @@ export const StudentAuthModal: React.FC = () => {
                   </span>
                   <div className="flex-1 h-px bg-[var(--border-hairline)]" />
                 </div>
-              </div>
+              </div>}
 
               <div>
                 <label className="block text-xs font-montserrat font-bold uppercase tracking-wider text-[var(--text-primary)] mb-1">
@@ -1122,7 +1127,7 @@ export const StudentAuthModal: React.FC = () => {
             /* ========================================================================= */
             <form onSubmit={handleProceedToStep2} className="space-y-3.5">
               {/* Google Identity Services Button */}
-              <div className="space-y-3 mb-2">
+              {!isStoreApp && <div className="space-y-3 mb-2">
                 <div
                   ref={googleBtnContainerRef}
                   id="google-signin-btn-container"
@@ -1135,7 +1140,7 @@ export const StudentAuthModal: React.FC = () => {
                   </span>
                   <div className="flex-1 h-px bg-[var(--border-hairline)]" />
                 </div>
-              </div>
+              </div>}
 
               {/* Username & Password */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -6,6 +6,7 @@ import { MobileVoiceCockpit } from './components/MobileVoiceCockpit';
 import { SessionReportPanel } from './components/SessionReportPanel';
 import { TeachingCard } from './components/TeachingCard';
 import { TokenInspector } from './components/TokenInspector';
+import { VoiceUsagePanel } from './components/VoiceUsagePanel';
 import { SessionFeed } from './components/SessionFeed';
 import { LiveDebugPanel } from './components/LiveDebugPanel';
 import { LatencyMetricsPanel } from './components/LatencyMetricsPanel';
@@ -33,6 +34,18 @@ import { useAuthStore, purgeLegacyAuthTokens } from './modules/auth/authStore';
 import { useSprintStore } from './modules/sprint/sprintStore';
 import { useNotificationStore } from './modules/notifications/notificationStore';
 import { setupMobileAutoNotificationPrompt } from './modules/notifications/mobileNotificationAutoPrompt';
+import { App as NativeApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
+import { isStoreApp } from './config/mobile';
+import { NativeLinks } from './components/NativeLinks';
+import { MobileWelcome } from './components/MobileWelcome';
+import { AiConsentDialog } from './components/AiConsentDialog';
+import { PrivacyRequests } from './components/PrivacyRequests';
+import { useAiConsent } from './modules/conversation/aiConsent';
+import { useConversationStore } from './modules/conversation/conversationStore';
+import { personaVoicePlayer } from './modules/audio/personaVoicePlayer';
+import { useReportStore } from './modules/report/reportStore';
+import { saveStudentBookingsCache } from './modules/auth/vaultSync';
 
 export const App: React.FC = () => {
   const { t, lang, isEs } = useTranslation();
@@ -47,6 +60,31 @@ export const App: React.FC = () => {
   const showDevMode = isAdmin && isDeveloperMode;
 
   // Keep <html lang="...">, document.title & SEO/OG metadata synchronized with active bilingual locale
+  useEffect(() => {
+    return useAuthStore.subscribe((current, previous) => {
+      if (current.user?.id !== previous.user?.id) {
+        useAiConsent.getState().decide(false);
+        const conversation = useConversationStore.getState();
+        conversation.stopSession({ skipGlobalReport: true });
+        conversation.clearMessages();
+        personaVoicePlayer.disconnect();
+        if (isStoreApp && previous.user) {
+          void useReportStore.getState().deleteAllReports();
+          saveStudentBookingsCache([]);
+        }
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    const listener = NativeApp.addListener('pause', () => {
+      useConversationStore.getState().stopSession({ skipGlobalReport: true });
+      personaVoicePlayer.disconnect();
+    });
+    return () => { void listener.then((handle) => handle.remove()).catch(() => {}); };
+  }, []);
+
   useEffect(() => {
     document.documentElement.lang = lang === 'en' ? 'en' : 'es';
     document.title = t.seo.title;
@@ -101,6 +139,7 @@ export const App: React.FC = () => {
 
   // Mobile (<768px) Automatic Browser Notification Permission Prompt
   useEffect(() => {
+    if (isStoreApp) return;
     return setupMobileAutoNotificationPrompt(
       () => useNotificationStore.getState().requestBrowserNotifications(),
       (granted) => useNotificationStore.getState().syncBrowserPermission(granted)
@@ -148,7 +187,7 @@ export const App: React.FC = () => {
   return (
     <CookieConsentProvider>
       <div
-        className={`bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col font-inter transition-colors duration-200 ${
+        className={`bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col font-inter transition-colors duration-200 ${isStoreApp ? 'pt-[env(safe-area-inset-top)]' : ''} ${
           isAuthenticated
             ? 'fixed inset-0 h-[100dvh] w-full overflow-hidden md:static md:inset-auto md:h-auto md:min-h-screen md:overflow-visible'
             : 'min-h-screen'
@@ -160,7 +199,7 @@ export const App: React.FC = () => {
         </a>
 
         {/* Forced Client-Side Auto-Update for Returning Devices */}
-        <VersionWatcher />
+        {!isStoreApp && <VersionWatcher />}
 
         {/* Student Plan Approval Celebratory Pop-Up Modal */}
         <PlanApprovedModal />
@@ -173,6 +212,9 @@ export const App: React.FC = () => {
 
         {/* Bilingual Privacy Policy & Cookie Policy Modal (#privacy / #cookies) */}
         <LegalModal />
+        <AiConsentDialog />
+        <PrivacyRequests />
+        {isStoreApp && <NativeLinks />}
 
         {/* Authenticated Student Workspace Header (Fixed 52px mobile / 68px desktop) */}
         {isAuthenticated && <Header />}
@@ -188,7 +230,7 @@ export const App: React.FC = () => {
           {/* NON-REGISTERED (GUEST) VIEW: AURAGATE-INSPIRED PORTAL ZOOM LANDING PAGE   */}
           {/* ========================================================================= */}
           {!isAuthenticated ? (
-            <LandingPageView />
+            isStoreApp ? <MobileWelcome /> : <LandingPageView />
           ) : (
             /* ========================================================================= */
             /* REGISTERED USERS VIEW: ROUTED STUDENT WORKSPACE                          */
@@ -265,6 +307,7 @@ export const App: React.FC = () => {
                         <div className="lg:col-span-5 flex flex-col gap-6">
                           <TeachingCard />
                           <TokenInspector />
+                          <VoiceUsagePanel />
                           <LiveDebugPanel />
                         </div>
                       </div>
@@ -321,14 +364,14 @@ export const App: React.FC = () => {
         <LessonSimulatorModal />
 
         {/* 4-Column Architectural Footer: Desktop Authenticated Portal ONLY (Hidden on Mobile < 768px to guarantee 0-scroll 100dvh app shell) */}
-        {isAuthenticated && (
+        {isAuthenticated && !isStoreApp && (
           <div className="hidden md:block">
             <Footer />
           </div>
         )}
 
         {/* Brand-Aligned Cookie Consent Banner & Preferences Modal */}
-        <CookieConsentBanner />
+        {!isStoreApp && <CookieConsentBanner />}
       </div>
     </CookieConsentProvider>
   );

@@ -1,6 +1,7 @@
 import { defineConfig, Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { execSync } from 'child_process';
+import { rmSync } from 'node:fs';
 
 let gitHash = 'nogit';
 try {
@@ -32,13 +33,35 @@ function versionEmitterPlugin(): Plugin {
   };
 }
 
-export default defineConfig({
+const mobileHtml: Plugin = {
+  name: 'mobile-html',
+  transformIndexHtml(html, context) {
+    const mobile = html
+      .replace('initial-scale=1.0', 'initial-scale=1.0, viewport-fit=cover')
+      .replace(/<script src="https:\/\/accounts\.google\.com\/gsi\/client" async defer><\/script>/, '')
+      .replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/, '');
+    return context.server ? mobile : mobile.replace(' http://localhost:* ws://localhost:*', '');
+  },
+  writeBundle({ dir }) {
+    if (!dir) return;
+    for (const file of [
+      'downloads/teacher-ivan-ios.mobileconfig', 'sw.js',
+      'design-preview/preview.html', 'design-preview/preview-dark.html',
+    ]) {
+      rmSync(`${dir}/${file}`, { force: true });
+    }
+  },
+};
+
+export default defineConfig(({ mode }) => ({
   base: '/',
+  envPrefix: mode === 'mobile' ? 'TEACHER_IVAN_MOBILE_PUBLIC_' : 'VITE_',
   define: {
     __APP_VERSION__: JSON.stringify(BUILD_VERSION),
   },
-  plugins: [react(), versionEmitterPlugin()],
+  plugins: [react(), versionEmitterPlugin(), ...(mode === 'mobile' ? [mobileHtml] : [])],
   build: {
+    outDir: mode === 'mobile' ? 'dist-mobile' : 'dist',
     rollupOptions: {
       output: {
         entryFileNames: 'assets/[name].[hash].js',
@@ -54,7 +77,8 @@ export default defineConfig({
         target: 'http://localhost:3001',
         changeOrigin: true,
         secure: false,
+        ws: true,
       },
     },
   },
-});
+}));

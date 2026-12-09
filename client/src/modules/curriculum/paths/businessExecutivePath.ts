@@ -897,7 +897,7 @@ const BUSINESS_EXECUTIVE_WEEKS: WeeklySectionAuthorSpec[] = [
         ],
         build: [
           ['Focus', 'protects', 'our', 'highest', 'leverage', 'bets'],
-          'betting',
+          'branching',
           'Justify disciplined roadmap focus',
           'Justifica el enfoque estratégico del roadmap',
         ],

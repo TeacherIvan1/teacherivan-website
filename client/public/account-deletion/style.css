@@ -1,0 +1,15 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Montserrat:wght@700&display=swap');
+
+:root {
+  color: #1a3153;
+  background: #fafafa;
+  font: 1rem/1.55 Inter, system-ui, sans-serif;
+}
+
+body { margin: 0; }
+main { box-sizing: border-box; max-width: 44rem; margin: 0 auto; padding: 1.5rem; }
+h1, h2 { font-family: Montserrat, system-ui, sans-serif; }
+section { margin-block: 1rem; padding: 1rem; border: 1px solid #a7c7e7; border-radius: 1rem; background: #fff; }
+a { color: #1a3153; overflow-wrap: anywhere; }
+a:focus-visible { outline: 2px solid #9a6515; outline-offset: 3px; }
+.action { display: inline-flex; min-height: 44px; align-items: center; padding-inline: 1rem; border-radius: .75rem; background: #e09b30; color: #091326; font-weight: 700; }

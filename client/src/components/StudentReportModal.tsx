@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { isStoreApp } from '../config/mobile';
 import {
   Sparkles,
   Award,
@@ -462,7 +463,7 @@ export const StudentReportModal: React.FC = () => {
                   </div>
                 </div>
               ) : (
-                plan && (
+                !isStoreApp && plan && (
                   <div
                     id="recommended-coaching-plan-card"
                     className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-[#1A3153] to-[#12223a] text-[#FAFAFA] border-2 border-[#E09B30] shadow-lg space-y-3"

@@ -1,6 +1,7 @@
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
 import { mintEphemeralToken } from '../services/geminiAuth.js';
 import { userStore } from '../services/userStore.js';
+import { AuthenticatedRequest, optionalAuth } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -8,11 +9,11 @@ const router = Router();
  * Handles minting a short-lived ephemeral token for client-side Live API connections.
  * Supports both GET and POST requests. Enforces daily simulator quotas by plan.
  */
-async function handleTokenRequest(req: Request, res: Response): Promise<void> {
+async function handleTokenRequest(req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
     const requestedModel = (req.body?.model || req.query?.model) as string | undefined;
     const purpose = ((req.body?.purpose || req.query?.purpose || 'conversation') as string).trim();
-    const userIdOrEmail = (req.body?.userId || req.body?.email || req.query?.userId || req.query?.email) as string | undefined;
+    const userIdOrEmail = req.user?.id;
 
     let quotaResult: { allowed: boolean; reason?: string; quota: { used: number; max: number; plan: string } } | undefined;
 
@@ -48,7 +49,7 @@ async function handleTokenRequest(req: Request, res: Response): Promise<void> {
   }
 }
 
-router.get('/', handleTokenRequest);
-router.post('/', handleTokenRequest);
+router.get('/', optionalAuth, handleTokenRequest);
+router.post('/', optionalAuth, handleTokenRequest);
 
 export default router;

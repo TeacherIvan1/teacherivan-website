@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import {
   Mic,
   Square,
@@ -21,6 +23,9 @@ import { ChibiAvatar, AvatarMood } from './ChibiAvatar';
 import { ChatTranscript } from './ChatTranscript';
 import { trackEvent } from '../utils/analytics';
 import { getMascotAlt, getMascotAssetUrl } from '../config/mascotAssets';
+import { isStoreApp } from '../config/mobile';
+import { useAiConsent } from '../modules/conversation/aiConsent';
+import { openPrivacyRequest } from './PrivacyRequests';
 
 export interface MobileVoiceCockpitProps {
   onBack?: () => void;
@@ -135,11 +140,19 @@ export const MobileVoiceCockpit: React.FC<MobileVoiceCockpitProps> = ({ onBack }
     ? 'Listo para practicar'
     : 'Ready to practice';
 
-  const handleToggleMic = () => {
+  const handleToggleMic = async () => {
+    if (Capacitor.isNativePlatform()) {
+      void Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+    }
     setQuotaNotice(null);
     clearError();
     if (isConnected || isPending) {
       stopSession();
+      return;
+    }
+    if (!useAiConsent.getState().accepted && !await useAiConsent.getState().request()) return;
+    if (isStoreApp) {
+      void startSession();
       return;
     }
     const quota = checkAndIncrementSessionQuota();
@@ -345,9 +358,13 @@ export const MobileVoiceCockpit: React.FC<MobileVoiceCockpitProps> = ({ onBack }
               : 'bg-[#FFFFFF] border-[#1A3153]/16 text-[#1A3153] shadow-sm'
           }`}
         >
-          <p className="font-inter text-sm leading-snug line-clamp-2">
+          <p role={errorMessage ? 'alert' : undefined} className={`font-inter text-sm leading-snug ${errorMessage ? '' : 'line-clamp-2'}`}>
             {quotaNotice || errorMessage || latestSubtitle}
           </p>
+        </button>
+        <button type="button" onClick={() => openPrivacyRequest('report_ai_content')}
+          className="min-h-11 shrink-0 px-2 text-xs font-semibold underline">
+          {isEs ? 'Reportar contenido de IA' : 'Report AI content'}
         </button>
       </div>
 
