@@ -1,9 +1,9 @@
+import './config/env.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
-import dotenv from 'dotenv';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
@@ -24,13 +24,9 @@ import { initRemoteBackup } from './services/remoteBackup.js';
 import { requireAdmin, optionalAuth, AuthenticatedRequest } from './middleware/auth.js';
 import { requireMobileAiAccess } from './middleware/mobileAi.js';
 
-// Resolve directory paths for ESM
+// Resolve directory paths for ESM (env already loaded via ./config/env.js first import)
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-// Load environment variables from server/.env or root .env
-dotenv.config({ path: path.resolve(__dirname, '../.env') });
-dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
 // Ensure JWT_SECRET is available in production
 if (process.env.NODE_ENV === 'production') {

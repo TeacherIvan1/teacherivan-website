@@ -7,6 +7,9 @@ export type VoiceUsage = { month: string; sttSeconds: number; ttsCharacters: num
 const defaultFile = fileURLToPath(new URL('../../data/voice-usage.json', import.meta.url));
 const localFile = () => process.env.VOICE_USAGE_PATH || defaultFile;
 const empty = (month: string): VoiceUsage => ({ month, sttSeconds: 0, ttsCharacters: 0, costMicros: 0 });
+const SHEETS_TIMEOUT_MS = 8000;
+const PROD_CACHE_TTL_MS = 60_000;
+const PROD_FLUSH_DELAY_MS = 5000;
 
 export function voiceMonth(now = new Date()): string {
   return now.toISOString().slice(0, 7);
@@ -24,6 +27,22 @@ export function voiceCharge(seconds: number, chars: number): number {
 }
 
 export class VoiceBudgetExceeded extends Error {}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
 
 function readLocal(): Record<string, VoiceUsage> {
   const file = localFile();
@@ -54,6 +73,94 @@ function fromRows(month: string, rows: unknown[][]): VoiceUsage {
 }
 
 let pending: Promise<unknown> = Promise.resolve();
+let prodCache: { month: string; usage: VoiceUsage; hydratedAt: number } | null = null;
+let unflushedSeconds = 0;
+let unflushedChars = 0;
+let unflushedMonth = '';
+let flushTimer: NodeJS.Timeout | null = null;
+
+async function hydrateProdUsage(month: string, force = false): Promise<VoiceUsage> {
+  if (prodCache && prodCache.month !== month) {
+    prodCache = null;
+  }
+  if (!force && prodCache && Date.now() - prodCache.hydratedAt < PROD_CACHE_TTL_MS) {
+    return prodCache.usage;
+  }
+  try {
+    const rows = await withTimeout(googleDbService.readVoiceUsageRows(), SHEETS_TIMEOUT_MS, 'readVoiceUsageRows');
+    const persisted = fromRows(month, rows);
+    const pendingSec = unflushedMonth === month ? unflushedSeconds : 0;
+    const pendingChars = unflushedMonth === month ? unflushedChars : 0;
+    const usage: VoiceUsage = {
+      month,
+      sttSeconds: persisted.sttSeconds + pendingSec,
+      ttsCharacters: persisted.ttsCharacters + pendingChars,
+      costMicros: persisted.costMicros + voiceCharge(pendingSec, pendingChars),
+    };
+    prodCache = { month, usage, hydratedAt: Date.now() };
+    return usage;
+  } catch (err) {
+    if (prodCache && prodCache.month === month) {
+      console.warn('[VoiceBudget] Sheets read warning (using cached ledger):', err instanceof Error ? err.message : String(err));
+      return prodCache.usage;
+    }
+    throw err;
+  }
+}
+
+async function flushProdVoiceUsage(): Promise<void> {
+  if (flushTimer) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  if (unflushedSeconds === 0 && unflushedChars === 0) return;
+
+  const sec = unflushedSeconds;
+  const chars = unflushedChars;
+  const month = unflushedMonth || voiceMonth();
+  unflushedSeconds = 0;
+  unflushedChars = 0;
+
+  try {
+    const charge = voiceCharge(sec, chars);
+    const rows = await withTimeout(
+      googleDbService.appendVoiceUsageRow([month, sec, chars, charge]),
+      SHEETS_TIMEOUT_MS,
+      'appendVoiceUsageRow'
+    );
+    const persisted = fromRows(month, rows);
+    const extraSec = unflushedMonth === month ? unflushedSeconds : 0;
+    const extraChars = unflushedMonth === month ? unflushedChars : 0;
+    prodCache = {
+      month,
+      usage: {
+        month,
+        sttSeconds: persisted.sttSeconds + extraSec,
+        ttsCharacters: persisted.ttsCharacters + extraChars,
+        costMicros: persisted.costMicros + voiceCharge(extraSec, extraChars),
+      },
+      hydratedAt: Date.now(),
+    };
+  } catch (err) {
+    unflushedSeconds += sec;
+    unflushedChars += chars;
+    unflushedMonth = month;
+    console.warn('[VoiceBudget] Sheets flush warning:', err instanceof Error ? err.message : String(err));
+  }
+}
+
+function scheduleProdFlush(delayMs: number): void {
+  if (delayMs <= 0) {
+    void flushProdVoiceUsage();
+    return;
+  }
+  if (flushTimer) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    void flushProdVoiceUsage();
+  }, delayMs);
+  flushTimer.unref?.();
+}
 
 export function reserveVoiceUsage(seconds: number, chars: number): Promise<VoiceUsage> {
   const operation = pending.then(async () => {
@@ -64,11 +171,22 @@ export function reserveVoiceUsage(seconds: number, chars: number): Promise<Voice
     if (charge > cap) throw new VoiceBudgetExceeded();
     let total: VoiceUsage;
     if (process.env.NODE_ENV === 'production') {
-      const previous = await googleDbService.readVoiceUsageRows();
-      if (fromRows(month, previous).costMicros + charge > cap) throw new VoiceBudgetExceeded();
-      const rows = await googleDbService.appendVoiceUsageRow([month, seconds, chars, charge]);
-      total = fromRows(month, rows);
-      if (total.costMicros > cap) throw new VoiceBudgetExceeded();
+      const current = await hydrateProdUsage(month);
+      if (current.costMicros + charge > cap) throw new VoiceBudgetExceeded();
+      total = {
+        month,
+        sttSeconds: current.sttSeconds + seconds,
+        ttsCharacters: current.ttsCharacters + chars,
+        costMicros: current.costMicros + charge,
+      };
+      prodCache = { month, usage: total, hydratedAt: prodCache?.hydratedAt ?? Date.now() };
+      if (unflushedMonth && unflushedMonth !== month) {
+        await flushProdVoiceUsage();
+      }
+      unflushedMonth = month;
+      unflushedSeconds += seconds;
+      unflushedChars += chars;
+      scheduleProdFlush(total.costMicros >= cap * 0.8 ? 0 : PROD_FLUSH_DELAY_MS);
       // Sheets is authoritative in Render. The local file mirrors it when writable.
       try { writeLocal({ ...readLocal(), [month]: total }); } catch { /* optional mirror */ }
     } else {
@@ -90,7 +208,7 @@ export function reserveVoiceUsage(seconds: number, chars: number): Promise<Voice
 export async function readVoiceBudget() {
   const month = voiceMonth();
   const usage = process.env.NODE_ENV === 'production'
-    ? fromRows(month, await googleDbService.readVoiceUsageRows())
+    ? await hydrateProdUsage(month)
     : readLocal()[month] ?? empty(month);
   const monthlyBudgetUsd = budgetMicros() / 1_000_000;
   const estimatedUsd = usage.costMicros / 1_000_000;

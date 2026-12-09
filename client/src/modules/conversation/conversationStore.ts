@@ -41,6 +41,7 @@ function voiceError(error?: unknown, microphone = false): string {
 
 let cleanupAudioStats: (() => void) | null = null;
 let turnEndWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+let processingTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
 let userInitiatedStop: boolean = true;
 let isReconnectingInProgress: boolean = false;
 let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
@@ -52,6 +53,200 @@ function cancelTurnEndWatchdog(): void {
     clearTimeout(turnEndWatchdogTimer);
     turnEndWatchdogTimer = null;
   }
+}
+
+function cancelProcessingTimeout(): void {
+  if (processingTimeoutTimer) {
+    clearTimeout(processingTimeoutTimer);
+    processingTimeoutTimer = null;
+  }
+}
+
+function turnFailureMessage(code?: string): string {
+  const isEs = useLanguageStore.getState().lang === 'es';
+  if (code === 'TURN_TIMEOUT' || code === 'response_timeout_20s') {
+    return isEs
+      ? 'La respuesta tardó más de lo normal. Por favor habla o envía tu mensaje de nuevo.'
+      : 'The tutor took too long to respond. Please speak or send your message again.';
+  }
+  return isEs
+    ? 'No se pudo completar esa respuesta. Intenta hablar de nuevo.'
+    : 'Could not complete that response. Please try speaking again.';
+}
+
+function startProcessingTimeout(
+  get: () => ConversationState,
+  set: (fn: Partial<ConversationState> | ((s: ConversationState) => Partial<ConversationState>)) => void
+): void {
+  cancelProcessingTimeout();
+  processingTimeoutTimer = setTimeout(() => {
+    processingTimeoutTimer = null;
+    if (!get().isThinking || get().status !== 'connected') return;
+    const elapsedMs = latencyTracker.markTurnFailed('response_timeout_20s');
+    debugLog('websocket', 'warn', 'Turn processing watchdog triggered (20s without tutor audio).', { elapsedMs });
+    set({
+      isThinking: false,
+      isUserSpeaking: false,
+      lastTurnStages: latencyTracker.getLastStageMetrics(),
+      errorMessage: turnFailureMessage('response_timeout_20s'),
+    });
+  }, 20_000);
+}
+
+function createTurnEventCallbacks(
+  get: () => ConversationState,
+  set: (fn: Partial<ConversationState> | ((s: ConversationState) => Partial<ConversationState>)) => void,
+  options: { isReconnect: boolean }
+) {
+  return {
+    onInputSnapshot: (text: string, final: boolean) => {
+      const clean = cleanTranscript(text).trim();
+      if (!clean) return;
+      const last = get().messages.at(-1);
+      if (last?.role === 'user' && last.isInterim) {
+        set({ messages: [...get().messages.slice(0, -1), { ...last, content: clean }] });
+      } else {
+        get().appendInterimText('user', clean);
+      }
+      if (final) {
+        cancelTurnEndWatchdog();
+        latencyTracker.markEndOfSpeech();
+        get().finalizeTurn('user');
+        set({ isUserSpeaking: false, isThinking: true, errorMessage: null });
+        startProcessingTimeout(get, set);
+      }
+    },
+
+    onStageMetrics: (metrics: {
+      turnId?: number;
+      llmFirstTokenMs: number | null;
+      ttsFirstByteMs: number | null;
+      firstAudioSendMs: number | null;
+      modelUsed?: string;
+    }) => {
+      latencyTracker.recordStageMetrics(metrics);
+      set({ lastTurnStages: latencyTracker.getLastStageMetrics() });
+      debugLog('websocket', 'info', 'Voice pipeline stage timing (ms)', metrics);
+    },
+
+    onTurnError: (event: { turnId?: number; code?: string; message?: string }) => {
+      cancelTurnEndWatchdog();
+      cancelProcessingTimeout();
+      const elapsedMs = latencyTracker.markTurnFailed(event.code || 'TURN_FAILED');
+      debugLog('websocket', 'error', `Tutor turn error (${event.code || 'TURN_FAILED'}): ${event.message || 'Unknown error'}`, {
+        turnId: event.turnId,
+        elapsedMs,
+      });
+      set({
+        isUserSpeaking: false,
+        isThinking: false,
+        lastTurnStages: latencyTracker.getLastStageMetrics(),
+        errorMessage: turnFailureMessage(event.code),
+      });
+    },
+
+    onBudgetWarning: () => set({
+      errorMessage: useLanguageStore.getState().lang === 'es'
+        ? 'La práctica por voz está cerca de su límite mensual.'
+        : 'Voice practice is approaching its monthly limit.',
+    }),
+
+    onInputTranscription: (text: string) => {
+      get().appendInterimText('user', text);
+    },
+
+    onOutputTranscription: (text: string) => {
+      cancelTurnEndWatchdog();
+      cancelProcessingTimeout();
+      set({ isUserSpeaking: false, isThinking: false, errorMessage: null });
+      get().finalizeTurn('user');
+      get().appendInterimText('assistant', text);
+    },
+
+    onAudioChunk: (pcmBase64: string, turnId?: number) => {
+      cancelTurnEndWatchdog();
+      cancelProcessingTimeout();
+      latencyTracker.markFirstChunkReceived();
+      set({ isUserSpeaking: false, isThinking: false, errorMessage: null });
+      get().finalizeTurn('user');
+      audioManager.playChunk(pcmBase64, turnId).catch((err) => {
+        console.warn('[Audio Playback Warning]:', err);
+      });
+    },
+
+    onInterrupted: (turnId?: number) => {
+      cancelTurnEndWatchdog();
+      cancelProcessingTimeout();
+      audioManager.interrupt();
+      latencyTracker.cancelCurrentTurn();
+      set({ isThinking: false });
+      if (!voiceSessionClient.isBridge || get().isTutorSpeaking || get().isThinking) {
+        get().handleInterruption(turnId);
+      }
+    },
+
+    onTurnComplete: () => {
+      cancelProcessingTimeout();
+      set({ isThinking: false, isUserSpeaking: false });
+      get().finalizeTurn();
+    },
+
+    onError: (err: Error | string) => {
+      cancelProcessingTimeout();
+      set({ isThinking: false });
+      if (err instanceof Error && err.name === 'VOICE_BUDGET_REACHED') {
+        get().stopSession();
+        set({ status: 'error', errorMessage: voiceError(err) });
+        return;
+      }
+      const msg = typeof err === 'string' ? err : err.message;
+      console.error(options.isReconnect ? '[Gemini Live Reconnected Socket Error]:' : '[Gemini Live Error]:', msg);
+      if (options.isReconnect) {
+        if (!userInitiatedStop) {
+          setTimeout(() => {
+            isReconnectingInProgress = false;
+            attemptAutoReconnect(get, set);
+          }, 1500);
+        }
+        return;
+      }
+      if (!userInitiatedStop) {
+        attemptAutoReconnect(get, set);
+      } else {
+        set({
+          status: 'error',
+          errorMessage: voiceError(),
+        });
+      }
+    },
+
+    onClose: (code: number, reason: string) => {
+      cancelProcessingTimeout();
+      set({ isThinking: false });
+      console.log(
+        options.isReconnect
+          ? `[Gemini Live Reconnected Socket Closed]: code ${code}, reason: ${reason}`
+          : `[Gemini Live Closed]: code ${code}, reason: ${reason}`
+      );
+      if (options.isReconnect) {
+        if (!userInitiatedStop) {
+          setTimeout(() => {
+            isReconnectingInProgress = false;
+            attemptAutoReconnect(get, set);
+          }, 1000);
+        }
+        return;
+      }
+      if (!userInitiatedStop) {
+        attemptAutoReconnect(get, set);
+      } else {
+        const currentStatus = get().status;
+        if (currentStatus === 'connected' || currentStatus === 'connecting') {
+          get().stopSession();
+        }
+      }
+    },
+  };
 }
 
 function resetTurnEndWatchdog(onTimeout: () => void): void {
@@ -160,21 +355,28 @@ async function attemptAutoReconnect(
 
     const voiceName = getPersonaVoiceName(teachingSettings.persona || 'teacher-ivan');
 
+    const reconnectCallbacks = createTurnEventCallbacks(get, set, { isReconnect: true });
     // 4. Re-connect WebSocket
     await voiceSessionClient.connect(
       tokenData.token,
       tokenData.model,
       contextInstruction,
       {
+        ...reconnectCallbacks,
         onSetupComplete: async () => {
           debugLog('websocket', 'success', 'Auto-reconnect setup complete! Resuming audio streaming.');
           set({
             status: 'connected',
             isReconnecting: false,
+            isThinking: false,
             errorMessage: null,
           });
           isReconnectingInProgress = false;
           reconnectAttempts = 0;
+
+          audioManager.setOnFirstChunkPlayed(() => {
+            latencyTracker.markFirstChunkPlayed();
+          });
 
           // Resume audio capture and send to Gemini Live
           try {
@@ -184,79 +386,6 @@ async function attemptAutoReconnect(
           } catch (micErr) {
             get().stopSession({ skipGlobalReport: true });
             set({ status: 'error', errorMessage: voiceError(micErr, true) });
-          }
-        },
-
-        onInputSnapshot: (text: string, final: boolean) => {
-          const clean = cleanTranscript(text).trim();
-          if (!clean) return;
-          const last = get().messages.at(-1);
-          if (last?.role === 'user' && last.isInterim) {
-            set({ messages: [...get().messages.slice(0, -1), { ...last, content: clean }] });
-          } else {
-            get().appendInterimText('user', clean);
-          }
-          if (final) {
-            cancelTurnEndWatchdog();
-            get().finalizeTurn('user');
-            set({ isUserSpeaking: false, isThinking: true });
-          }
-        },
-        onBudgetWarning: () => set({ errorMessage: useLanguageStore.getState().lang === 'es'
-          ? 'La práctica por voz está cerca de su límite mensual.'
-          : 'Voice practice is approaching its monthly limit.' }),
-        onInputTranscription: (text: string) => {
-          get().appendInterimText('user', text);
-        },
-
-        onOutputTranscription: (text: string) => {
-          cancelTurnEndWatchdog();
-          set({ isUserSpeaking: false, isThinking: false });
-          get().finalizeTurn('user');
-          get().appendInterimText('assistant', text);
-        },
-
-        onAudioChunk: (pcmBase64: string, turnId?: number) => {
-          cancelTurnEndWatchdog();
-          set({ isUserSpeaking: false, isThinking: false });
-          get().finalizeTurn('user');
-          audioManager.playChunk(pcmBase64, turnId).catch((err) => {
-            console.warn('[Audio Playback Warning]:', err);
-          });
-        },
-
-        onInterrupted: (turnId?: number) => {
-          audioManager.interrupt();
-          if (!voiceSessionClient.isBridge || get().isTutorSpeaking || get().isThinking) get().handleInterruption(turnId);
-        },
-
-        onTurnComplete: () => {
-          get().finalizeTurn();
-        },
-
-        onError: (err: Error | string) => {
-          if (err instanceof Error && err.name === 'VOICE_BUDGET_REACHED') {
-            get().stopSession();
-            set({ status: 'error', errorMessage: voiceError(err) });
-            return;
-          }
-          const msg = typeof err === 'string' ? err : err.message;
-          console.error('[Gemini Live Reconnected Socket Error]:', msg);
-          if (!userInitiatedStop) {
-            setTimeout(() => {
-              isReconnectingInProgress = false;
-              attemptAutoReconnect(get, set);
-            }, 1500);
-          }
-        },
-
-        onClose: (code: number, reason: string) => {
-          console.log(`[Gemini Live Reconnected Socket Closed]: code ${code}, reason: ${reason}`);
-          if (!userInitiatedStop) {
-            setTimeout(() => {
-              isReconnectingInProgress = false;
-              attemptAutoReconnect(get, set);
-            }, 1000);
           }
         },
       },
@@ -298,6 +427,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     isMuted: false,
     isReconnecting: false,
     latencyStats: latencyTracker.getStats(),
+    lastTurnStages: null,
 
     startSession: async (model?: string) => {
       if (!useAiConsent.getState().accepted && !await useAiConsent.getState().request()) return;
@@ -314,6 +444,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       // Clean up any lingering connections & stale transcript buffers
       stopKeepAliveLoop();
       cancelTurnEndWatchdog();
+      cancelProcessingTimeout();
       personaVoicePlayer.disconnect();
       audioManager.close();
       voiceSessionClient.disconnect();
@@ -366,12 +497,14 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         // 4. Initialize audio playback pipeline
         await audioManager.initialize();
 
+        const primaryCallbacks = createTurnEventCallbacks(get, set, { isReconnect: false });
         // 5. Connect to Gemini Live API WebSocket using ephemeral token
         await voiceSessionClient.connect(
           tokenData.token,
           tokenData.model,
           systemInstruction,
           {
+            ...primaryCallbacks,
             onSetupComplete: async () => {
               const startTimestamp = Date.now();
               const initialMessage: ConversationMessage = {
@@ -389,6 +522,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
                 messages: [...get().messages, initialMessage],
                 errorMessage: null,
                 isReconnecting: false,
+                isThinking: false,
               });
 
               // Start audio context & wake lock keep-alive loop
@@ -420,8 +554,8 @@ export const useConversationStore = create<ConversationState>((set, get) => {
                   ...(stats.isPlaying ? { isThinking: false } : {}),
                 });
 
-                // Turn-End Watchdog: If user is actively speaking and voice energy continues above threshold, keep resetting watchdog
-                if (!stats.isMuted && stats.micLevel > 8 && !stats.isPlaying) {
+                // Turn-End Watchdog: Deepgram bridge uses server-side endpointing; only run 1.2s client watchdog for direct Live socket
+                if (!voiceSessionClient.isBridge && !stats.isMuted && stats.micLevel > 8 && !stats.isPlaying) {
                   if (!get().isUserSpeaking) {
                     set({ isUserSpeaking: true, isThinking: false });
                   }
@@ -429,89 +563,12 @@ export const useConversationStore = create<ConversationState>((set, get) => {
                     debugLog('general', 'info', 'Turn-End Watchdog (1.2s silence) triggered automatic turn completion.');
                     get().forceTurnComplete();
                   });
+                } else if (voiceSessionClient.isBridge && !stats.isMuted && stats.micLevel > 8 && !stats.isPlaying) {
+                  if (!get().isUserSpeaking) {
+                    set({ isUserSpeaking: true, isThinking: false });
+                  }
                 }
               });
-            },
-
-            onInputSnapshot: (text: string, final: boolean) => {
-              const clean = cleanTranscript(text).trim();
-              if (!clean) return;
-              const last = get().messages.at(-1);
-              if (last?.role === 'user' && last.isInterim) {
-                set({ messages: [...get().messages.slice(0, -1), { ...last, content: clean }] });
-              } else {
-                get().appendInterimText('user', clean);
-              }
-              if (final) {
-                cancelTurnEndWatchdog();
-                get().finalizeTurn('user');
-                set({ isUserSpeaking: false, isThinking: true });
-              }
-            },
-            onBudgetWarning: () => set({ errorMessage: useLanguageStore.getState().lang === 'es'
-              ? 'La práctica por voz está cerca de su límite mensual.'
-              : 'Voice practice is approaching its monthly limit.' }),
-            onInputTranscription: (text: string) => {
-              get().appendInterimText('user', text);
-            },
-
-            onOutputTranscription: (text: string) => {
-              cancelTurnEndWatchdog();
-              set({ isUserSpeaking: false, isThinking: false });
-              get().finalizeTurn('user');
-              get().appendInterimText('assistant', text);
-            },
-
-            onAudioChunk: (pcmBase64: string, turnId?: number) => {
-              cancelTurnEndWatchdog();
-              set({ isUserSpeaking: false, isThinking: false });
-              get().finalizeTurn('user');
-              audioManager.playChunk(pcmBase64, turnId).catch((err) => {
-                console.warn('[Audio Playback Warning]:', err);
-              });
-            },
-
-            onInterrupted: (turnId?: number) => {
-              // Instant barge-in: flush playback queue and reject late chunks
-              audioManager.interrupt();
-              if (!voiceSessionClient.isBridge || get().isTutorSpeaking || get().isThinking) get().handleInterruption(turnId);
-            },
-
-            onTurnComplete: () => {
-              get().finalizeTurn();
-            },
-
-            onError: (err: Error | string) => {
-              if (err instanceof Error && err.name === 'VOICE_BUDGET_REACHED') {
-                get().stopSession();
-                set({ status: 'error', errorMessage: voiceError(err) });
-                return;
-              }
-              const msg = typeof err === 'string' ? err : err.message;
-              console.error('[Gemini Live Error]:', msg);
-
-              // Seamless auto-reconnect if drop was unexpected
-              if (!userInitiatedStop) {
-                attemptAutoReconnect(get, set);
-              } else {
-                set({
-                  status: 'error',
-                  errorMessage: voiceError(),
-                });
-              }
-            },
-
-            onClose: (code: number, reason: string) => {
-              console.log(`[Gemini Live Closed]: code ${code}, reason: ${reason}`);
-              // Seamless auto-reconnect if drop was unexpected (userInitiatedStop === false)
-              if (!userInitiatedStop) {
-                attemptAutoReconnect(get, set);
-              } else {
-                const currentStatus = get().status;
-                if (currentStatus === 'connected' || currentStatus === 'connecting') {
-                  get().stopSession();
-                }
-              }
             },
           },
           voiceName
@@ -536,6 +593,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       isReconnectingInProgress = false;
       stopKeepAliveLoop();
       cancelTurnEndWatchdog();
+      cancelProcessingTimeout();
       const { status, sessionStartTime, messages } = get();
 
       if (cleanupAudioStats) {
@@ -566,6 +624,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         micLevel: 0,
         isTutorSpeaking: false,
         isUserSpeaking: false,
+        isThinking: false,
         messages: [...finalizedMessages, stopMessage],
       });
 
@@ -606,6 +665,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       isReconnectingInProgress = false;
       stopKeepAliveLoop();
       cancelTurnEndWatchdog();
+      cancelProcessingTimeout();
       if (cleanupAudioStats) {
         cleanupAudioStats();
         cleanupAudioStats = null;
@@ -624,8 +684,10 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         isTutorSpeaking: false,
         isUserSpeaking: false,
         isMuted: false,
+        isThinking: false,
         isReconnecting: false,
         latencyStats: latencyTracker.getStats(),
+        lastTurnStages: null,
       });
     },
 
@@ -653,10 +715,12 @@ export const useConversationStore = create<ConversationState>((set, get) => {
 
       if (role === 'user') {
         set({ isUserSpeaking: true });
-        resetTurnEndWatchdog(() => {
-          debugLog('general', 'info', 'Turn-End Watchdog (1.2s silence) triggered automatic turn completion.');
-          get().forceTurnComplete();
-        });
+        if (!voiceSessionClient.isBridge) {
+          resetTurnEndWatchdog(() => {
+            debugLog('general', 'info', 'Turn-End Watchdog (1.2s silence) triggered automatic turn completion.');
+            get().forceTurnComplete();
+          });
+        }
       }
 
       set((state) => {
@@ -719,7 +783,9 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         'forceTurnComplete triggered (watchdog or manual Done Speaking button). Sending 400ms digital silence via realtimeInput.'
       );
       if (!voiceSessionClient.isBridge) get().finalizeTurn('user');
-      set({ isUserSpeaking: false, isThinking: true });
+      latencyTracker.markEndOfSpeech();
+      set({ isUserSpeaking: false, isThinking: true, errorMessage: null });
+      startProcessingTimeout(get, set);
       // Send 400ms of pure digital silence via realtimeInput to complete turn safely without clientContent frame conflicts
       voiceSessionClient.sendDigitalSilence(400);
     },
@@ -758,6 +824,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         return {
           messages,
           isTutorSpeaking: false,
+          isThinking: false,
         };
       });
     },
@@ -766,12 +833,24 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       if (!text || text.trim() === '') return;
 
       cancelTurnEndWatchdog();
-      set({ isUserSpeaking: false });
       const trimmed = cleanTranscript(text.trim());
+      if (!trimmed) return;
+      const sent = voiceSessionClient.sendTextMessage(trimmed);
+      if (!sent) {
+        debugLog('websocket', 'warn', 'Text turn dropped: voice WebSocket is not open.');
+        set({ isUserSpeaking: false, isThinking: false });
+        if (!userInitiatedStop && !isReconnectingInProgress) {
+          attemptAutoReconnect(get, set);
+        } else {
+          set({ errorMessage: voiceError() });
+        }
+        return;
+      }
+      latencyTracker.markEndOfSpeech();
       // Add user message to transcript
       get().addMessage('user', trimmed);
-      // Send to Gemini Live via WebSocket clientContent
-      voiceSessionClient.sendTextMessage(trimmed);
+      set({ isUserSpeaking: false, isThinking: true, errorMessage: null });
+      startProcessingTimeout(get, set);
     },
 
     clearMessages: () => {

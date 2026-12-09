@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { UserStore, hashPassword, isScryptHash, verifyPassword } from './userStore.js';
 
@@ -341,4 +342,50 @@ test('UserStore - Password hash integrity across syncClientUser, rehydrateRoster
   const loginRes = store.verifyUserCredentials('legacyu@example.com', 'PlainLegacyPass!');
   assert.equal(loginRes.success, true);
   assert.ok(isScryptHash(store.findByEmail('legacyu@example.com')?.password));
+});
+
+test('UserStore - admin login with configured password hash and role protection on sync', () => {
+  const tmpFile = path.join(os.tmpdir(), `test-admin-${Date.now()}.json`);
+  const prevHash = process.env.ADMIN_PASSWORD_HASH;
+  const prevPass = process.env.ADMIN_PASSWORD;
+  const adminSecret = 'StrongAdminLaunch2026!';
+  process.env.ADMIN_PASSWORD_HASH = hashPassword(adminSecret);
+  delete process.env.ADMIN_PASSWORD;
+
+  try {
+    const store = new UserStore(tmpFile);
+    store.seedDefaultUsers(false);
+
+    // 1. Admin can sign in via email, username 'ivan', or alias 'teacherivan' with trailing whitespace
+    assert.equal(store.verifyUserCredentials('ivan@teacherivan.com', adminSecret).success, true);
+    assert.equal(store.verifyUserCredentials('ivan', ` ${adminSecret} `).success, true);
+    assert.equal(store.verifyUserCredentials('TeacherIvan', adminSecret).success, true);
+    assert.equal(store.verifyAdminCredentials('ivan@teacherivan.com', adminSecret), true);
+
+    // 2. Wrong password is still rejected
+    assert.equal(store.verifyUserCredentials('ivan@teacherivan.com', 'WrongPass123').success, false);
+
+    // 3. syncClientUser cannot escalate a non-admin email to admin
+    const nonAdmin = store.syncClientUser({
+      email: 'student.attacker@example.com',
+      fullName: 'Normal Student',
+      role: 'admin',
+    });
+    assert.equal(nonAdmin.role, 'student');
+
+    // 4. syncClientUser cannot downgrade admin role or executive plan
+    const syncedAdmin = store.syncClientUser({
+      email: 'ivan@teacherivan.com',
+      role: 'student',
+      plan: 'free',
+    });
+    assert.equal(syncedAdmin.role, 'admin');
+    assert.equal(syncedAdmin.plan, 'executive');
+  } finally {
+    if (prevHash === undefined) delete process.env.ADMIN_PASSWORD_HASH;
+    else process.env.ADMIN_PASSWORD_HASH = prevHash;
+    if (prevPass === undefined) delete process.env.ADMIN_PASSWORD;
+    else process.env.ADMIN_PASSWORD = prevPass;
+    if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+  }
 });

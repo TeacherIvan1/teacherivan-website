@@ -1,5 +1,5 @@
 import { EphemeralTokenPayload } from '../auth/tokenService';
-import { LatencyStats } from '../latency/latencyTracker';
+import { LatencyStats, StageLatencyMetrics } from '../latency/latencyTracker';
 
 export type SessionStatus =
   | 'idle'
@@ -31,6 +31,7 @@ export interface ConversationState {
   isMuted: boolean;
   isReconnecting: boolean;
   latencyStats: LatencyStats;
+  lastTurnStages?: StageLatencyMetrics | null;
 
   // Actions
   startSession: (model?: string) => Promise<void>;

@@ -171,10 +171,17 @@ router.post('/login', (req: Request, res: Response) => {
 
     const authResult = userStore.verifyUserCredentials(identifier.trim(), password);
     if (!authResult.success || !authResult.user) {
+      const needsReset = authResult.error === 'Reset your password by email before signing in.';
       return res.status(401).json({
-        error: 'Invalid username, email, or password / Correo, usuario o contraseña incorrectos',
-        errorEs: 'Correo, usuario o contraseña incorrectos',
-        errorEn: 'Invalid email, username, or password',
+        error: needsReset
+          ? 'Reset your password by email before signing in.'
+          : 'Invalid username, email, or password / Correo, usuario o contraseña incorrectos',
+        errorEs: needsReset
+          ? 'Restablece tu contraseña por correo antes de iniciar sesión.'
+          : 'Correo, usuario o contraseña incorrectos',
+        errorEn: needsReset
+          ? 'Reset your password by email before signing in.'
+          : 'Invalid email, username, or password',
       });
     }
 

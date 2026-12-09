@@ -1,165 +1,312 @@
-/**
- * ==============================================================================
- * Teacher Ivan Platform - Cloud Backup Persistence Service
- * File: server/src/services/remoteBackup.ts
- * ==============================================================================
- * Provides automatic, seamless remote JSON backup and restore for users.json
- * and bookings.json across ephemeral Render container restarts using:
- *  1. GitHub Gist API (when GITHUB_BACKUP_GIST_ID + GITHUB_TOKEN are set)
- *  2. Generic Persistent KV / Webhook URL (when PERSISTENT_KV_URL is set)
- *  3. In-memory / client-vault self-healing fallback
- * ==============================================================================
- */
-
+import crypto from 'crypto';
 import { userStore, User } from './userStore.js';
 import { bookingStore, Booking } from './bookingStore.js';
 
-let isInitialized = false;
-let backupTimeout: NodeJS.Timeout | null = null;
+export interface BackupPayload {
+  version: number;
+  users: User[];
+  bookings: Booking[];
+  cancelledBookingIds: string[];
+  updatedAt: string;
+}
 
-const GIST_ID = (process.env.GITHUB_BACKUP_GIST_ID || process.env.BACKUP_GIST_ID || '').trim();
-const GITHUB_TOKEN = (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '').trim();
-const KV_URL = (process.env.PERSISTENT_KV_URL || '').trim();
+export interface EncryptedBackupEnvelope {
+  version: 2;
+  alg: 'aes-256-gcm';
+  iv: string;
+  tag: string;
+  sha256: string;
+  createdAt: string;
+  payloadCiphertext: string;
+}
 
-/**
- * 1. Initialize Cloud Backup on Server Startup
- * Restores users and bookings if remote storage has newer or existing data.
- */
-export async function initRemoteBackup(): Promise<void> {
-  if (isInitialized) return;
-  isInitialized = true;
+function getBackupSecret(overrideSecret?: string): string {
+  const raw = overrideSecret ?? process.env.BACKUP_ENCRYPTION_KEY ?? '';
+  return raw.trim();
+}
 
-  if (GIST_ID && GITHUB_TOKEN) {
-    console.log(`[Remote Backup] GitHub Gist cloud persistence detected (Gist ID: ${GIST_ID.slice(0, 6)}...). Restoring...`);
-    try {
-      const res = await fetch(`https://api.github.com/gists/${GIST_ID}`, {
+export function deriveBackupKey(overrideSecret?: string): Buffer | null {
+  const secret = getBackupSecret(overrideSecret);
+  if (!secret || secret.length < 16) return null;
+  return crypto.createHash('sha256').update(secret, 'utf8').digest();
+}
+
+export function encryptBackupPayload(payload: BackupPayload, overrideSecret?: string): EncryptedBackupEnvelope {
+  const key = deriveBackupKey(overrideSecret);
+  if (!key) {
+    throw new Error('BACKUP_ENCRYPTION_KEY (at least 16 characters) is required for encrypted backup');
+  }
+  const plaintext = JSON.stringify(payload);
+  const sha256 = crypto.createHash('sha256').update(plaintext, 'utf8').digest('hex');
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+
+  return {
+    version: 2,
+    alg: 'aes-256-gcm',
+    iv: iv.toString('base64'),
+    tag: tag.toString('base64'),
+    sha256,
+    createdAt: new Date().toISOString(),
+    payloadCiphertext: encrypted.toString('base64'),
+  };
+}
+
+function validateBackupPayload(obj: unknown): BackupPayload {
+  if (!obj || typeof obj !== 'object') {
+    throw new Error('Invalid backup payload structure');
+  }
+  const rec = obj as Partial<BackupPayload>;
+  if (!Array.isArray(rec.users) || !Array.isArray(rec.bookings)) {
+    throw new Error('Backup payload missing users or bookings array');
+  }
+  return {
+    version: typeof rec.version === 'number' ? rec.version : 1,
+    users: rec.users,
+    bookings: rec.bookings,
+    cancelledBookingIds: Array.isArray(rec.cancelledBookingIds) ? rec.cancelledBookingIds : [],
+    updatedAt: typeof rec.updatedAt === 'string' ? rec.updatedAt : new Date().toISOString(),
+  };
+}
+
+export function decryptAndVerifyBackup(raw: unknown, overrideSecret?: string): BackupPayload {
+  const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Backup payload is empty or invalid JSON');
+  }
+
+  const envelope = parsed as Partial<EncryptedBackupEnvelope>;
+  if (envelope.version === 2 && envelope.alg === 'aes-256-gcm') {
+    const key = deriveBackupKey(overrideSecret);
+    if (!key) {
+      throw new Error('BACKUP_ENCRYPTION_KEY is required to decrypt v2 backup');
+    }
+    if (!envelope.iv || !envelope.tag || !envelope.payloadCiphertext || !envelope.sha256) {
+      throw new Error('Encrypted backup envelope is incomplete');
+    }
+    const decipher = crypto.createDecipheriv(
+      'aes-256-gcm',
+      key,
+      Buffer.from(envelope.iv, 'base64')
+    );
+    decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));
+    const decrypted = Buffer.concat([
+      decipher.update(Buffer.from(envelope.payloadCiphertext, 'base64')),
+      decipher.final(),
+    ]).toString('utf8');
+
+    const actualSha = crypto.createHash('sha256').update(decrypted, 'utf8').digest('hex');
+    if (actualSha !== envelope.sha256) {
+      throw new Error('Backup SHA-256 integrity check failed');
+    }
+
+    return validateBackupPayload(JSON.parse(decrypted));
+  }
+
+  // Legacy plaintext v1 fallback only outside strict production encryption enforcement
+  return validateBackupPayload(parsed);
+}
+
+export function buildCurrentBackupPayload(): BackupPayload {
+  return {
+    version: 2,
+    users: userStore.getAllUsers(),
+    bookings: bookingStore.getAllBookings(),
+    cancelledBookingIds: bookingStore.getCancelledBookingIds(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function verifyBackupRestoreRoundTrip(
+  samplePayload?: BackupPayload,
+  overrideSecret?: string
+): { ok: boolean; userCount: number; bookingCount: number; cancelledCount: number; sha256: string } {
+  const payload = samplePayload ?? buildCurrentBackupPayload();
+  const envelope = encryptBackupPayload(payload, overrideSecret);
+  const restored = decryptAndVerifyBackup(JSON.stringify(envelope), overrideSecret);
+  if (
+    restored.users.length !== payload.users.length ||
+    restored.bookings.length !== payload.bookings.length ||
+    restored.cancelledBookingIds.length !== payload.cancelledBookingIds.length
+  ) {
+    throw new Error('Backup restore round-trip count mismatch');
+  }
+  return {
+    ok: true,
+    userCount: restored.users.length,
+    bookingCount: restored.bookings.length,
+    cancelledCount: restored.cancelledBookingIds.length,
+    sha256: envelope.sha256,
+  };
+}
+
+function serializeBackupForUpload(payload: BackupPayload): string {
+  const key = deriveBackupKey();
+  if (key) {
+    return JSON.stringify(encryptBackupPayload(payload));
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'Refusing unencrypted remote backup in production: set BACKUP_ENCRYPTION_KEY (>=16 chars)'
+    );
+  }
+  return JSON.stringify(payload, null, 2);
+}
+
+const BACKUP_GIST_ID = process.env.BACKUP_GIST_ID || '';
+const BACKUP_GITHUB_TOKEN = process.env.BACKUP_GITHUB_TOKEN || '';
+const PERSISTENT_KV_URL = process.env.PERSISTENT_KV_URL || '';
+
+let backupDebounceTimer: NodeJS.Timeout | null = null;
+
+function isGistConfigured(): boolean {
+  return Boolean(BACKUP_GIST_ID && BACKUP_GITHUB_TOKEN);
+}
+
+function isKvConfigured(): boolean {
+  return Boolean(PERSISTENT_KV_URL);
+}
+
+export async function restoreFromRemote(): Promise<boolean> {
+  if (!isGistConfigured() && !isKvConfigured()) {
+    return false;
+  }
+
+  try {
+    let rawContent = '';
+
+    if (isGistConfigured()) {
+      const res = await fetch(`https://api.github.com/gists/${BACKUP_GIST_ID}`, {
         headers: {
-          Authorization: `Bearer ${GITHUB_TOKEN}`,
-          Accept: 'application/vnd.github+json',
-          'User-Agent': 'TeacherIvan-Server',
+          Authorization: `Bearer ${BACKUP_GITHUB_TOKEN}`,
+          Accept: 'application/vnd.github.v3+json',
+          'User-Agent': 'TeacherIvan-Persistence-Service',
         },
       });
-
       if (!res.ok) {
-        console.warn(`[Remote Backup] Warning: Gist fetch returned HTTP ${res.status}`);
-        return;
+        console.warn(`[RemoteBackup] Gist restore HTTP ${res.status}`);
+        return false;
       }
-
-      const gist = await res.json();
-      const files = gist.files || {};
-
-      let restoredUsersCount = 0;
-      let restoredBookingsCount = 0;
-
-      if (files['users.json'] && files['users.json'].content) {
-        try {
-          const remoteUsers: User[] = JSON.parse(files['users.json'].content);
-          if (Array.isArray(remoteUsers) && remoteUsers.length > 0) {
-            const merged = userStore.rehydrateRoster(remoteUsers);
-            restoredUsersCount = merged.length;
-            console.log(`[Remote Backup] Restored ${restoredUsersCount} users from Gist backup.`);
-          }
-        } catch (e) {
-          console.warn('[Remote Backup] Failed parsing users.json from Gist:', e);
-        }
+      const data: any = await res.json();
+      const file = data?.files?.['teacherivan-db.json'];
+      if (file && file.content) {
+        rawContent = file.content;
       }
-
-      if (files['bookings.json'] && files['bookings.json'].content) {
-        try {
-          const remoteBookings: Booking[] = JSON.parse(files['bookings.json'].content);
-          if (Array.isArray(remoteBookings) && remoteBookings.length > 0) {
-            const merged = bookingStore.rehydrateBookings(remoteBookings);
-            restoredBookingsCount = merged.length;
-            console.log(`[Remote Backup] Restored ${restoredBookingsCount} bookings from Gist backup.`);
-          }
-        } catch (e) {
-          console.warn('[Remote Backup] Failed parsing bookings.json from Gist:', e);
-        }
-      }
-    } catch (err: unknown) {
-      console.warn('[Remote Backup] Error connecting to GitHub Gist:', err instanceof Error ? err.message : String(err));
-    }
-  } else if (KV_URL) {
-    console.log('[Remote Backup] Persistent KV URL detected. Restoring remote data...');
-    try {
-      const res = await fetch(KV_URL);
+    } else if (isKvConfigured()) {
+      const res = await fetch(PERSISTENT_KV_URL, { method: 'GET' });
       if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.users)) userStore.rehydrateRoster(data.users);
-        if (Array.isArray(data.bookings)) bookingStore.rehydrateBookings(data.bookings);
-        console.log('[Remote Backup] Restored data from Persistent KV.');
+        rawContent = await res.text();
       }
-    } catch (err) {
-      console.warn('[Remote Backup] Error connecting to Persistent KV:', err);
     }
-  } else {
-    console.log('[Remote Backup] Running with Local Disk + Client Vault Self-Healing (ti_admin_roster_vault & ti_admin_bookings_vault).');
+
+    if (!rawContent || !rawContent.trim()) {
+      return false;
+    }
+
+    const parsed = decryptAndVerifyBackup(rawContent);
+    if (Array.isArray(parsed.users) && parsed.users.length > 0) {
+      userStore.rehydrateRoster(parsed.users);
+    }
+    if (
+      (Array.isArray(parsed.bookings) && parsed.bookings.length > 0) ||
+      (Array.isArray(parsed.cancelledBookingIds) && parsed.cancelledBookingIds.length > 0)
+    ) {
+      bookingStore.rehydrateBookings(parsed.bookings, parsed.cancelledBookingIds);
+    }
+
+    console.log(
+      `[RemoteBackup] Verified & restored ${parsed.users.length} users, ${parsed.bookings.length} active bookings, ${parsed.cancelledBookingIds.length} cancelled IDs.`
+    );
+    return true;
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn('[RemoteBackup] Restore warning:', msg);
+    return false;
   }
 }
 
-/**
- * 2. Schedule Debounced Cloud Backup on State Change
- */
-export function triggerRemoteBackup(): void {
-  if (!GIST_ID && !KV_URL) return;
-
-  if (backupTimeout) {
-    clearTimeout(backupTimeout);
+export async function backupToRemote(): Promise<boolean> {
+  if (!isGistConfigured() && !isKvConfigured()) {
+    return false;
   }
 
-  backupTimeout = setTimeout(async () => {
-    await performCloudBackup();
-  }, 4000);
-}
+  try {
+    const payload = buildCurrentBackupPayload();
+    const content = serializeBackupForUpload(payload);
 
-/**
- * 3. Perform the actual Cloud Backup upload
- */
-async function performCloudBackup(): Promise<void> {
-  const users = userStore.getAllUsers();
-  const bookings = bookingStore.getAllBookings();
-
-  if (GIST_ID && GITHUB_TOKEN) {
-    try {
-      const res = await fetch(`https://api.github.com/gists/${GIST_ID}`, {
+    if (isGistConfigured()) {
+      const res = await fetch(`https://api.github.com/gists/${BACKUP_GIST_ID}`, {
         method: 'PATCH',
         headers: {
-          Authorization: `Bearer ${GITHUB_TOKEN}`,
-          Accept: 'application/vnd.github+json',
+          Authorization: `Bearer ${BACKUP_GITHUB_TOKEN}`,
+          Accept: 'application/vnd.github.v3+json',
           'Content-Type': 'application/json',
-          'User-Agent': 'TeacherIvan-Server',
+          'User-Agent': 'TeacherIvan-Persistence-Service',
         },
         body: JSON.stringify({
-          description: `Teacher Ivan Database Backup - ${new Date().toISOString()}`,
           files: {
-            'users.json': {
-              content: JSON.stringify(users, null, 2),
-            },
-            'bookings.json': {
-              content: JSON.stringify(bookings, null, 2),
-            },
+            'teacherivan-db.json': { content },
           },
         }),
       });
-
-      if (res.ok) {
-        console.log(`[Remote Backup] Saved ${users.length} users and ${bookings.length} bookings to Gist.`);
-      } else {
-        console.warn(`[Remote Backup] Failed to update Gist: HTTP ${res.status}`);
+      if (!res.ok) {
+        console.warn(`[RemoteBackup] Gist upload failed: HTTP ${res.status}`);
+        return false;
       }
-    } catch (err) {
-      console.warn('[Remote Backup] Gist update error:', err);
-    }
-  } else if (KV_URL) {
-    try {
-      await fetch(KV_URL, {
-        method: 'POST',
+    } else if (isKvConfigured()) {
+      const res = await fetch(PERSISTENT_KV_URL, {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ users, bookings, updatedAt: new Date().toISOString() }),
+        body: content,
       });
-      console.log('[Remote Backup] Saved data to Persistent KV.');
-    } catch (err) {
-      console.warn('[Remote Backup] KV update error:', err);
+      if (!res.ok) {
+        console.warn(`[RemoteBackup] KV upload failed: HTTP ${res.status}`);
+        return false;
+      }
     }
+
+    return true;
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn('[RemoteBackup] Backup warning:', msg);
+    return false;
+  }
+}
+
+export function triggerRemoteBackup(): void {
+  if (process.env.NODE_ENV === 'test') return;
+  if (!isGistConfigured() && !isKvConfigured()) return;
+
+  if (backupDebounceTimer) {
+    clearTimeout(backupDebounceTimer);
+  }
+  backupDebounceTimer = setTimeout(() => {
+    void backupToRemote();
+  }, 15000);
+}
+
+export async function initRemoteBackup(): Promise<void> {
+  userStore.setOnSaveHook(triggerRemoteBackup);
+  bookingStore.setOnSaveHook(triggerRemoteBackup);
+
+  const hasEncryption = Boolean(deriveBackupKey());
+  if ((isGistConfigured() || isKvConfigured()) && !hasEncryption && process.env.NODE_ENV === 'production') {
+    console.warn(
+      '[RemoteBackup] BACKUP_ENCRYPTION_KEY is not set; remote backup uploads are paused until configured.'
+    );
+  }
+
+  if (!isGistConfigured() && !isKvConfigured()) {
+    console.log(
+      '[RemoteBackup] Off-host backup target not configured (optional: set BACKUP_ENCRYPTION_KEY + BACKUP_GIST_ID/BACKUP_GITHUB_TOKEN or PERSISTENT_KV_URL).'
+    );
+    return;
+  }
+
+  const currentUsers = userStore.getAllUsers();
+  if (currentUsers.length <= 3) {
+    await restoreFromRemote();
   }
 }

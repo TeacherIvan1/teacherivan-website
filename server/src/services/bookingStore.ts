@@ -57,6 +57,11 @@ export class BookingStore {
   private cancelledFilePath: string;
   private bookings: Map<string, Booking> = new Map(); // key = id
   private cancelledBookingIds: Set<string> = new Set();
+  private onSaveHook?: () => void;
+
+  public setOnSaveHook(hook: () => void): void {
+    this.onSaveHook = hook;
+  }
 
   constructor(customPath?: string) {
     const isTestEnv =
@@ -137,7 +142,19 @@ export class BookingStore {
         fs.mkdirSync(dir, { recursive: true });
       }
       const list = Array.from(this.cancelledBookingIds).slice(-500);
-      fs.writeFileSync(this.cancelledFilePath, JSON.stringify(list, null, 2), 'utf8');
+      const tmpPath = `${this.cancelledFilePath}.${Date.now()}.${Math.random().toString(36).substring(2, 8)}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(list, null, 2), 'utf8');
+      try {
+        fs.renameSync(tmpPath, this.cancelledFilePath);
+      } catch (renameErr: any) {
+        if (renameErr.code === 'EPERM' || renameErr.code === 'EBUSY') {
+          fs.copyFileSync(tmpPath, this.cancelledFilePath);
+          try { fs.unlinkSync(tmpPath); } catch {}
+        } else {
+          throw renameErr;
+        }
+      }
+      this.onSaveHook?.();
     } catch (err) {
       console.error('[BookingStore] Error writing cancelled booking IDs to disk:', err);
     }
@@ -162,6 +179,7 @@ export class BookingStore {
           throw renameErr;
         }
       }
+      this.onSaveHook?.();
     } catch (err) {
       console.error('[BookingStore] Error writing bookings to disk:', err);
     }

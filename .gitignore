@@ -70,6 +70,7 @@ coverage/
 **/.agent/
 .gemini/
 **/.gemini/
+server/data/*.json
 server/data/sheets_sync_log.json
 server/data/voice-usage.json
 

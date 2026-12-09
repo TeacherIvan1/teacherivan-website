@@ -175,9 +175,11 @@ export class AudioManager {
             : 0;
 
         this.currentMicLevel = this.isMuted ? 0 : computedLevel;
-        this.notifyStats();
 
-        if (this.isMuted || !onAudioChunk || !pcmBuffer) return;
+        if (this.isMuted || !onAudioChunk || !pcmBuffer) {
+          this.notifyStats();
+          return;
+        }
 
         // Stream each 20ms Int16 PCM frame immediately without client-side batch buffering
         const base64Chunk = arrayBufferToBase64(pcmBuffer);

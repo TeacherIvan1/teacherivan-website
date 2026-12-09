@@ -83,9 +83,35 @@ export interface User {
   createdAt: string;
 }
 
-export const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'ivan@teacherivan.com').trim().toLowerCase();
-export const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || (process.env.NODE_ENV === 'production' ? '' : 'IvanAdmin2026!');
-export const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH || '';
+function stripSurroundingQuotes(raw?: string): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+export function getAdminEmail(): string {
+  return (stripSurroundingQuotes(process.env.ADMIN_EMAIL) || 'ivan@teacherivan.com').toLowerCase();
+}
+
+export function getAdminPassword(): string {
+  const configured = stripSurroundingQuotes(process.env.ADMIN_PASSWORD);
+  if (configured) return configured;
+  return process.env.NODE_ENV === 'production' ? '' : 'IvanAdmin2026!';
+}
+
+export function getAdminPasswordHash(): string {
+  return stripSurroundingQuotes(process.env.ADMIN_PASSWORD_HASH);
+}
+
+export const ADMIN_EMAIL = getAdminEmail();
+export const ADMIN_PASSWORD = getAdminPassword();
+export const ADMIN_PASSWORD_HASH = getAdminPasswordHash();
 const localSessionSecret = crypto.randomBytes(32).toString('hex');
 
 function fallbackStudentPassword(): string {
@@ -203,6 +229,11 @@ export class UserStore {
   private dataFilePath: string;
   private users: Map<string, User> = new Map(); // key = normalized email
   private isLoaded: boolean = false;
+  private onSaveHook?: () => void;
+
+  public setOnSaveHook(hook: () => void): void {
+    this.onSaveHook = hook;
+  }
 
   constructor(customPath?: string) {
     const isTestEnv =
@@ -247,11 +278,14 @@ export class UserStore {
   public seedDefaultUsers(seedStudents = true): void {
     const todayIso = new Date().toISOString().split('T')[0];
 
-    // 1. Seed Teacher Ivan Admin user strictly if not already present
-    const normAdminEmail = this.normalizeEmail(ADMIN_EMAIL);
+    // 1. Seed Teacher Ivan Admin user strictly if not already present (or sync configured env password)
+    const adminEmail = getAdminEmail();
+    const normAdminEmail = this.normalizeEmail(adminEmail);
     const existingAdmin = this.users.get(normAdminEmail);
 
-    const initialAdminPasswordHash = ADMIN_PASSWORD_HASH || (ADMIN_PASSWORD ? hashPassword(ADMIN_PASSWORD) : '');
+    const envAdminHash = getAdminPasswordHash();
+    const envAdminPassword = getAdminPassword();
+    const initialAdminPasswordHash = envAdminHash || (envAdminPassword ? hashPassword(envAdminPassword) : '');
 
     if (!existingAdmin) {
       const adminUser: User = {
@@ -291,7 +325,20 @@ export class UserStore {
         existingAdmin.username = 'ivan';
         changed = true;
       }
-      if (initialAdminPasswordHash && (!existingAdmin.password || !existingAdmin.password.startsWith('scrypt$'))) {
+      if (existingAdmin.role !== 'admin') {
+        existingAdmin.role = 'admin';
+        changed = true;
+      }
+      if (envAdminHash && existingAdmin.password !== envAdminHash) {
+        existingAdmin.password = envAdminHash;
+        changed = true;
+      } else if (
+        stripSurroundingQuotes(process.env.ADMIN_PASSWORD) &&
+        (!existingAdmin.password || !verifyPassword(envAdminPassword, existingAdmin.password).valid)
+      ) {
+        existingAdmin.password = hashPassword(envAdminPassword);
+        changed = true;
+      } else if (initialAdminPasswordHash && (!existingAdmin.password || !existingAdmin.password.startsWith('scrypt$'))) {
         existingAdmin.password = initialAdminPasswordHash;
         changed = true;
       }
@@ -441,6 +488,7 @@ export class UserStore {
           throw renameErr;
         }
       }
+      this.onSaveHook?.();
     } catch (err) {
       console.error('[UserStore] Error writing users to disk:', err);
     }
@@ -461,9 +509,10 @@ export class UserStore {
     const norm = this.normalizeUsername(username);
     if (!norm) return undefined;
 
+    const adminEmail = getAdminEmail();
     // Aliases for admin
-    if (norm === 'ivan' || norm === 'teacherivan' || norm === this.normalizeEmail(ADMIN_EMAIL)) {
-      const admin = this.findByEmail(ADMIN_EMAIL);
+    if (norm === 'ivan' || norm === 'teacherivan' || norm === this.normalizeEmail(adminEmail)) {
+      const admin = this.findByEmail(adminEmail);
       if (admin) return admin;
     }
 
@@ -491,15 +540,24 @@ export class UserStore {
     if (!usernameOrEmail || !password) {
       return { success: false, error: 'Username and password are required' };
     }
-    if (process.env.NODE_ENV === 'production' && ['Student2026!', 'Sofia2026!', 'IvanAdmin2026!'].includes(password)) {
-      return { success: false, error: 'Reset your password by email before signing in.' };
-    }
+    const adminEmail = getAdminEmail();
+    const adminPassword = getAdminPassword();
+    const adminPasswordHash = getAdminPasswordHash();
     const normUser = this.normalizeUsername(usernameOrEmail);
     const normEmail = this.normalizeEmail(usernameOrEmail);
+    const isAdminAttempt = normUser === 'ivan' || normUser === 'teacherivan' || normEmail === this.normalizeEmail(adminEmail);
+
+    if (
+      process.env.NODE_ENV === 'production' &&
+      ['Student2026!', 'Sofia2026!', 'IvanAdmin2026!'].includes(password.trim()) &&
+      !(isAdminAttempt && adminPassword === password.trim())
+    ) {
+      return { success: false, error: 'Reset your password by email before signing in.' };
+    }
 
     // 1. Check admin account
-    if (normUser === 'ivan' || normUser === 'teacherivan' || normEmail === this.normalizeEmail(ADMIN_EMAIL)) {
-      const admin = this.findByEmail(ADMIN_EMAIL) || this.findByUsername('ivan');
+    if (isAdminAttempt) {
+      const admin = this.findByEmail(adminEmail) || this.findByUsername('ivan');
       if (admin && admin.password) {
         const check = verifyPassword(password, admin.password);
         if (check.valid) {
@@ -510,14 +568,16 @@ export class UserStore {
           return { success: true, user: admin };
         }
       }
-      if (ADMIN_PASSWORD_HASH) {
-        const checkHash = verifyPassword(password, ADMIN_PASSWORD_HASH);
+      if (adminPasswordHash) {
+        const checkHash = verifyPassword(password, adminPasswordHash);
         if (checkHash.valid && admin) {
+          admin.password = adminPasswordHash;
+          this.saveToDisk();
           return { success: true, user: admin };
         }
       }
-      if (ADMIN_PASSWORD && password === ADMIN_PASSWORD && admin) {
-        admin.password = hashPassword(password);
+      if (adminPassword && verifyPassword(password, adminPassword).valid && admin) {
+        admin.password = hashPassword(password.trim());
         this.saveToDisk();
         return { success: true, user: admin };
       }
@@ -752,7 +812,7 @@ export class UserStore {
     }
 
     const existing = this.users.get(normEmail);
-    const isAdmin = normEmail === this.normalizeEmail(ADMIN_EMAIL) || clientUser.role === 'admin';
+    const isAdmin = normEmail === this.normalizeEmail(getAdminEmail());
     const todayIso = new Date().toISOString().split('T')[0];
 
     if (existing) {
@@ -788,6 +848,7 @@ export class UserStore {
       const updated: User = {
         ...existing,
         password: preservedPassword,
+        role: isAdmin ? 'admin' : 'student',
         username: clientUser.username ? this.normalizeUsername(clientUser.username) : existing.username,
         fullName: clientUser.fullName ? clientUser.fullName.trim() : existing.fullName,
         phoneNumber: clientUser.phoneNumber !== undefined && clientUser.phoneNumber !== '' ? sanitizePhoneNumber(clientUser.phoneNumber) : sanitizePhoneNumber(existing.phoneNumber),
@@ -823,7 +884,7 @@ export class UserStore {
       username: chosenUsername,
       password: clientUser.password
         ? (clientUser.password.startsWith('scrypt$') ? clientUser.password : hashPassword(clientUser.password))
-        : (isAdmin ? (ADMIN_PASSWORD ? hashPassword(ADMIN_PASSWORD) : '') : fallbackStudentPassword()),
+        : (isAdmin ? (getAdminPasswordHash() || (getAdminPassword() ? hashPassword(getAdminPassword()) : '')) : fallbackStudentPassword()),
       fullName: clientUser.fullName ? clientUser.fullName.trim() : (isAdmin ? 'Teacher Ivan (Admin)' : 'Student'),
       email: normEmail,
       phoneNumber: sanitizePhoneNumber(clientUser.phoneNumber),
@@ -912,6 +973,7 @@ export class UserStore {
         this.users.set(normEmail, {
           ...existing,
           password: preservedPassword,
+          role: normEmail === this.normalizeEmail(getAdminEmail()) ? 'admin' : (existing.role || 'student'),
           phoneNumber: sanitizePhoneNumber(existing.phoneNumber) || cleanIncomingPhone,
           dateOfBirth: existing.dateOfBirth || incoming.dateOfBirth,
           country: existing.country || incoming.country,
@@ -1103,21 +1165,24 @@ export class UserStore {
 
   public verifyAdminCredentials(emailOrUsername: string, password?: string): boolean {
     if (!password) return false;
+    const adminEmail = getAdminEmail();
+    const adminPassword = getAdminPassword();
+    const adminPasswordHash = getAdminPasswordHash();
     const norm = this.normalizeUsername(emailOrUsername);
     const normEmail = this.normalizeEmail(emailOrUsername);
-    const isAdminId = norm === 'ivan' || norm === 'teacherivan' || normEmail === this.normalizeEmail(ADMIN_EMAIL);
+    const isAdminId = norm === 'ivan' || norm === 'teacherivan' || normEmail === this.normalizeEmail(adminEmail);
     if (!isAdminId) return false;
 
-    const admin = this.findByEmail(ADMIN_EMAIL) || this.findByUsername('ivan');
+    const admin = this.findByEmail(adminEmail) || this.findByUsername('ivan');
     if (admin && admin.password) {
       const check = verifyPassword(password, admin.password);
       if (check.valid) return true;
     }
-    if (ADMIN_PASSWORD_HASH) {
-      return verifyPassword(password, ADMIN_PASSWORD_HASH).valid;
+    if (adminPasswordHash) {
+      return verifyPassword(password, adminPasswordHash).valid;
     }
-    if (ADMIN_PASSWORD) {
-      return password === ADMIN_PASSWORD;
+    if (adminPassword) {
+      return verifyPassword(password, adminPassword).valid;
     }
     return false;
   }

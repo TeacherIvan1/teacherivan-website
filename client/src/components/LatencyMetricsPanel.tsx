@@ -4,6 +4,7 @@ import { useConversationStore } from '../modules/conversation/conversationStore'
 
 export const LatencyMetricsPanel: React.FC = () => {
   const latencyStats = useConversationStore((s) => s.latencyStats);
+  const lastTurnStages = useConversationStore((s) => s.lastTurnStages);
 
   const formatMs = (val: number | null): string => {
     if (val === null || val === undefined) return '—';
@@ -96,6 +97,39 @@ export const LatencyMetricsPanel: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {lastTurnStages && (lastTurnStages.llmFirstTokenMs !== null || lastTurnStages.ttsFirstByteMs !== null || lastTurnStages.lastFailureReason) && (
+        <div
+          style={{
+            marginTop: 10,
+            padding: '8px 10px',
+            borderRadius: 'var(--radius-sm)',
+            background: 'rgba(15, 23, 42, 0.45)',
+            border: '1px solid var(--border-subtle)',
+            fontSize: '0.73rem',
+            color: lastTurnStages.lastFailureReason ? '#fca5a5' : '#cbd5e1',
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '6px 14px',
+          }}
+        >
+          {lastTurnStages.llmFirstTokenMs !== null && (
+            <span>LLM 1st token: <strong>{lastTurnStages.llmFirstTokenMs} ms</strong></span>
+          )}
+          {lastTurnStages.ttsFirstByteMs !== null && (
+            <span>TTS 1st byte: <strong>{lastTurnStages.ttsFirstByteMs} ms</strong></span>
+          )}
+          {lastTurnStages.firstAudioSendMs !== null && (
+            <span>WS send: <strong>{lastTurnStages.firstAudioSendMs} ms</strong></span>
+          )}
+          {lastTurnStages.modelUsed && (
+            <span style={{ color: '#94a3b8' }}>Model: {lastTurnStages.modelUsed}</span>
+          )}
+          {lastTurnStages.lastFailureReason && (
+            <span>Last turn issue: <strong>{lastTurnStages.lastFailureReason}</strong></span>
+          )}
+        </div>
+      )}
     </div>
   );
 };

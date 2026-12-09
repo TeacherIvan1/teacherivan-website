@@ -4,6 +4,14 @@ import { geminiLiveClient, GeminiLiveCallbacks } from './geminiLiveClient';
 type BridgeCallbacks = GeminiLiveCallbacks & {
   onInputSnapshot?: (text: string, final: boolean) => void;
   onBudgetWarning?: () => void;
+  onTurnError?: (event: { turnId?: number; code?: string; message?: string }) => void;
+  onStageMetrics?: (metrics: {
+    turnId?: number;
+    llmFirstTokenMs: number | null;
+    ttsFirstByteMs: number | null;
+    firstAudioSendMs: number | null;
+    modelUsed?: string;
+  }) => void;
 };
 
 class VoiceSessionClient {
@@ -54,6 +62,8 @@ class VoiceSessionClient {
           case 'audio': callbacks.onAudioChunk?.(event.text, event.turnId); break;
           case 'interrupt': callbacks.onInterrupted?.(event.turnId); break;
           case 'turn-complete': callbacks.onTurnComplete?.(); break;
+          case 'turn-error': callbacks.onTurnError?.(event); break;
+          case 'metrics': callbacks.onStageMetrics?.(event); break;
           case 'budget-warning': callbacks.onBudgetWarning?.(); break;
           case 'error': {
             terminal = true;
@@ -87,9 +97,11 @@ class VoiceSessionClient {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send('{"type":"finalize"}');
   }
 
-  public sendTextMessage(text: string): void {
-    if (!this.bridge) { geminiLiveClient.sendTextMessage(text); return; }
-    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ type: 'text', text }));
+  public sendTextMessage(text: string): boolean {
+    if (!this.bridge) { return geminiLiveClient.sendTextMessage(text); }
+    if (this.socket?.readyState !== WebSocket.OPEN) return false;
+    this.socket.send(JSON.stringify({ type: 'text', text }));
+    return true;
   }
 
   public disconnect(): void {

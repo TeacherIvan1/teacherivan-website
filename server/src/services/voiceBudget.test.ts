@@ -33,4 +33,8 @@ test('voice budget reserves batches serially and never crosses the local cap', a
 test('voice synthesis receives full sentences and preserves the unfinished tail', () => {
   assert.deepEqual(splitVoiceSentences('Say “I went.” What did you'), [['Say “I went.”'], 'What did you']);
   assert.deepEqual(splitVoiceSentences('Where did you go? Great! '), [['Where did you go?', 'Great!'], '']);
+  assert.deepEqual(
+    splitVoiceSentences('Nice job talking about your coding hobby, and what project are you building', true),
+    [['Nice job talking about your coding hobby,'], 'and what project are you building']
+  );
 });

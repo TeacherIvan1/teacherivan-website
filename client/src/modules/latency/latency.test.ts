@@ -167,4 +167,39 @@ describe('LatencyTracker Instance Tracking', () => {
 
     unsubscribe();
   });
+
+  it('increments totalTurnsMeasured immediately on markFirstChunkReceived and preserves turn across markEndOfSpeech/markTurnFailed', () => {
+    const tracker = new LatencyTracker();
+
+    // 1. Receiving audio increments count right away, before playback fires
+    tracker.markEndOfSpeech();
+    tracker.markFirstChunkReceived();
+    let stats = tracker.getStats();
+    assert.strictEqual(stats.totalTurnsMeasured, 1);
+    assert(stats.lastTurnReceivedMs !== null && stats.lastTurnReceivedMs >= 0);
+
+    // 2. Playing first chunk updates the existing turn record without double-counting
+    tracker.markFirstChunkPlayed();
+    stats = tracker.getStats();
+    assert.strictEqual(stats.totalTurnsMeasured, 1);
+    assert(stats.lastTurnPlayedMs !== null && stats.lastTurnPlayedMs >= 0);
+
+    // 3. Even if playback never fires on turn 2, next markEndOfSpeech preserves turn 2
+    tracker.markEndOfSpeech();
+    tracker.markFirstChunkReceived();
+    assert.strictEqual(tracker.getStats().totalTurnsMeasured, 2);
+
+    // 4. Failed/timed-out turn clears dangling turn and lets next turn measure cleanly
+    tracker.markEndOfSpeech();
+    const failedElapsed = tracker.markTurnFailed('response_timeout_20s');
+    assert(failedElapsed !== null && failedElapsed >= 0);
+    assert.strictEqual(tracker.getLastStageMetrics()?.lastFailureReason, 'response_timeout_20s');
+    assert.strictEqual(tracker.getStats().totalTurnsMeasured, 2);
+
+    tracker.markEndOfSpeech();
+    tracker.markFirstChunkReceived();
+    tracker.markFirstChunkPlayed();
+    assert.strictEqual(tracker.getStats().totalTurnsMeasured, 3);
+    assert.strictEqual(tracker.getLastStageMetrics()?.lastFailureReason, null);
+  });
 });

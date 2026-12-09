@@ -328,9 +328,9 @@ export class GeminiLiveClient {
   /**
    * Sends a user text turn over the WebSocket session.
    */
-  public sendTextMessage(text: string): void {
-    if (!this.isConnected || !this.isSetupDone || !this.ws) {
-      return;
+  public sendTextMessage(text: string): boolean {
+    if (!this.isConnected || !this.isSetupDone || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      return false;
     }
 
     const textTurnMessage = {
@@ -350,6 +350,7 @@ export class GeminiLiveClient {
 
     debugLog('websocket', 'info', `Sending text turn: "${text}"`);
     this.sendMessage(textTurnMessage);
+    return true;
   }
 
   /**
