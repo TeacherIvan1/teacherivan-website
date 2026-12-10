@@ -2,6 +2,7 @@ services:
   - type: web
     name: teacherivan-website
     runtime: node
+    # Upgrade to plan: starter (always-on, zero cold starts) for production Play Store launch
     plan: free
     branch: main
     buildCommand: npm install --include=dev && npm run build -w server
@@ -41,4 +42,14 @@ services:
       - key: GOOGLE_CALENDAR_IMPERSONATE_EMAIL
         sync: false
       - key: GOOGLE_MEET_FALLBACK_URL
+        sync: false
+      - key: PUBLIC_API_URL
+        sync: false
+      - key: GEMINI_TUTOR_MODEL
+        value: gemini-3.5-flash-lite
+      - key: BACKUP_GIST_ID
+        sync: false
+      - key: BACKUP_GITHUB_TOKEN
+        sync: false
+      - key: PERSISTENT_KV_URL
         sync: false

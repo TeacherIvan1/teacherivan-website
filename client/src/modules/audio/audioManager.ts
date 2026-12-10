@@ -263,6 +263,10 @@ export class AudioManager {
     this.queuedPlayer.setTurnId(turnId);
   }
 
+  public markNextTurnReady(): void {
+    this.queuedPlayer.markNextTurnReady();
+  }
+
   public setOnFirstChunkPlayed(cb: (turnId: number) => void): void {
     this.queuedPlayer.onFirstChunkPlayed = cb;
   }

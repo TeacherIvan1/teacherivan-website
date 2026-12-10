@@ -218,4 +218,32 @@ describe('QueuedAudioPlayer Interruption & Queue Flush', () => {
 
     player.close();
   });
+
+  it('re-arms onFirstChunkPlayed across consecutive turns without explicit turnId via markNextTurnReady()', async () => {
+    const player = new QueuedAudioPlayer();
+    const { context } = createMockAudioContext();
+    player.initialize(context);
+
+    let playEvents = 0;
+    player.onFirstChunkPlayed = () => {
+      playEvents++;
+    };
+
+    await player.playChunk(SAMPLE_PCM_BASE64);
+    await new Promise((r) => setTimeout(r, 40));
+    assert.strictEqual(playEvents, 1);
+
+    // Same turn second chunk does not double-fire
+    await player.playChunk(SAMPLE_PCM_BASE64);
+    await new Promise((r) => setTimeout(r, 40));
+    assert.strictEqual(playEvents, 1);
+
+    // Marking next turn ready allows subsequent turn without turnId to fire playback metric again
+    player.markNextTurnReady();
+    await player.playChunk(SAMPLE_PCM_BASE64);
+    await new Promise((r) => setTimeout(r, 40));
+    assert.strictEqual(playEvents, 2);
+
+    player.close();
+  });
 });

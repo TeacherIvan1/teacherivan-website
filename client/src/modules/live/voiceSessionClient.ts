@@ -48,7 +48,12 @@ class VoiceSessionClient {
       };
       socket.onmessage = (message) => {
         if (this.socket !== socket || terminal) return;
-        const event = JSON.parse(message.data);
+        let event: any;
+        try {
+          event = JSON.parse(message.data);
+        } catch {
+          return;
+        }
         switch (event.type) {
           case 'ready':
             if (ready) break;

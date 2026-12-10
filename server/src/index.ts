@@ -20,7 +20,7 @@ import { userStore } from './services/userStore.js';
 import { bookingStore } from './services/bookingStore.js';
 import { googleDbService } from './services/googleDbService.js';
 import { getEmailDeliveryStatus } from './services/emailService.js';
-import { initRemoteBackup } from './services/remoteBackup.js';
+import { initRemoteBackup, getRemoteBackupStatus } from './services/remoteBackup.js';
 import { requireAdmin, optionalAuth, AuthenticatedRequest } from './middleware/auth.js';
 import { requireMobileAiAccess } from './middleware/mobileAi.js';
 
@@ -57,6 +57,7 @@ app.use(cookieParser());
 const allowedOrigins = [
   'https://teacherivan.com',
   'https://www.teacherivan.com',
+  'https://api.teacherivan.com',
   'capacitor://app.teacherivan.com',
   'https://app.teacherivan.com',
   ...(isProd
@@ -70,6 +71,16 @@ const allowedOrigins = [
         'http://localhost:3001',
       ]),
 ];
+
+// Include configured public API origin if set
+if (process.env.PUBLIC_API_URL) {
+  try {
+    const parsedOrigin = new URL(process.env.PUBLIC_API_URL.trim()).origin;
+    if (!allowedOrigins.includes(parsedOrigin)) {
+      allowedOrigins.push(parsedOrigin);
+    }
+  } catch {}
+}
 
 // Add extra origins if specified in environment
 if (process.env.ALLOWED_ORIGINS) {
@@ -319,6 +330,7 @@ app.put('/api/users/:id/plan', requireAdmin, (req: AuthenticatedRequest, res) =>
 
 // Health check endpoint
 app.get('/api/health', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const hasKey = Boolean(
     process.env.GEMINI_API_KEY &&
     process.env.GEMINI_API_KEY.trim() !== '' &&
@@ -332,11 +344,14 @@ app.get('/api/health', (_req, res) => {
     uptime: Math.floor(process.uptime()),
     apiKeyConfigured: hasKey,
     defaultModel: process.env.GEMINI_LIVE_MODEL || 'gemini-2.5-flash-native-audio-latest',
+    voiceCoachModel: process.env.GEMINI_TUTOR_MODEL || 'gemini-3.5-flash-lite',
+    publicApiUrl: process.env.PUBLIC_API_URL?.trim() || 'https://teacherivan-website.onrender.com',
     googleAuthConfigured: Boolean(process.env.GOOGLE_CLIENT_ID),
     emailConfigured: emailStatus.configured,
     emailDeliveryMode: emailStatus.provider,
     googleDbStatus: googleDbService.isConfigured() ? 'connected' : 'not_configured',
     googleDbDetails: googleDbService.getStatus(),
+    backupStatus: getRemoteBackupStatus(),
     userCount: userStore.getAllUsers().length,
     bookingCount: bookingStore.getAllBookings().length,
   });

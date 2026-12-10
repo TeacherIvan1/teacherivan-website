@@ -106,7 +106,7 @@ export function getAdminPassword(): string {
 }
 
 export function getAdminPasswordHash(): string {
-  return stripSurroundingQuotes(process.env.ADMIN_PASSWORD_HASH);
+  return stripSurroundingQuotes(process.env.ADMIN_PASSWORD_HASH).replace(/\\\$/g, '$');
 }
 
 export const ADMIN_EMAIL = getAdminEmail();
@@ -422,10 +422,14 @@ export class UserStore {
           this.users.clear();
           const usedUsernames = new Set<string>();
 
+          const adminEmail = getAdminEmail();
+          const adminPassword = getAdminPassword();
+          const adminPasswordHash = getAdminPasswordHash();
+
           for (const u of list) {
             if (u && u.email && !isValeriaOrE2ESyntheticUser(u)) {
               const normEmail = this.normalizeEmail(u.email);
-              const isAdmin = normEmail === this.normalizeEmail(ADMIN_EMAIL) || u.role === 'admin';
+              const isAdmin = normEmail === adminEmail || u.role === 'admin';
 
               let assignedUsername = this.normalizeUsername(u.username);
               if (isAdmin) {
@@ -443,10 +447,14 @@ export class UserStore {
 
               // Auto-hash plaintext password if loading legacy format
               let userPassword = u.password;
-              if (userPassword && !userPassword.startsWith('scrypt$')) {
+              if (isAdmin && adminPasswordHash) {
+                userPassword = adminPasswordHash;
+              } else if (userPassword && !isScryptHash(userPassword)) {
                 userPassword = hashPassword(userPassword);
               } else if (!userPassword) {
-                userPassword = isAdmin ? (ADMIN_PASSWORD ? hashPassword(ADMIN_PASSWORD) : '') : hashPassword('Student2026!');
+                userPassword = isAdmin
+                  ? (adminPasswordHash || (adminPassword ? hashPassword(adminPassword) : ''))
+                  : hashPassword('Student2026!');
               }
 
               const migratedUser: User = {
@@ -555,31 +563,47 @@ export class UserStore {
       return { success: false, error: 'Reset your password by email before signing in.' };
     }
 
-    // 1. Check admin account
+    // 1. Check admin account (self-heal seeded admin record if missing on disk)
     if (isAdminAttempt) {
-      const admin = this.findByEmail(adminEmail) || this.findByUsername('ivan');
-      if (admin && admin.password) {
-        const check = verifyPassword(password, admin.password);
-        if (check.valid) {
-          if (check.needsUpgrade) {
-            admin.password = hashPassword(password);
-            this.saveToDisk();
-          }
-          return { success: true, user: admin };
-        }
+      let admin = this.findByEmail(adminEmail) || this.findByUsername('ivan');
+      if (!admin) {
+        this.seedDefaultUsers(false);
+        admin = this.findByEmail(adminEmail) || this.findByUsername('ivan');
       }
-      if (adminPasswordHash) {
-        const checkHash = verifyPassword(password, adminPasswordHash);
-        if (checkHash.valid && admin) {
-          admin.password = adminPasswordHash;
+      if (admin) {
+        let adminChanged = false;
+        if (admin.role !== 'admin') { admin.role = 'admin'; adminChanged = true; }
+        if (admin.username !== 'ivan') { admin.username = 'ivan'; adminChanged = true; }
+        if (admin.plan !== 'executive') { admin.plan = 'executive'; adminChanged = true; }
+        if (admin.maxWeeklyClasses !== 99) { admin.maxWeeklyClasses = 99; adminChanged = true; }
+        if (admin.maxDailySessions !== -1) { admin.maxDailySessions = -1; adminChanged = true; }
+
+        if (adminPasswordHash) {
+          const checkHash = verifyPassword(password, adminPasswordHash);
+          if (checkHash.valid) {
+            if (admin.password !== adminPasswordHash || adminChanged) {
+              admin.password = adminPasswordHash;
+              this.saveToDisk();
+            }
+            return { success: true, user: admin };
+          }
+        }
+        if (admin.password) {
+          const check = verifyPassword(password, admin.password);
+          if (check.valid) {
+            if (check.needsUpgrade || adminChanged) {
+              if (check.needsUpgrade) admin.password = hashPassword(password.trim());
+              this.saveToDisk();
+            }
+            return { success: true, user: admin };
+          }
+        }
+        if (adminPassword && verifyPassword(password, adminPassword).valid) {
+          admin.password = hashPassword(password.trim());
           this.saveToDisk();
           return { success: true, user: admin };
         }
-      }
-      if (adminPassword && verifyPassword(password, adminPassword).valid && admin) {
-        admin.password = hashPassword(password.trim());
-        this.saveToDisk();
-        return { success: true, user: admin };
+        if (adminChanged) this.saveToDisk();
       }
       return { success: false, error: 'Invalid admin credentials' };
     }
@@ -828,16 +852,23 @@ export class UserStore {
         // Server already has an approved paid plan: preserve it strictly
         plan = existing.plan;
       } else if (clientUser.plan && clientUser.plan !== 'free') {
-        // Client had an approved paid plan cached and server was free: adopt client's paid plan
-        plan = clientUser.plan;
-        planUpdatedAt = clientUser.planUpdatedAt || new Date().toISOString();
-        planNotificationPending = clientUser.planNotificationPending ?? false;
+        // Adopt client/Sheet paid plan if existing was free, or if incoming paid tier is newer
+        const incomingDate = clientUser.planUpdatedAt ? new Date(clientUser.planUpdatedAt).getTime() : 0;
+        const existingDate = existing.planUpdatedAt ? new Date(existing.planUpdatedAt).getTime() : 0;
+        if (existing.plan === 'free' || incomingDate > existingDate) {
+          plan = clientUser.plan;
+          planUpdatedAt = clientUser.planUpdatedAt || new Date().toISOString();
+          planNotificationPending = clientUser.planNotificationPending ?? false;
+        }
       }
 
       const planDefaults = getPlanDefaults(plan);
 
       let preservedPassword = existing.password;
-      if (clientUser.password && isScryptHash(clientUser.password)) {
+      const envAdminHash = isAdmin ? getAdminPasswordHash() : '';
+      if (envAdminHash) {
+        preservedPassword = envAdminHash;
+      } else if (clientUser.password && isScryptHash(clientUser.password)) {
         const existingIsMissingOrFallback =
           !existing.password || verifyPassword('Student2026!', existing.password).valid;
         if (existingIsMissingOrFallback) {
@@ -961,8 +992,12 @@ export class UserStore {
 
         const planDefaults = getPlanDefaults(planToUse);
 
+        const isRowAdmin = normEmail === this.normalizeEmail(getAdminEmail());
+        const envAdminHash = isRowAdmin ? getAdminPasswordHash() : '';
         let preservedPassword = existing.password;
-        if (securePassword && isScryptHash(securePassword)) {
+        if (envAdminHash) {
+          preservedPassword = envAdminHash;
+        } else if (securePassword && isScryptHash(securePassword)) {
           const existingIsMissingOrFallback =
             !existing.password || verifyPassword('Student2026!', existing.password).valid;
           if (existingIsMissingOrFallback) {

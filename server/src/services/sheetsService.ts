@@ -101,7 +101,22 @@ export class SheetsService {
 
   private saveLog(): void {
     try {
-      fs.writeFileSync(this.logFilePath, JSON.stringify(this.syncLog, null, 2), 'utf8');
+      const dir = path.dirname(this.logFilePath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      const tmpPath = `${this.logFilePath}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(this.syncLog, null, 2), 'utf8');
+      try {
+        fs.renameSync(tmpPath, this.logFilePath);
+      } catch (renameErr: any) {
+        if (renameErr.code === 'EPERM' || renameErr.code === 'EBUSY') {
+          fs.copyFileSync(tmpPath, this.logFilePath);
+          try { fs.unlinkSync(tmpPath); } catch {}
+        } else {
+          throw renameErr;
+        }
+      }
     } catch (err) {
       console.warn('[SheetsService] Notice saving sheets_sync_log.json:', err);
     }

@@ -110,6 +110,7 @@ function createTurnEventCallbacks(
       }
       if (final) {
         cancelTurnEndWatchdog();
+        audioManager.markNextTurnReady();
         latencyTracker.markEndOfSpeech();
         get().finalizeTurn('user');
         set({ isUserSpeaking: false, isThinking: true, errorMessage: null });
@@ -189,6 +190,7 @@ function createTurnEventCallbacks(
 
     onTurnComplete: () => {
       cancelProcessingTimeout();
+      audioManager.markNextTurnReady();
       set({ isThinking: false, isUserSpeaking: false });
       get().finalizeTurn();
     },
@@ -795,6 +797,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         'forceTurnComplete triggered (watchdog or manual Done Speaking button). Sending 400ms digital silence via realtimeInput.'
       );
       if (!voiceSessionClient.isBridge) get().finalizeTurn('user');
+      audioManager.markNextTurnReady();
       latencyTracker.markEndOfSpeech();
       set({ isUserSpeaking: false, isThinking: true, errorMessage: null });
       startProcessingTimeout(get, set);
@@ -858,6 +861,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         }
         return;
       }
+      audioManager.markNextTurnReady();
       latencyTracker.markEndOfSpeech();
       // Add user message to transcript
       get().addMessage('user', trimmed);

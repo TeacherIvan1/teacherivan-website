@@ -41,8 +41,8 @@ jobs:
       - name: Build client workspace
         run: npm run build -w client
         env:
-          VITE_API_URL: https://teacherivan-website.onrender.com
-          VITE_GOOGLE_CLIENT_ID: 454494230896-b0s8djtejacphfblmiik31nj6roajhch.apps.googleusercontent.com
+          VITE_API_URL: ${{ vars.VITE_API_URL || 'https://teacherivan-website.onrender.com' }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID || '454494230896-b0s8djtejacphfblmiik31nj6roajhch.apps.googleusercontent.com' }}
 
       - name: Verify build artifacts security scan (dist)
         run: npm run security:scan

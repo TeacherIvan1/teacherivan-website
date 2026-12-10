@@ -1,6 +1,6 @@
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import WebSocket, { RawData } from 'ws';
-import { reserveVoiceUsage, voiceMonth, VoiceBudgetExceeded } from './voiceBudget.js';
+import { reserveVoiceUsage, readVoiceBudget, voiceMonth, VoiceBudgetExceeded } from './voiceBudget.js';
 
 export type Turn = { role: 'user' | 'model'; parts: { text: string }[] };
 const AUDIO_BYTES_PER_SECOND = 32_000;
@@ -27,7 +27,7 @@ export function splitVoiceSentences(pending: string, flushFirstClause = false): 
       const end = match.index + match[0].length;
       const clause = pending.slice(0, end).trim();
       const wordCount = clause.split(/\s+/).filter(Boolean).length;
-      if (clause.length >= 28 && wordCount >= 4) {
+      if (clause.length >= 20 && wordCount >= 4) {
         sentences.push(clause);
         start = end;
         break;
@@ -279,9 +279,9 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
     candidateModel: string,
     contents: Turn[],
     systemInstruction: string,
-    parentSignal: AbortSignal
+    parentSignal: AbortSignal,
+    attemptController: AbortController = new AbortController()
   ): Promise<OpenedModelStream> {
-    const attemptController = new AbortController();
     const onAbort = () => attemptController.abort(parentSignal.reason);
     if (parentSignal.aborted) {
       attemptController.abort(parentSignal.reason);
@@ -289,7 +289,14 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
       parentSignal.addEventListener('abort', onAbort, { once: true });
     }
 
-    const requestStream = async (useMinimalThinking: boolean): Promise<AsyncIterable<StreamChunk>> => {
+    const requestStream = async (disableThinking: boolean): Promise<AsyncIterable<StreamChunk>> => {
+      const thinkingConfig = !disableThinking
+        ? undefined
+        : candidateModel.startsWith('gemini-3')
+        ? { thinkingLevel: ThinkingLevel.MINIMAL }
+        : candidateModel.startsWith('gemini-2.5')
+        ? { thinkingBudget: 0 }
+        : undefined;
       return ai.models.generateContentStream({
         model: candidateModel,
         contents,
@@ -297,9 +304,7 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
           systemInstruction,
           maxOutputTokens: 140,
           abortSignal: attemptController.signal,
-          ...(useMinimalThinking && candidateModel.startsWith('gemini-3')
-            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } }
-            : {}),
+          ...(thinkingConfig ? { thinkingConfig } : {}),
         },
       });
     };
@@ -346,7 +351,15 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
     turnIdValue: number,
     turnStartAt: number
   ): Promise<{ stream: OpenedModelStream; hedged: boolean }> {
-    const primaryPromise = openModelUntilFirstToken(primaryModel, contents, systemInstruction, parentSignal);
+    const primaryController = new AbortController();
+    const secondaryController = new AbortController();
+    const primaryPromise = openModelUntilFirstToken(
+      primaryModel,
+      contents,
+      systemInstruction,
+      parentSignal,
+      primaryController
+    );
 
     if (!secondaryModel) {
       return { stream: await primaryPromise, hedged: false };
@@ -362,7 +375,11 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
       let secondaryFinished = false;
       let hedgeTimer: NodeJS.Timeout | undefined;
       let primaryOpened: OpenedModelStream | undefined;
-      let secondaryOpened: OpenedModelStream | undefined;
+
+      const abortAllAttempts = () => {
+        primaryController.abort();
+        secondaryController.abort();
+      };
 
       const finishWin = (winner: OpenedModelStream, wasHedged: boolean) => {
         if (settled) {
@@ -371,8 +388,8 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
         }
         settled = true;
         if (hedgeTimer) clearTimeout(hedgeTimer);
-        if (winner === primaryOpened && secondaryOpened) secondaryOpened.controller.abort();
-        if (winner === secondaryOpened && primaryOpened) primaryOpened.controller.abort();
+        if (winner.controller !== primaryController) primaryController.abort();
+        if (winner.controller !== secondaryController) secondaryController.abort();
         resolve({ stream: winner, hedged: wasHedged });
       };
 
@@ -387,9 +404,14 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
           elapsedMs: Date.now() - turnStartAt,
           reason,
         });
-        openModelUntilFirstToken(secondaryModel, contents, systemInstruction, parentSignal).then(
+        openModelUntilFirstToken(
+          secondaryModel,
+          contents,
+          systemInstruction,
+          parentSignal,
+          secondaryController
+        ).then(
           (opened) => {
-            secondaryOpened = opened;
             if (!settled && primaryOpened) {
               opened.controller.abort();
               return;
@@ -402,6 +424,7 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
             if (!settled && primaryFinished) {
               settled = true;
               if (hedgeTimer) clearTimeout(hedgeTimer);
+              abortAllAttempts();
               reject(secondaryErr || primaryErr);
             }
           }
@@ -428,6 +451,7 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
             if (!settled) {
               settled = true;
               if (hedgeTimer) clearTimeout(hedgeTimer);
+              abortAllAttempts();
               reject(err);
             }
             return;
@@ -438,6 +462,7 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
           } else if (secondaryFinished) {
             settled = true;
             if (hedgeTimer) clearTimeout(hedgeTimer);
+            abortAllAttempts();
             reject(secondaryErr || primaryErr);
           }
         }
@@ -742,7 +767,8 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
         instruction = compactVoiceInstruction(message.instruction);
         voice = message.voice === 'Aoede' ? 'emma' : 'teacher-ivan';
         configured = true;
-        // Pre-warm Deepgram STT WebSocket immediately on setup to eliminate cold-start handshake latency on first speech
+        // Pre-warm Deepgram STT WebSocket & production voice budget cache in parallel on setup
+        void readVoiceBudget().catch(() => {});
         void openUpstream().catch((err) => {
           if (!closed) {
             console.warn('[DeepgramVoice] upstream prewarm error:', err instanceof Error ? err.message : String(err));

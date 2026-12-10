@@ -457,7 +457,10 @@ function resolveCalendarOAuthRedirectUri(req: Request): string {
     .split(',')[0]
     .trim();
   const protocol = forwardedProto || req.protocol || 'https';
-  const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3001')
+  const defaultHost =
+    process.env.PUBLIC_API_URL?.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '') ||
+    'teacherivan-website.onrender.com';
+  const host = String(req.headers['x-forwarded-host'] || req.get('host') || defaultHost)
     .split(',')[0]
     .trim();
 

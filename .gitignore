@@ -73,6 +73,10 @@ coverage/
 server/data/*.json
 server/data/sheets_sync_log.json
 server/data/voice-usage.json
+backups/
+**/backups/
+*.enc.json
+teacherivan-backup-*.json
 
 # OS and Editor metadata
 .DS_Store

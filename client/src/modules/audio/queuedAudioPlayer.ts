@@ -105,6 +105,14 @@ export class QueuedAudioPlayer {
   }
 
   /**
+   * Resets the first-chunk callback guard for the current turn ID when a new turn
+   * begins without an explicit server-supplied turnId (e.g. direct Live API mode).
+   */
+  public markNextTurnReady(): void {
+    this.playedFirstChunkForTurn.delete(this.currentTurnId);
+  }
+
+  /**
    * Enqueues a base64-encoded 24kHz 16-bit PCM chunk for gapless playback.
    * If a turnId is passed and matches an old or interrupted turn, it is dropped.
    */

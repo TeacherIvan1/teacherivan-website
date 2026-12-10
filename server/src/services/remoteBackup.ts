@@ -155,18 +155,30 @@ function serializeBackupForUpload(payload: BackupPayload): string {
   return JSON.stringify(payload, null, 2);
 }
 
-const BACKUP_GIST_ID = process.env.BACKUP_GIST_ID || '';
-const BACKUP_GITHUB_TOKEN = process.env.BACKUP_GITHUB_TOKEN || '';
-const PERSISTENT_KV_URL = process.env.PERSISTENT_KV_URL || '';
+const getBackupGistId = () => (process.env.BACKUP_GIST_ID || '').trim();
+const getBackupGithubToken = () => (process.env.BACKUP_GITHUB_TOKEN || '').trim();
+const getPersistentKvUrl = () => (process.env.PERSISTENT_KV_URL || '').trim();
 
 let backupDebounceTimer: NodeJS.Timeout | null = null;
 
 function isGistConfigured(): boolean {
-  return Boolean(BACKUP_GIST_ID && BACKUP_GITHUB_TOKEN);
+  return Boolean(getBackupGistId() && getBackupGithubToken());
 }
 
 function isKvConfigured(): boolean {
-  return Boolean(PERSISTENT_KV_URL);
+  return Boolean(getPersistentKvUrl());
+}
+
+export function getRemoteBackupStatus(): {
+  encrypted: boolean;
+  remoteConfigured: boolean;
+  provider: 'github-gist' | 'persistent-kv' | 'local-only';
+} {
+  return {
+    encrypted: Boolean(deriveBackupKey()),
+    remoteConfigured: isGistConfigured() || isKvConfigured(),
+    provider: isGistConfigured() ? 'github-gist' : isKvConfigured() ? 'persistent-kv' : 'local-only',
+  };
 }
 
 export async function restoreFromRemote(): Promise<boolean> {
@@ -178,9 +190,9 @@ export async function restoreFromRemote(): Promise<boolean> {
     let rawContent = '';
 
     if (isGistConfigured()) {
-      const res = await fetch(`https://api.github.com/gists/${BACKUP_GIST_ID}`, {
+      const res = await fetch(`https://api.github.com/gists/${getBackupGistId()}`, {
         headers: {
-          Authorization: `Bearer ${BACKUP_GITHUB_TOKEN}`,
+          Authorization: `Bearer ${getBackupGithubToken()}`,
           Accept: 'application/vnd.github.v3+json',
           'User-Agent': 'TeacherIvan-Persistence-Service',
         },
@@ -195,7 +207,7 @@ export async function restoreFromRemote(): Promise<boolean> {
         rawContent = file.content;
       }
     } else if (isKvConfigured()) {
-      const res = await fetch(PERSISTENT_KV_URL, { method: 'GET' });
+      const res = await fetch(getPersistentKvUrl(), { method: 'GET' });
       if (res.ok) {
         rawContent = await res.text();
       }
@@ -237,10 +249,10 @@ export async function backupToRemote(): Promise<boolean> {
     const content = serializeBackupForUpload(payload);
 
     if (isGistConfigured()) {
-      const res = await fetch(`https://api.github.com/gists/${BACKUP_GIST_ID}`, {
+      const res = await fetch(`https://api.github.com/gists/${getBackupGistId()}`, {
         method: 'PATCH',
         headers: {
-          Authorization: `Bearer ${BACKUP_GITHUB_TOKEN}`,
+          Authorization: `Bearer ${getBackupGithubToken()}`,
           Accept: 'application/vnd.github.v3+json',
           'Content-Type': 'application/json',
           'User-Agent': 'TeacherIvan-Persistence-Service',
@@ -256,7 +268,7 @@ export async function backupToRemote(): Promise<boolean> {
         return false;
       }
     } else if (isKvConfigured()) {
-      const res = await fetch(PERSISTENT_KV_URL, {
+      const res = await fetch(getPersistentKvUrl(), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: content,

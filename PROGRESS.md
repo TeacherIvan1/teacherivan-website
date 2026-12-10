@@ -174,3 +174,49 @@ Shared handoff log for **Antigravity** and **OpenAI Codex**.
   - `npm test` (client): 117/117 passed
   - `npm run build`: passed (`server` + `client`)
   - `npm run security:scan`: passed
+
+
+### 2026-12-09 20:53 (-04:00) Codex
+
+- Recorded a signed-in Snaptrude Free-plan fixture in one 12:15 session. Saved the redacted 1080p30 MP4 and timestamped MVP and Phase 2 notes at `O:/Projects/rea-snaptrude-audit/artifacts/SNAPTRUDE_UI_WALKTHROUGH_2026-12-09.mp4` and `O:/Projects/rea-snaptrude-audit/SNAPTRUDE_SIGNED_IN_UI_SESSION.md`.
+- Confirmed that a 10 m to 9 m width edit updated the model and net area together and that undo and redo restored both. The follow-up added 8 m² of excluded area. The named fictional project remains on the Free workspace. The two prompts used 50 welcome credits, leaving 150.
+- Verified the final file with `ffprobe` (1920×1080, 30 fps, 9 chapters and 3 audio tracks), `ffmpeg -v error -xerror -i <recording> -map 0:v -map 0:a -f null NUL` (full decode passed), six timed mask samples, click marker and report checks, and copy SHA-256 comparisons. The system capture was silent and the microphone had signal. Removed transient raw captures and private frames after delivery.
+- The plan gates prevented BIM conversion, model export and a second blank project. Multiplayer, version restore and a narrow browser layout were unverified. No prototype build was required for this recording and documentation task.
+
+
+### 2026-12-10 10:02 (-04:00) Codex
+
+- Built the standalone Cota Studio planning platform at `O:/Projects/cota-studio-platform` using React 19, TypeScript, Vite, Tailwind, Three.js with R3F and Drei, Framer Motion, and Lucide. The README maps the audited workflow to the prototype and documents the studio walkthrough. The project includes its generated courtyard cover.
+- A persistent metric project revision drives picking and editing in 3D, dimensioned sheets, live areas and takeoffs, history, and read-only client snapshots. The guided local agent, fixture templates, parcels, file references, welcome-credit ledger, and ROI simulator are interactive. Export downloads include IFC4, DXF, PDF, CSV, and XLSX. Desktop CAD/BIM and cloud-bridge controls represent the proposed integration.
+- Passed `npm install --no-audit --no-fund --prefer-offline` and the direct fflate install, `npx tsc --noEmit`, `npm run lint`, and `npm run build`. Vite reports a size warning for the lazy 3D chunk. Playwright passed the 10 m to 9 m edit and toolbar/keyboard undo and redo, the 8 m² excluded terrace, five exports, pinned client links, guided and blank projects, templates, ROI, credit persistence, desktop and 834/375 px layouts, with no external requests or browser errors. A fake microphone test passed the local note workflow. Independent WebIFC, DXF and workbook parsers verified exported data.
+- Verified `npm run dev -- --host 127.0.0.1 --port 5173` over HTTP 200. Vite uses polling for this mapped drive. The earlier Cota sales prototype moved to and responds on `http://localhost:5174`.
+
+### 2026-12-10 10:50 (-04:00) - Antigravity: Infrastructure, Voice Latency, Admin Auth, Encrypted Backup & Play Store Preflight
+- **Changes**:
+  - **Voice Latency & Turn Reliability**:
+    - Updated `server/src/services/deepgramVoiceService.ts` to pre-warm `readVoiceBudget()` alongside STT setup, lower `splitVoiceSentences` first-clause flush threshold to 20 chars (>= 4 words), support `thinkingBudget: 0` for `gemini-2.5*` alongside `ThinkingLevel.MINIMAL` for `gemini-3*`, and abort losing hedge-race controllers immediately when a winner opens.
+    - Guarded WebSocket JSON parsing in `client/src/modules/live/voiceSessionClient.ts`, and added `QueuedAudioPlayer.markNextTurnReady()` + `AudioManager.markNextTurnReady()` wired in `conversationStore.ts` so multi-turn `onFirstChunkPlayed` latency metrics always fire on consecutive turns.
+    - Added tests in `server/src/routes/voice.test.ts` and `client/src/modules/audio/interruption.test.ts`.
+  - **Admin Login Hardening**:
+    - Updated `server/src/services/userStore.ts` to unescape shell-escaped `\$` inside `ADMIN_PASSWORD_HASH`, use dynamic `getAdminEmail()` / `getAdminPasswordHash()` / `getAdminPassword()` in `loadFromDisk()`, self-heal missing admin records inside `verifyUserCredentials()`, protect configured `ADMIN_PASSWORD_HASH` in `syncClientUser()` and `rehydrateRoster()`, and preserve newer paid plan timestamps.
+    - Expanded `server/src/services/userStore.test.ts` for stale sync overwrite protection and escaped hash handling.
+  - **Hosting, First-Party API & Encrypted Backup**:
+    - Added `'https://api.teacherivan.com'` and `PUBLIC_API_URL` CORS origin support plus `Cache-Control: no-store` and `voiceCoachModel` / `publicApiUrl` / `backupStatus` in `server/src/index.ts`.
+    - Upgraded `saveLog()` in `server/src/services/sheetsService.ts` to atomic temp-file + rename writes, and made remote backup configuration dynamic with `getRemoteBackupStatus()` in `server/src/services/remoteBackup.ts`.
+    - Updated `render.yaml` and `.github/workflows/deploy.yml` for `PUBLIC_API_URL`, `VITE_API_URL`, `GEMINI_TUTOR_MODEL`, and remote backup env vars.
+    - Added `server/scripts/backup-db.mjs` (`db:backup`, `db:verify-backup` scripts in root & `server/package.json`) and updated `.gitignore` for `backups/` and `*.enc.json`.
+  - **Play Store Readiness & Audit Fixes**:
+    - Replaced `localhost:3001` fallback in `server/src/routes/bookings.ts` (`APPLE-2.1-STAGING-BACKEND`), removed `@example.com` literal in `client/src/modules/auth/vaultSync.ts`, removed placeholder `client/public/.well-known/assetlinks.json`, and created `scripts/play-store-preflight.mjs` (`npm run release:preflight`).
+- **Verification**:
+  - `npx tsc -p server/tsconfig.json --noEmit`: passed
+  - `npx tsc -p client/tsconfig.json --noEmit`: passed
+  - `npm test -w server`: 42/42 passed (10 suites)
+  - `npm test` (client): 118/118 passed (27 suites)
+  - `npm run build`: passed (`server` + `client`)
+  - `npm run mobile:build-web`: passed (`client/dist-mobile`)
+  - `npm run db:verify-backup`: passed
+  - `npm run security:scan`: passed
+  - `npm run release:preflight`: passed (0 failures; 2 manual/env warnings: `.app-review-readiness.json` manual device checks & JDK/Android SDK `.aab` toolchain)
+  - `npm run mobile:compliance`: passed (`critical=0`, `high=7`, `medium=3`)
+- **Manual / Console Steps Remaining for Play Store Release**:
+  - Build and upload-sign the Android `.aab` (`./gradlew bundleRelease` with JDK 17+ / Android SDK and `PLAY_UPLOAD_*` signing vars), upload to Play Console (Data Safety + closed/internal testing), set `MOBILE_ANDROID_SIGNING_SHA256` on GitHub Pages vars for App Links, verify `.app-review-readiness.json`, and configure Render `ADMIN_PASSWORD_HASH`, `BACKUP_ENCRYPTION_KEY`, optional off-host backup (`BACKUP_GIST_ID`/`PERSISTENT_KV_URL`), optional Render Starter Always-On, and optional `api.teacherivan.com` DNS CNAME.

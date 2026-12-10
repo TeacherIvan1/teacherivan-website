@@ -162,7 +162,7 @@ export function isSyntheticFixtureUser(user: {
   if (/^valeria_\d+/i.test(username) || username.startsWith('valeria_')) return true;
   if (/^student_\d+/i.test(email) || /^student_\d+/i.test(username)) return true;
   if (fullName === 'valeria mendoza' || fullName.includes('valeria mendoza')) return true;
-  if (dob === '1999-05-14' && (fullName.includes('valeria') || email.includes('valeria') || email.endsWith('@example.com'))) {
+  if (dob === '1999-05-14' && (fullName.includes('valeria') || email.includes('valeria'))) {
     return true;
   }
   return false;

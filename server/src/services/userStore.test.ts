@@ -381,6 +381,31 @@ test('UserStore - admin login with configured password hash and role protection 
     });
     assert.equal(syncedAdmin.role, 'admin');
     assert.equal(syncedAdmin.plan, 'executive');
+
+    // 5. syncClientUser and rehydrateRoster cannot overwrite configured ADMIN_PASSWORD_HASH
+    const staleHash = hashPassword('OldLeakedPassword123!');
+    store.syncClientUser({
+      email: 'ivan@teacherivan.com',
+      password: staleHash,
+    });
+    store.rehydrateRoster([
+      {
+        id: 'usr_admin_ivan',
+        username: 'ivan',
+        fullName: 'Teacher Ivan',
+        email: 'ivan@teacherivan.com',
+        password: staleHash,
+        dateOfBirth: '1990-01-01',
+        country: 'Bolivia',
+        authProvider: 'email',
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+    assert.equal(store.verifyUserCredentials('ivan@teacherivan.com', adminSecret).success, true);
+
+    // 6. Shell-escaped \\$ inside ADMIN_PASSWORD_HASH is unescaped cleanly
+    process.env.ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH!.replace(/\$/g, '\\$');
+    assert.equal(store.verifyUserCredentials('ivan@teacherivan.com', adminSecret).success, true);
   } finally {
     if (prevHash === undefined) delete process.env.ADMIN_PASSWORD_HASH;
     else process.env.ADMIN_PASSWORD_HASH = prevHash;
