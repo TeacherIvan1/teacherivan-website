@@ -220,3 +220,16 @@ Shared handoff log for **Antigravity** and **OpenAI Codex**.
   - `npm run mobile:compliance`: passed (`critical=0`, `high=7`, `medium=3`)
 - **Manual / Console Steps Remaining for Play Store Release**:
   - Build and upload-sign the Android `.aab` (`./gradlew bundleRelease` with JDK 17+ / Android SDK and `PLAY_UPLOAD_*` signing vars), upload to Play Console (Data Safety + closed/internal testing), set `MOBILE_ANDROID_SIGNING_SHA256` on GitHub Pages vars for App Links, verify `.app-review-readiness.json`, and configure Render `ADMIN_PASSWORD_HASH`, `BACKUP_ENCRYPTION_KEY`, optional off-host backup (`BACKUP_GIST_ID`/`PERSISTENT_KV_URL`), optional Render Starter Always-On, and optional `api.teacherivan.com` DNS CNAME.
+
+### 2026-12-10 11:25 (-04:00) - Antigravity: Render Production Config, Android AAB Workflow & Live Health Verification
+- **Changes**:
+  - Updated `server/.env.example` (`GEMINI_LIVE_MODEL=gemini-2.5-flash-native-audio-latest`, `GEMINI_TUTOR_MODEL=gemini-3.5-flash-lite`, `PUBLIC_API_URL`, `BACKUP_ENCRYPTION_KEY`, `BACKUP_GIST_ID`, `BACKUP_GITHUB_TOKEN`, `PERSISTENT_KV_URL`).
+  - Added `.github/workflows/android-release.yml` (`workflow_dispatch` workflow using JDK 21 + Android SDK + `npx cap sync android` + `./gradlew bundleRelease` + `scripts/verify-mobile-artifact.py` with `bundletool` and optional `PLAY_UPLOAD_*` release signing + automatic keystore cleanup).
+  - Configured `GEMINI_TUTOR_MODEL`, `GOOGLE_CALENDAR_ID=primary`, and a 48-char `BACKUP_ENCRYPTION_KEY` on Render service `srv-db993mc9v7es739h6op0` (`teacherivan-website`, deploy `dep-dcdc5s0m7kps73b888u0` -> `live`).
+- **Verification**:
+  - Baseline suite (10 checks): `tsc --noEmit` (server & client), `npm test -w server` (42/42), `npm test` (118/118), `npm run build`, `npm run mobile:build-web`, `npm run db:verify-backup`, `npm run security:scan`, `npm run release:preflight` (0 failures), and `npm run mobile:compliance` (`critical=0`).
+  - Live `GET https://teacherivan-website.onrender.com/api/health`: `200 OK` (`status: ok`, `voiceCoachModel: gemini-3.5-flash-lite`, `googleDbStatus: connected`, `backupStatus.encrypted: true`, `userCount: 7`, `bookingCount: 7`).
+- **Remaining External/Console Steps**:
+  - Local Windows host lacks JDK 17+ and Android SDK (`ANDROID_HOME`/`ANDROID_SDK_ROOT`); run the new GitHub Actions `Android Release (.aab)` workflow or `./gradlew bundleRelease` on an Android Studio machine with `PLAY_UPLOAD_*` keystore secrets.
+  - Set optional off-host external secrets on Render when ready (`BACKUP_GIST_ID` + `BACKUP_GITHUB_TOKEN` or `PERSISTENT_KV_URL`, `GOOGLE_CALENDAR_REFRESH_TOKEN` or `GOOGLE_MEET_FALLBACK_URL`, `RESEND_API_KEY`/SMTP, `PUBLIC_API_URL` + DNS CNAME for `api.teacherivan.com`, and Starter Always-On plan).
+  - Complete Play Console Data Safety, account deletion URL (`https://teacherivan.com/#account-deletion`), 12-tester closed test if required, `MOBILE_ANDROID_SIGNING_SHA256` in GitHub vars, and `.app-review-readiness.json` `checked_on` attestations.

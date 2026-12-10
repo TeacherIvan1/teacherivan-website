@@ -1,0 +1,116 @@
+name: Android Release (.aab)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: 'Android versionCode (integer > 0)'
+        required: true
+        default: '1'
+        type: string
+      marketing_version:
+        description: 'Android versionName (e.g. 1.0.0)'
+        required: true
+        default: '1.0.0'
+        type: string
+      release_signed:
+        description: 'Sign upload AAB with PLAY_UPLOAD_* repository secrets and verify with --release'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-aab:
+    name: Build & Verify Android .aab
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run release preflight & security scan
+        run: |
+          npm run security:scan
+          npm run release:preflight
+
+      - name: Build Capacitor mobile web bundle
+        run: npm run mobile:build-web
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL || 'https://teacherivan-website.onrender.com' }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID || '454494230896-b0s8djtejacphfblmiik31nj6roajhch.apps.googleusercontent.com' }}
+
+      - name: Scan built mobile web bundle for secrets
+        run: npm run security:scan
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Prepare upload keystore (when signed release is enabled)
+        if: ${{ inputs.release_signed }}
+        env:
+          KEYSTORE_B64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "Missing one or more required Play upload secrets (PLAY_UPLOAD_KEYSTORE_BASE64, PLAY_UPLOAD_STORE_PASSWORD, PLAY_UPLOAD_KEY_ALIAS, PLAY_UPLOAD_KEY_PASSWORD)."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/upload-keystore.jks"
+          echo "PLAY_UPLOAD_KEYSTORE=$RUNNER_TEMP/upload-keystore.jks" >> "$GITHUB_ENV"
+          echo "PLAY_UPLOAD_STORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
+          echo "PLAY_UPLOAD_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "PLAY_UPLOAD_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+
+      - name: Build Android App Bundle (.aab)
+        env:
+          MOBILE_BUILD_NUMBER: ${{ inputs.build_number }}
+          MOBILE_MARKETING_VERSION: ${{ inputs.marketing_version }}
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew bundleRelease
+
+      - name: Download bundletool & verify AAB artifact
+        env:
+          RELEASE_SIGNED: ${{ inputs.release_signed }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/bundletool-all.jar" "https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar"
+          AAB_PATH="android/app/build/outputs/bundle/release/app-release.aab"
+          if [ "$RELEASE_SIGNED" = "true" ]; then
+            python3 scripts/verify-mobile-artifact.py android "$AAB_PATH" --bundletool "$RUNNER_TEMP/bundletool-all.jar" --release
+          else
+            python3 scripts/verify-mobile-artifact.py android "$AAB_PATH" --bundletool "$RUNNER_TEMP/bundletool-all.jar"
+          fi
+
+      - name: Upload AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: teacher-ivan-android-v${{ inputs.marketing_version }}-${{ inputs.build_number }}
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 14
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload-keystore.jks"
