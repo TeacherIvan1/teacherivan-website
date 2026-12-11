@@ -216,6 +216,10 @@ export async function restoreFromRemote(): Promise<boolean> {
     if (!rawContent || !rawContent.trim()) {
       return false;
     }
+    if (rawContent.trim() === '{}') {
+      console.log('[RemoteBackup] Remote backup target is initialized and awaiting first upload.');
+      return false;
+    }
 
     const parsed = decryptAndVerifyBackup(rawContent);
     if (Array.isArray(parsed.users) && parsed.users.length > 0) {

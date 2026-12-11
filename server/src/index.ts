@@ -20,6 +20,7 @@ import { userStore } from './services/userStore.js';
 import { bookingStore } from './services/bookingStore.js';
 import { googleDbService } from './services/googleDbService.js';
 import { getEmailDeliveryStatus } from './services/emailService.js';
+import { getGoogleMeetProvisionStatus } from './services/googleMeetService.js';
 import { initRemoteBackup, getRemoteBackupStatus } from './services/remoteBackup.js';
 import { requireAdmin, optionalAuth, AuthenticatedRequest } from './middleware/auth.js';
 import { requireMobileAiAccess } from './middleware/mobileAi.js';
@@ -351,6 +352,7 @@ app.get('/api/health', (_req, res) => {
     emailDeliveryMode: emailStatus.provider,
     googleDbStatus: googleDbService.isConfigured() ? 'connected' : 'not_configured',
     googleDbDetails: googleDbService.getStatus(),
+    googleMeetStatus: getGoogleMeetProvisionStatus(),
     backupStatus: getRemoteBackupStatus(),
     userCount: userStore.getAllUsers().length,
     bookingCount: bookingStore.getAllBookings().length,

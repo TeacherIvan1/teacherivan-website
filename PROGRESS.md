@@ -233,3 +233,15 @@ Shared handoff log for **Antigravity** and **OpenAI Codex**.
   - Local Windows host lacks JDK 17+ and Android SDK (`ANDROID_HOME`/`ANDROID_SDK_ROOT`); run the new GitHub Actions `Android Release (.aab)` workflow or `./gradlew bundleRelease` on an Android Studio machine with `PLAY_UPLOAD_*` keystore secrets.
   - Set optional off-host external secrets on Render when ready (`BACKUP_GIST_ID` + `BACKUP_GITHUB_TOKEN` or `PERSISTENT_KV_URL`, `GOOGLE_CALENDAR_REFRESH_TOKEN` or `GOOGLE_MEET_FALLBACK_URL`, `RESEND_API_KEY`/SMTP, `PUBLIC_API_URL` + DNS CNAME for `api.teacherivan.com`, and Starter Always-On plan).
   - Complete Play Console Data Safety, account deletion URL (`https://teacherivan.com/#account-deletion`), 12-tester closed test if required, `MOBILE_ANDROID_SIGNING_SHA256` in GitHub vars, and `.app-review-readiness.json` `checked_on` attestations.
+
+### 2026-12-11 11:02 (-04:00) - Antigravity: Render Enhancements, Backup Gist & Android App Links Publishing
+- **Changes**:
+  - Updated `.github/workflows/deploy.yml` so `MOBILE_ANDROID_SIGNING_SHA256` reads `${{ vars.MOBILE_ANDROID_SIGNING_SHA256 || secrets.MOBILE_ANDROID_SIGNING_SHA256 }}` and generates `client/dist/.well-known/assetlinks.json` during GitHub Pages deploys.
+  - Updated `server/src/index.ts` to expose non-secret `googleMeetStatus` (`getGoogleMeetProvisionStatus()`) in `GET /api/health`.
+  - Updated `server/src/services/remoteBackup.ts` to treat a freshly initialized `{}` remote Gist cleanly in `restoreFromRemote()` until the first encrypted backup upload runs.
+  - Added `RESEND_API_KEY`, `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `MAIL_FROM` (`sync: false`) declarations in `render.yaml`.
+  - Created private backup GitHub Gist (`c8f3026c60c4bfab9b0f494f6aab7ab9`) and configured `BACKUP_GIST_ID` on Render (`srv-db993mc9v7es739h6op0`).
+- **Verification**:
+  - `npx tsc -p server/tsconfig.json --noEmit` & `npx tsc -p client/tsconfig.json --noEmit`: passed
+  - `npm test -w server` (42/42), `npm test` (client 118/118), `npm run build`, `npm run security:scan`, `npm run release:preflight` (0 failures), `npm run mobile:compliance` (`critical=0`): all passed.
+- **Next**: Monitor live GitHub Pages (`assetlinks.json`) and Render deploy (`/api/health`), then collect external secrets (`BACKUP_GITHUB_TOKEN`, `GOOGLE_CALENDAR_REFRESH_TOKEN` or `GOOGLE_MEET_FALLBACK_URL`, email provider credentials, and optional Starter plan / `api.teacherivan.com` CNAME).
