@@ -1,5 +1,7 @@
 import { getApiUrl } from '../../config/api';
 import { aiFetch } from './aiFetch';
+import { authFetch } from './authHeaders';
+import type { QuotaStatus } from './quotaDisplay';
 
 export interface EphemeralTokenPayload {
   token: string;
@@ -70,6 +72,34 @@ export async function requestEphemeralToken(
   }
 
   return json.data;
+}
+
+export async function fetchSessionQuota(): Promise<QuotaStatus> {
+  try {
+    const response = await authFetch(getApiUrl('/api/token/quota'), {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (!response.ok) {
+      return { status: 'error' };
+    }
+    const json = await response.json();
+    const q = json?.quota;
+    if (!json?.success || !q) {
+      return { status: 'error' };
+    }
+    return {
+      status: 'ready',
+      scope: q.scope === 'unlimited' || q.scope === 'free' || q.scope === 'guest' ? q.scope : 'guest',
+      used: typeof q.used === 'number' ? q.used : undefined,
+      max: typeof q.max === 'number' ? q.max : undefined,
+      remaining:
+        q.remaining === 'unlimited' || typeof q.remaining === 'number' ? q.remaining : undefined,
+      resetAtIso: typeof q.resetAtIso === 'string' ? q.resetAtIso : undefined,
+    };
+  } catch {
+    return { status: 'error' };
+  }
 }
 
 /**

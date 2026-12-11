@@ -22,10 +22,10 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
     this.resampleIndex = 0;
     this.inputBuffer = [];
 
-    // 0.006 RMS noise gate, 300ms trailing silence padding, and 1500ms DTX silence suppression
+    // 0.006 RMS noise gate, 300ms trailing silence padding, and 2600ms DTX silence suppression
     this.noiseThreshold = 0.006;
     this.trailingSilenceLimitMs = 300;
-    this.dtxHoldoverMs = 1500;
+    this.dtxHoldoverMs = 2600;
     this.silenceDurationMs = 9999;
     this.silentFrameSkipCount = 0;
   }

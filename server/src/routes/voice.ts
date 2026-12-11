@@ -5,10 +5,23 @@ import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { WebSocketServer } from 'ws';
 import { AuthenticatedRequest, optionalAuth, requireAdmin } from '../middleware/auth.js';
 import { userStore } from '../services/userStore.js';
-import { startDeepgramVoiceSession, getVoiceRuntimeMetrics } from '../services/deepgramVoiceService.js';
-import { readVoiceBudget } from '../services/voiceBudget.js';
+import {
+  startDeepgramVoiceSession,
+  synthesizeDeepgramSegment,
+  getVoiceRuntimeMetrics,
+} from '../services/deepgramVoiceService.js';
+import { readVoiceBudget, VoiceBudgetExceeded } from '../services/voiceBudget.js';
+import { normalizeSpokenLanguage, normalizeTutorPersona } from '../config/voiceModels.js';
 
-const router = Router();
+const MAX_SPEAK_SEGMENTS = 12;
+const MAX_SPEAK_SEGMENT_CHARS = 600;
+const MAX_SPEAK_TOTAL_CHARS = 2_500;
+
+export interface VoiceRouterDeps {
+  readBudget?: typeof readVoiceBudget;
+  synthesizeSegment?: typeof synthesizeDeepgramSegment;
+  hasApiKey?: () => boolean;
+}
 const path = '/api/voice/stream';
 const randomId = () => randomBytes(24).toString('base64url');
 const ticketLifetime = 30_000;
@@ -66,54 +79,159 @@ const voiceSessionLimiter = rateLimit({
   },
 });
 
-router.post('/session', optionalAuth, voiceSessionLimiter, async (req: AuthenticatedRequest, res) => {
-  res.set('Cache-Control', 'no-store');
-  if (!process.env.DEEPGRAM_API_KEY?.trim() || !req.user) { res.sendStatus(204); return; }
-  const origin = req.get('Origin');
-  if (!origin || req.get('X-AI-Consent') !== 'teacher-ivan-ai-v2') { res.sendStatus(403); return; }
-  const now = Date.now();
-  pruneExpiredVoiceEntries(now);
-  const user = req.user;
-  const maxSessions = getMaxConcurrentVoiceSessions();
-  const activeSessions = getActiveVoiceSessionCount();
-  if (activeSessions >= maxSessions) {
-    res.status(503).json({ code: 'VOICE_SERVER_BUSY', activeSessions, maxSessions });
-    return;
-  }
-  try {
-    const budget = await readVoiceBudget();
-    if (budget.estimatedUsd >= budget.monthlyBudgetUsd) {
-      res.status(429).json({ code: 'VOICE_BUDGET_REACHED' });
+export function createVoiceRouter(deps: VoiceRouterDeps = {}): Router {
+  const router = Router();
+  const readBudgetFn = deps.readBudget ?? readVoiceBudget;
+  const synthesizeFn = deps.synthesizeSegment ?? synthesizeDeepgramSegment;
+  const hasApiKeyFn = deps.hasApiKey ?? (() => Boolean(process.env.DEEPGRAM_API_KEY?.trim()));
+
+  router.post('/session', optionalAuth, voiceSessionLimiter, async (req: AuthenticatedRequest, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!hasApiKeyFn() || !req.user) { res.sendStatus(204); return; }
+    const origin = req.get('Origin');
+    if (!origin || req.get('X-AI-Consent') !== 'teacher-ivan-ai-v2') { res.sendStatus(403); return; }
+    const now = Date.now();
+    pruneExpiredVoiceEntries(now);
+    const user = req.user;
+    const maxSessions = getMaxConcurrentVoiceSessions();
+    const activeSessions = getActiveVoiceSessionCount();
+    if (activeSessions >= maxSessions) {
+      res.status(503).json({ code: 'VOICE_SERVER_BUSY', activeSessions, maxSessions });
       return;
     }
-  } catch {
-    res.status(503).json({ code: 'VOICE_UNAVAILABLE' });
-    return;
-  }
+    try {
+      const budget = await readBudgetFn();
+      if (budget.estimatedUsd >= budget.monthlyBudgetUsd) {
+        res.status(429).json({ code: 'VOICE_BUDGET_REACHED' });
+        return;
+      }
+    } catch {
+      res.status(503).json({ code: 'VOICE_UNAVAILABLE' });
+      return;
+    }
 
-  let session = sessions.get(user.id);
-  if (session?.active) { res.status(409).json({ code: 'VOICE_ALREADY_ACTIVE' }); return; }
-  if (!session || session.id !== req.body?.resume || session.expires <= now) {
-    const quota = userStore.checkAndIncrementDailyQuota(user.id);
-    if (!quota.allowed) { res.status(403).json({ code: 'DAILY_QUOTA_REACHED' }); return; }
-    session = { id: randomId(), userId: user.id, active: false, expires: now + ticketLifetime, history: [] };
-    sessions.set(user.id, session);
-  }
-  for (const [id, ticket] of tickets) if (ticket.session.userId === user.id) tickets.delete(id);
-  const token = randomId();
-  const expires = now + ticketLifetime;
-  tickets.set(token, { origin, session, expires });
-  res.json({ token, resume: session.id, expires: new Date(expires).toISOString() });
-});
+    let session = sessions.get(user.id);
+    if (session?.active) { res.status(409).json({ code: 'VOICE_ALREADY_ACTIVE' }); return; }
+    if (!session || session.id !== req.body?.resume || session.expires <= now) {
+      const quota = userStore.checkAndIncrementDailyQuota(user.id);
+      if (!quota.allowed) { res.status(403).json({ code: 'DAILY_QUOTA_REACHED' }); return; }
+      session = { id: randomId(), userId: user.id, active: false, expires: now + ticketLifetime, history: [] };
+      sessions.set(user.id, session);
+    }
+    for (const [id, ticket] of tickets) if (ticket.session.userId === user.id) tickets.delete(id);
+    const token = randomId();
+    const expires = now + ticketLifetime;
+    tickets.set(token, { origin, session, expires });
+    res.json({ token, resume: session.id, expires: new Date(expires).toISOString() });
+  });
 
-router.get('/usage', requireAdmin, async (_req, res) => {
-  res.set('Cache-Control', 'no-store');
-  try {
-    const budget = await readVoiceBudget();
-    res.json({ ...budget, capacity: getVoiceCapacityStats() });
-  }
-  catch { res.status(503).json({ code: 'VOICE_UNAVAILABLE' }); }
-});
+  router.post('/speak', optionalAuth, voiceSessionLimiter, async (req: AuthenticatedRequest, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!hasApiKeyFn()) { res.sendStatus(204); return; }
+    if (req.get('X-AI-Consent') !== 'teacher-ivan-ai-v2') { res.sendStatus(403); return; }
+
+    const persona = normalizeTutorPersona(
+      typeof req.body?.persona === 'string' ? req.body.persona : undefined,
+    );
+    const useAuditionAlternative = req.body?.useAuditionAlternative === true;
+    const rawSegments = Array.isArray(req.body?.segments)
+      ? req.body.segments
+      : (typeof req.body?.text === 'string'
+        ? [{ text: req.body.text, language: req.body.language }]
+        : []);
+
+    const normalizedSegments: Array<{ text: string; language: 'en' | 'es' }> = [];
+    let totalChars = 0;
+    for (const entry of rawSegments) {
+      if (!entry || typeof entry !== 'object') continue;
+      const text = typeof entry.text === 'string' ? entry.text.trim() : '';
+      if (!text) continue;
+      if (text.length > MAX_SPEAK_SEGMENT_CHARS) {
+        res.status(400).json({ code: 'INVALID_SPEECH_REQUEST', error: 'Segment exceeds character limit.' });
+        return;
+      }
+      totalChars += text.length;
+      normalizedSegments.push({
+        text,
+        language: normalizeSpokenLanguage(typeof entry.language === 'string' ? entry.language : 'en'),
+      });
+    }
+
+    if (
+      normalizedSegments.length === 0 ||
+      normalizedSegments.length > MAX_SPEAK_SEGMENTS ||
+      totalChars > MAX_SPEAK_TOTAL_CHARS
+    ) {
+      res.status(400).json({ code: 'INVALID_SPEECH_REQUEST' });
+      return;
+    }
+
+    try {
+      const budget = await readBudgetFn();
+      if (budget.estimatedUsd >= budget.monthlyBudgetUsd) {
+        res.status(429).json({ code: 'VOICE_BUDGET_REACHED' });
+        return;
+      }
+    } catch {
+      res.status(503).json({ code: 'VOICE_UNAVAILABLE' });
+      return;
+    }
+
+    const abortController = new AbortController();
+    const onClose = () => abortController.abort(new Error('Client closed request'));
+    req.on('close', onClose);
+
+    try {
+      const rendered: Array<{ language: 'en' | 'es'; model: string; audioBase64: string }> = [];
+      for (const segment of normalizedSegments) {
+        abortController.signal.throwIfAborted();
+        const result = await synthesizeFn({
+          text: segment.text,
+          persona,
+          language: segment.language,
+          useAuditionAlternative,
+          signal: abortController.signal,
+        });
+        rendered.push({
+          language: result.language,
+          model: result.model,
+          audioBase64: result.audio.toString('base64'),
+        });
+      }
+      res.json({
+        persona,
+        sampleRate: 24000,
+        encoding: 'linear16',
+        segments: rendered,
+      });
+    } catch (err) {
+      if (abortController.signal.aborted) {
+        return;
+      }
+      if (err instanceof VoiceBudgetExceeded) {
+        res.status(429).json({ code: 'VOICE_BUDGET_REACHED' });
+        return;
+      }
+      console.error('[voice/speak] synthesis failed:', err instanceof Error ? err.message : String(err));
+      res.status(503).json({ code: 'VOICE_UNAVAILABLE' });
+    } finally {
+      req.off('close', onClose);
+    }
+  });
+
+  router.get('/usage', requireAdmin, async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const budget = await readBudgetFn();
+      res.json({ ...budget, capacity: getVoiceCapacityStats() });
+    }
+    catch { res.status(503).json({ code: 'VOICE_UNAVAILABLE' }); }
+  });
+
+  return router;
+}
+
+const router = createVoiceRouter();
 
 export function attachVoiceStream(server: Server, allowedOrigins: string[]): void {
   const bridge = new WebSocketServer({ noServer: true, maxPayload: 16_384 });

@@ -26,25 +26,37 @@ import { LearnerLevel } from '../modules/teaching/types';
 import { Badge, Button, Card } from '../design-system/astryx';
 
 import { useAuthStore } from '../modules/auth/authStore';
+import { fetchSessionQuota } from '../modules/auth/tokenService';
+import {
+  formatQuotaBadgeLabel,
+  formatQuotaResetNote,
+  QuotaStatus,
+} from '../modules/auth/quotaDisplay';
 import { trackEvent } from '../utils/analytics';
 import { buildWhatsAppUrl, handleWhatsAppClick } from '../utils/whatsapp';
 import { getMascotAlt, getMascotAssetUrl } from '../config/mascotAssets';
 
+export const DIAGNOSTIC_DURATION_SECONDS = 90;
+
 export const CompactVoiceSimulator: React.FC = () => {
-  const { t, isEs } = useTranslation();
-  const { isAuthenticated, openAuthModal, user, checkAndIncrementSessionQuota } = useAuthStore();
+  const { t, lang, isEs } = useTranslation();
+  const { isAuthenticated, openAuthModal, user } = useAuthStore();
   const [quotaError, setQuotaError] = useState<string | null>(null);
+  const [quotaStatus, setQuotaStatus] = useState<QuotaStatus>({ status: 'loading' });
   const {
     status,
     messages,
     micLevel,
     isTutorSpeaking,
     isUserSpeaking,
+    isThinking,
+    isFinishingDiagnostic,
     sessionStartTime,
     isReconnecting,
     errorMessage,
     startSession,
     stopSession,
+    finishDiagnosticGracefully,
     forceTurnComplete,
     clearError,
   } = useConversationStore();
@@ -65,25 +77,25 @@ export const CompactVoiceSimulator: React.FC = () => {
   const [showVocabTips, setShowVocabTips] = useState(false);
   const [showTranscriptDrawer, setShowTranscriptDrawer] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const diagnosticAutoTriggeredRef = React.useRef(false);
 
-  const getDailySessionBadge = (): string => {
-    const plan = user?.plan || (user?.role === 'admin' ? 'executive' : 'free');
-    if (user?.role === 'admin' || plan === 'essential' || plan === 'pro' || plan === 'executive') {
-      return isEs ? 'Sesiones Diarias: Ilimitadas' : 'Daily Sessions: Unlimited';
-    }
-    const todayIso = new Date().toISOString().split('T')[0];
-    const used = user?.lastSessionDate === todayIso ? (user?.dailySessionsUsed || 0) : 0;
-    return isEs ? `Noviembre Gratis: ${used} / 5` : `Free November: ${used} / 5`;
-  };
+  const refreshQuota = React.useCallback(async () => {
+    const next = await fetchSessionQuota();
+    setQuotaStatus(next);
+  }, []);
+
+  useEffect(() => {
+    void refreshQuota();
+  }, [refreshQuota, isAuthenticated, user?.id, user?.plan, status]);
 
   const handleStartSession = () => {
     setQuotaError(null);
     clearError();
-    const quota = checkAndIncrementSessionQuota();
-    if (!quota.allowed) {
+    if (quotaStatus.status === 'ready' && quotaStatus.remaining === 0) {
+      const resetNote = formatQuotaResetNote(quotaStatus, lang);
       const errorText = isEs
-        ? `Has alcanzado tu límite diario de ${quota.max} sesiones de práctica (${quota.used}/${quota.max}). ¡Escríbele a Teacher Ivan por WhatsApp para activar un plan con sesiones ilimitadas!`
-        : `You have reached your daily limit of ${quota.max} practice sessions (${quota.used}/${quota.max}). Message Teacher Ivan on WhatsApp to upgrade for unlimited sessions!`;
+        ? `No quedan intentos gratuitos por hoy. ${resetNote} Crea tu cuenta o escribe a Teacher Ivan para practicar sin límites.`
+        : `No free attempts left today. ${resetNote} Sign up or message Teacher Ivan for unlimited practice.`;
       setQuotaError(errorText);
       return;
     }
@@ -91,7 +103,9 @@ export const CompactVoiceSimulator: React.FC = () => {
       tutor: persona === 'emma' ? 'emma' : 'ivan',
       level,
     });
-    startSession();
+    void startSession().finally(() => {
+      void refreshQuota();
+    });
   };
 
   // Guests are strictly locked to diagnostic placement test mode
@@ -110,18 +124,29 @@ export const CompactVoiceSimulator: React.FC = () => {
   const isConnecting = status === 'connecting';
   const isPending = isRequesting || isConnecting;
 
-  // Session timer
+  // Session timer & 90-second diagnostic auto-wrap (never drops an in-progress final answer)
   useEffect(() => {
     let interval: number | undefined;
     if (isConnected && sessionStartTime) {
+      diagnosticAutoTriggeredRef.current = false;
       interval = window.setInterval(() => {
-        setElapsedSeconds(Math.floor((Date.now() - sessionStartTime) / 1000));
+        const secs = Math.floor((Date.now() - sessionStartTime) / 1000);
+        setElapsedSeconds(secs);
+        if (
+          selectedScenarioId === 'diagnostic-placement' &&
+          secs >= DIAGNOSTIC_DURATION_SECONDS &&
+          !diagnosticAutoTriggeredRef.current
+        ) {
+          diagnosticAutoTriggeredRef.current = true;
+          finishDiagnosticGracefully();
+        }
       }, 1000);
     } else {
+      diagnosticAutoTriggeredRef.current = false;
       setElapsedSeconds(0);
     }
     return () => clearInterval(interval);
-  }, [isConnected, sessionStartTime]);
+  }, [isConnected, sessionStartTime, selectedScenarioId, finishDiagnosticGracefully]);
 
   const formatTimer = (totalSeconds: number): string => {
     const mins = Math.floor(totalSeconds / 60);
@@ -215,10 +240,21 @@ export const CompactVoiceSimulator: React.FC = () => {
           <div
             id="simulator-daily-quota-badge"
             className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-sunken)] dark:bg-[#1A3153] border border-[var(--border-hairline)] dark:border-[#A7C7E7]/30 text-xs font-montserrat font-bold text-[var(--text-primary)] dark:text-[#FAFAFA] shadow-sm"
+            title={formatQuotaResetNote(quotaStatus, lang) || undefined}
           >
             <Sparkles size={12} className="text-[#E09B30]" />
-            <span>{getDailySessionBadge()}</span>
+            <span>{formatQuotaBadgeLabel(quotaStatus, lang)}</span>
           </div>
+
+          {isFinishingDiagnostic && (
+            <div
+              id="diagnostic-finishing-pill"
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E09B30] text-[#091326] text-xs font-montserrat font-bold shadow-sm"
+            >
+              <Loader2 size={12} className="animate-spin" />
+              <span>{isEs ? 'Guardando tu última respuesta...' : 'Saving your final answer...'}</span>
+            </div>
+          )}
 
           {isReconnecting && (
             <div
@@ -233,7 +269,11 @@ export const CompactVoiceSimulator: React.FC = () => {
           {isConnected ? (
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#12223a] border border-[#10b981]/50 text-xs text-[#10b981] font-mono font-bold shadow-sm">
               <Clock size={13} className="text-[#10b981]" />
-              <span>{formatTimer(elapsedSeconds)}</span>
+              <span>
+                {selectedScenarioId === 'diagnostic-placement'
+                  ? `${formatTimer(Math.min(elapsedSeconds, DIAGNOSTIC_DURATION_SECONDS))} / 01:30`
+                  : formatTimer(elapsedSeconds)}
+              </span>
             </div>
           ) : (
             <div className="hidden sm:flex items-center gap-1.5 text-xs text-[var(--text-secondary)] dark:text-[#A7C7E7]">
@@ -475,14 +515,23 @@ export const CompactVoiceSimulator: React.FC = () => {
             {persona === 'teacher-ivan' ? 'I' : 'E'}
           </div>
           <div className="flex-1 bg-[var(--bg-sunken)] dark:bg-[#1A3153]/80 rounded-xl rounded-tl-none p-2.5 border border-[#E09B30]/30">
-            <div className="flex items-center justify-between text-[10px] font-montserrat font-bold text-[#E09B30] mb-0.5">
+            <div className="flex items-center justify-between text-[10px] font-montserrat font-bold text-[#9A6515] dark:text-[#E09B30] mb-0.5">
               <span>{persona === 'teacher-ivan' ? t.persona.teacherIvan.name : t.persona.emma.name}</span>
-              {isTutorSpeaking && (
-                <span className="inline-flex items-center gap-1 text-[#10b981] animate-pulse">
+              {isTutorSpeaking ? (
+                <span className="inline-flex items-center gap-1 text-[#047857] dark:text-[#10b981] animate-pulse">
                   <Volume2 size={11} />
-                  <span>Speaking...</span>
+                  <span>{isEs ? 'Hablando...' : 'Speaking...'}</span>
                 </span>
-              )}
+              ) : isThinking ? (
+                <span className="inline-flex items-center gap-1 text-[#9A6515] dark:text-[#E09B30]">
+                  <Loader2 size={11} className="animate-spin" />
+                  <span>{isEs ? 'Preparando respuesta...' : 'Preparing reply...'}</span>
+                </span>
+              ) : isUserSpeaking ? (
+                <span className="inline-flex items-center gap-1 text-[#1A3153] dark:text-[#A7C7E7]">
+                  <span>{isEs ? 'Te escucho...' : 'Listening...'}</span>
+                </span>
+              ) : null}
             </div>
             <p className="text-[var(--text-primary)] dark:text-[#FAFAFA] font-inter leading-relaxed">
               {latestTutorMsg?.content || (
@@ -599,10 +648,10 @@ export const CompactVoiceSimulator: React.FC = () => {
         {quotaError && (
           <div
             id="simulator-quota-reached-alert"
-            className="w-full p-4 rounded-2xl bg-[#E09B30]/20 border-2 border-[#E09B30] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[#FAFAFA] animate-in fade-in"
+            className="w-full p-4 rounded-2xl bg-[#E09B30]/15 dark:bg-[#E09B30]/20 border-2 border-[#E09B30] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[#1A3153] dark:text-[#FAFAFA] animate-in fade-in"
           >
             <div className="flex items-center gap-2.5">
-              <AlertCircle size={18} className="text-[#E09B30] shrink-0" />
+              <AlertCircle size={18} className="text-[#9A6515] dark:text-[#E09B30] shrink-0" />
               <span className="font-medium">{quotaError}</span>
             </div>
             <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
@@ -610,8 +659,8 @@ export const CompactVoiceSimulator: React.FC = () => {
                 id="quota-upgrade-whatsapp-btn"
                 href={buildWhatsAppUrl(
                   isEs
-                    ? '¡Hola Teacher Ivan! He alcanzado mi límite diario del Laboratorio de Voz en teacherivan.com y deseo activar un plan con sesiones ilimitadas.'
-                    : 'Hi Teacher Ivan! I reached my daily Voice Lab limit on teacherivan.com and would like to activate an unlimited plan.'
+                    ? 'Hola Teacher Ivan, alcancé el límite diario del Laboratorio de Voz y quiero conocer los planes.'
+                    : 'Hi Teacher Ivan, I reached my daily Voice Lab limit and would like to explore your plans.'
                 )}
                 onClick={() => handleWhatsAppClick('portal')}
                 target="_blank"
@@ -623,8 +672,8 @@ export const CompactVoiceSimulator: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setQuotaError(null)}
-                className="text-xs hover:text-white cursor-pointer p-1"
-                aria-label="Close"
+                className="text-xs hover:opacity-80 cursor-pointer p-1"
+                aria-label={isEs ? 'Cerrar' : 'Close'}
               >
                 <X size={14} />
               </button>
@@ -632,23 +681,36 @@ export const CompactVoiceSimulator: React.FC = () => {
           </div>
         )}
 
-        {/* Error Notification */}
+        {/* Error Notification with clear actionable retry */}
         {errorMessage && (
           <div
             id="compact-simulator-error"
-            className="w-full p-3 rounded-xl bg-[#f43f5e]/15 border border-[#f43f5e]/40 flex items-center justify-between gap-2 text-xs text-[#fca5a5]"
+            role="alert"
+            className="w-full p-3.5 rounded-xl bg-red-50 dark:bg-[#f43f5e]/15 border border-red-300 dark:border-[#f43f5e]/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 text-xs text-red-900 dark:text-[#fecaca]"
           >
             <div className="flex items-center gap-2">
-              <AlertCircle size={16} className="text-[#f87171] shrink-0" />
+              <AlertCircle size={16} className="text-red-600 dark:text-[#f87171] shrink-0" />
               <span>{errorMessage}</span>
             </div>
-            <button
-              type="button"
-              onClick={clearError}
-              className="text-[#FAFAFA] hover:underline font-bold text-xs cursor-pointer"
-            >
-              Dismiss
-            </button>
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+              {!isConnected && !isPending && (
+                <button
+                  type="button"
+                  id="compact-simulator-retry-btn"
+                  onClick={handleStartSession}
+                  className="min-h-[36px] px-3 py-1 rounded-full bg-[#1A3153] dark:bg-[#E09B30] text-[#FAFAFA] dark:text-[#091326] font-montserrat font-bold text-[11px] uppercase tracking-wider cursor-pointer"
+                >
+                  {isEs ? 'Reintentar' : 'Try again'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={clearError}
+                className="text-[#1A3153] dark:text-[#FAFAFA] hover:underline font-bold text-xs cursor-pointer px-2 py-1"
+              >
+                {isEs ? 'Cerrar' : 'Dismiss'}
+              </button>
+            </div>
           </div>
         )}
       </div>

@@ -94,6 +94,7 @@ export const TutorControls: React.FC = () => {
         </p>
         <div className="flex flex-wrap items-center justify-center gap-2">
           {[
+            { id: 'hotel-checkin', label: t.voiceDemo.chips.hotel },
             { id: 'casual-coffee', label: t.voiceDemo.chips.coffee },
             { id: 'job-interview', label: t.voiceDemo.chips.interview },
             { id: 'travel-airport', label: t.voiceDemo.chips.travel },

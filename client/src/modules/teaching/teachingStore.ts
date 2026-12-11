@@ -11,8 +11,21 @@ export const DIAGNOSTIC_SCENARIO: LessonScenario = {
   targetVocabulary: ['Background', 'Experience', 'Perspective', 'Milestone', 'Collaboration'],
 };
 
+export const HOTEL_CHECKIN_SCENARIO: LessonScenario = {
+  id: 'hotel-checkin',
+  title: 'Hotel Check-In & Room Request',
+  category: 'Travel & Hospitality (A2-B1)',
+  description: 'Check into a hotel at the front desk, confirm your reservation details, and make one simple room request such as asking for an extra towel.',
+  targetGrammar: [
+    'Polite requests (Could I have...?, Would it be possible to...?)',
+    'Reservation details (I have a reservation under... for two nights)',
+  ],
+  targetVocabulary: ['Reservation', 'Under the name', 'Two nights', 'Extra towel', 'Front desk'],
+};
+
 export const INITIAL_SCENARIOS: LessonScenario[] = [
   DIAGNOSTIC_SCENARIO,
+  HOTEL_CHECKIN_SCENARIO,
   {
     id: 'travel-airport',
     title: 'Airport Check-In & Customs',

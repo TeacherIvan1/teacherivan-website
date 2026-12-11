@@ -1,6 +1,16 @@
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import WebSocket, { RawData } from 'ws';
 import { reserveVoiceUsage, readVoiceBudget, voiceMonth, VoiceBudgetExceeded } from './voiceBudget.js';
+import {
+  DEFAULT_STT_ENDPOINTING_MS,
+  DEFAULT_UTTERANCE_END_MS,
+  VoiceTurnAccumulator,
+} from './voiceTurnEndpoint.js';
+import {
+  resolveDeepgramTtsModels,
+  type SpokenContentLanguage,
+  type TutorPersonaId,
+} from '../config/voiceModels.js';
 
 export type Turn = { role: 'user' | 'model'; parts: { text: string }[] };
 const AUDIO_BYTES_PER_SECOND = 32_000;
@@ -10,7 +20,7 @@ const HEDGE_DELAY_MS = 1_500;
 const TTS_FETCH_TIMEOUT_MS = 8_000;
 const IDLE_TIMEOUT_MS = 3 * 60_000;
 const ERROR_WINDOW_MS = 5 * 60_000;
-const MAX_VOICE_INSTRUCTION_CHARS = 1_800;
+const MAX_VOICE_INSTRUCTION_CHARS = 4_800;
 const MAX_VOICE_HISTORY_TURNS = 8;
 const OUTBOUND_BACKPRESSURE_BYTES = 256_000;
 
@@ -282,6 +292,145 @@ interface OpenedModelStream {
   controller: AbortController;
 }
 
+interface TtsStreamRequestParams {
+  text: string;
+  persona?: string | null;
+  language?: string | null;
+  useAuditionAlternative?: boolean;
+  parentSignal: AbortSignal;
+  apiKey: string;
+  fetchImpl?: typeof fetch;
+  onBeforeRequest: (charCount: number) => Promise<unknown>;
+}
+
+async function requestDeepgramTtsStream(params: TtsStreamRequestParams): Promise<{
+  res: Response;
+  release: () => void;
+  modelUsed: string;
+  resolved: ReturnType<typeof resolveDeepgramTtsModels>;
+}> {
+  const release = await acquireTtsSlot(params.parentSignal);
+  const resolved = resolveDeepgramTtsModels({
+    persona: params.persona,
+    language: params.language,
+    useAuditionAlternative: params.useAuditionAlternative,
+  });
+  const ttsTimeout = linkTimeoutController(params.parentSignal, TTS_FETCH_TIMEOUT_MS);
+  const fetchFn = params.fetchImpl ?? fetch;
+  try {
+    await params.onBeforeRequest(Array.from(params.text).length);
+    let response: Response | undefined;
+    let lastFetchErr: unknown;
+    let modelUsed = resolved.primary;
+    for (const selected of resolved.models) {
+      modelUsed = selected;
+      const searchParams = new URLSearchParams({
+        model: selected,
+        encoding: 'linear16',
+        sample_rate: '24000',
+        container: 'none',
+      });
+      for (let attempt = 0; attempt < 3; attempt++) {
+        ttsTimeout.controller.signal.throwIfAborted();
+        try {
+          response = await fetchFn(`https://api.deepgram.com/v1/speak?${searchParams}`, {
+            method: 'POST',
+            signal: ttsTimeout.controller.signal,
+            headers: { Authorization: `Token ${params.apiKey}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: params.text }),
+          });
+        } catch (err) {
+          lastFetchErr = err;
+          if (ttsTimeout.controller.signal.aborted || attempt === 2) break;
+          await abortableSleep((attempt === 0 ? 250 : 600) + Math.floor(Math.random() * 180), ttsTimeout.controller.signal);
+          continue;
+        }
+        if (response.ok) break;
+        if ([429, 502, 503].includes(response.status) && attempt < 2) {
+          await response.body?.cancel().catch(() => {});
+          await abortableSleep((attempt === 0 ? 250 : 600) + Math.floor(Math.random() * 180), ttsTimeout.controller.signal);
+          continue;
+        }
+        break;
+      }
+      if (response?.ok) break;
+      if (!response || ![400, 403, 404, 422].includes(response.status)) break;
+      await response.body?.cancel().catch(() => {});
+    }
+    if (!response?.ok || !response.body) {
+      if (lastFetchErr && !response) throw lastFetchErr;
+      throw new Error(`Voice synthesis unavailable (${response?.status ?? 'no-body'})`);
+    }
+    return { res: response, release, modelUsed, resolved };
+  } catch (err) {
+    release();
+    throw err;
+  } finally {
+    ttsTimeout.cleanup();
+  }
+}
+
+export interface SynthesizeDeepgramSegmentOptions {
+  text: string;
+  persona?: string | null;
+  language?: string | null;
+  useAuditionAlternative?: boolean;
+  signal?: AbortSignal;
+  apiKey?: string;
+  fetchImpl?: typeof fetch;
+  reserveUsageImpl?: (seconds: number, chars: number) => Promise<unknown>;
+}
+
+export interface SynthesizedDeepgramSegment {
+  persona: TutorPersonaId;
+  language: SpokenContentLanguage;
+  model: string;
+  audio: Buffer;
+}
+
+/**
+ * Synthesizes a single coaching or feedback segment into 24 kHz linear16 PCM
+ * using the Deepgram Aura-2 voice mapped to `(persona, language)`.
+ */
+export async function synthesizeDeepgramSegment(
+  options: SynthesizeDeepgramSegmentOptions,
+): Promise<SynthesizedDeepgramSegment> {
+  const text = (options.text ?? '').trim();
+  if (!text) {
+    throw new Error('Speech text cannot be empty');
+  }
+  const apiKey = (options.apiKey ?? process.env.DEEPGRAM_API_KEY ?? '').trim();
+  if (!apiKey) {
+    throw new Error('DEEPGRAM_API_KEY is not configured');
+  }
+  const reserveFn = options.reserveUsageImpl ?? ((seconds: number, chars: number) => reserveVoiceUsage(seconds, chars));
+  const parentSignal = options.signal ?? new AbortController().signal;
+  const { res, release, modelUsed, resolved } = await requestDeepgramTtsStream({
+    text,
+    persona: options.persona,
+    language: options.language,
+    useAuditionAlternative: options.useAuditionAlternative,
+    parentSignal,
+    apiKey,
+    fetchImpl: options.fetchImpl,
+    onBeforeRequest: async (chars) => {
+      await reserveFn(0, chars);
+    },
+  });
+  try {
+    const raw = Buffer.from(await res.arrayBuffer());
+    const evenLength = raw.length - (raw.length % 2);
+    return {
+      persona: resolved.persona,
+      language: resolved.language,
+      model: modelUsed,
+      audio: evenLength === raw.length ? raw : raw.subarray(0, evenLength),
+    };
+  } finally {
+    release();
+  }
+}
+
 export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): void {
   const key = process.env.DEEPGRAM_API_KEY!.trim();
   const coachingKey = process.env.GEMINI_API_KEY;
@@ -308,16 +457,16 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
   const settings = new URLSearchParams({
     model: sttModel,
     encoding: 'linear16', sample_rate: '16000', channels: '1', language: 'en-US',
-    interim_results: 'true', endpointing: '300', utterance_end_ms: '1000', vad_events: 'true',
+    interim_results: 'true',
+    endpointing: String(DEFAULT_STT_ENDPOINTING_MS),
+    utterance_end_ms: String(DEFAULT_UTTERANCE_END_MS),
+    vad_events: 'true',
     smart_format: 'true',
   });
   let upstream: WebSocket | undefined;
   let opening: Promise<void> | undefined;
   let instruction = '';
   let voice = 'teacher-ivan';
-  let segments: string[] = [];
-  let interim = '';
-  let utteranceStartAt: number | null = null;
   let turnId = 0;
   let activeTurnId = 0;
   let generation: AbortController | undefined;
@@ -367,56 +516,15 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
   }
 
   async function fetchTtsStream(sentence: string, parentSignal: AbortSignal): Promise<{ res: Response; release: () => void }> {
-    const release = await acquireTtsSlot(parentSignal);
-    const emma = voice === 'emma';
-    const model = emma ? process.env.DEEPGRAM_TTS_MODEL_EMMA || 'aura-2-thalia-en'
-      : process.env.DEEPGRAM_TTS_MODEL_IVAN || 'aura-2-apollo-en';
-    const fallback = emma ? 'aura-asteria-en' : 'aura-orion-en';
-    const ttsTimeout = linkTimeoutController(parentSignal, TTS_FETCH_TIMEOUT_MS);
-    try {
-      await reserve(0, Array.from(sentence).length);
-      let response: Response | undefined;
-      let lastFetchErr: unknown;
-      for (const selected of new Set([model, fallback])) {
-        const params = new URLSearchParams({ model: selected, encoding: 'linear16', sample_rate: '24000', container: 'none' });
-        for (let attempt = 0; attempt < 3; attempt++) {
-          ttsTimeout.controller.signal.throwIfAborted();
-          try {
-            response = await fetch(`https://api.deepgram.com/v1/speak?${params}`, {
-              method: 'POST',
-              signal: ttsTimeout.controller.signal,
-              headers: { Authorization: `Token ${key}`, 'Content-Type': 'application/json' },
-              body: JSON.stringify({ text: sentence }),
-            });
-          } catch (err) {
-            lastFetchErr = err;
-            if (ttsTimeout.controller.signal.aborted || attempt === 2) break;
-            await abortableSleep((attempt === 0 ? 250 : 600) + Math.floor(Math.random() * 180), ttsTimeout.controller.signal);
-            continue;
-          }
-          if (response.ok) break;
-          if ([429, 502, 503].includes(response.status) && attempt < 2) {
-            await response.body?.cancel().catch(() => {});
-            await abortableSleep((attempt === 0 ? 250 : 600) + Math.floor(Math.random() * 180), ttsTimeout.controller.signal);
-            continue;
-          }
-          break;
-        }
-        if (response?.ok) break;
-        if (!response || ![400, 403, 404, 422].includes(response.status)) break;
-        await response.body?.cancel().catch(() => {});
-      }
-      if (!response?.ok || !response.body) {
-        if (lastFetchErr && !response) throw lastFetchErr;
-        throw new Error(`Voice synthesis unavailable (${response?.status ?? 'no-body'})`);
-      }
-      return { res: response, release };
-    } catch (err) {
-      release();
-      throw err;
-    } finally {
-      ttsTimeout.cleanup();
-    }
+    const { res, release } = await requestDeepgramTtsStream({
+      text: sentence,
+      persona: voice,
+      language: 'en',
+      parentSignal,
+      apiKey: key,
+      onBeforeRequest: (chars) => reserve(0, chars),
+    });
+    return { res, release };
   }
 
   async function streamTtsResponse(
@@ -905,14 +1013,19 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
     }
   }
 
-  function finishTurn() {
-    const text = segments.join(' ').trim().slice(0, 3000);
-    const sttFinalMs = utteranceStartAt !== null ? Math.max(0, Date.now() - utteranceStartAt) : 0;
-    segments = [];
-    interim = '';
-    utteranceStartAt = null;
-    if (text) void respond(text, false, sttFinalMs);
-  }
+  const turnAccumulator = new VoiceTurnAccumulator({
+    onInterim: (caption) => {
+      send({ type: 'interim', text: caption });
+    },
+    onInterrupt: () => {
+      interrupt();
+    },
+    onCommit: (text, sttFinalMs) => {
+      if (!closed) {
+        void respond(text, false, sttFinalMs);
+      }
+    },
+  });
 
   function openUpstream(): Promise<void> {
     if (opening) return opening;
@@ -937,32 +1050,26 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
       try { event = JSON.parse(asBuffer(data).toString('utf8')); } catch { return; }
       if (event.type === 'SpeechStarted') {
         lastActivityAt = Date.now();
-        if (utteranceStartAt === null) utteranceStartAt = Date.now();
+        turnAccumulator.onSpeechStarted();
         return;
       }
       if (event.type === 'UtteranceEnd') {
         lastActivityAt = Date.now();
-        finishTurn();
+        turnAccumulator.onUtteranceEnd();
         return;
       }
       if (event.type !== 'Results') return;
       const text = event.channel?.alternatives?.[0]?.transcript?.trim() || '';
       if (text) {
         lastActivityAt = Date.now();
-        if (utteranceStartAt === null) utteranceStartAt = Date.now();
       }
-      if (playing && text.split(/\s+/).filter(Boolean).length >= 2) {
-        interrupt();
-      }
-      if (event.is_final) {
-        if (text) segments.push(text);
-        interim = '';
-      } else {
-        interim = text;
-      }
-      const caption = [...segments, interim].join(' ').trim();
-      if (caption) send({ type: 'interim', text: caption });
-      if (event.speech_final || event.from_finalize) finishTurn();
+      turnAccumulator.onTranscriptResult({
+        text,
+        isFinal: Boolean(event.is_final),
+        speechFinal: Boolean(event.speech_final),
+        fromFinalize: Boolean(event.from_finalize),
+        isTutorPlaying: playing,
+      });
     });
     return opening;
   }
@@ -982,6 +1089,7 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
   client.on('error', () => client.close());
   client.on('close', () => {
     closed = true;
+    turnAccumulator.dispose();
     releaseSession();
     generation?.abort();
     clearInterval(keepAlive);

@@ -315,5 +315,57 @@ describe('New Curriculum Scenarios (Daily Routine & Scholarship Interview)', () 
       'Must contain Present Perfect for achievements'
     );
   });
+
+  it('contains A2-B1 hotel-checkin scenario and enforces patient conversation-partner prompt rules', () => {
+    const hotel = INITIAL_SCENARIOS.find((s) => s.id === 'hotel-checkin');
+    assert.ok(hotel, 'hotel-checkin scenario must exist in INITIAL_SCENARIOS');
+    assert.ok(hotel.category.includes('A2-B1'), 'Must label hotel scenario as A2-B1');
+    assert.ok(
+      hotel.description.toLowerCase().includes('extra towel'),
+      'Must mention making a simple room request like an extra towel',
+    );
+
+    const fluencyPrompt = buildSystemInstruction({
+      level: 'beginner',
+      correctionMode: 'conversation',
+      persona: 'teacher-ivan',
+      scenario: hotel,
+    });
+    assert.ok(fluencyPrompt.includes('1 to 2 short sentences'), 'Must guide tutor to 1-2 short sentences');
+    assert.ok(fluencyPrompt.includes('Ask only ONE question at a time'), 'Must enforce one question at a time');
+    assert.ok(
+      fluencyPrompt.includes('Respond to what the learner meant before worrying about grammar'),
+      'Must prioritize meaning before grammar',
+    );
+    assert.ok(fluencyPrompt.includes('Do NOT repeat "Great job!"'), 'Must avoid repetitive Great job praise');
+    assert.ok(
+      fluencyPrompt.includes('never correct a learner who is still speaking'),
+      'Must forbid interrupting an active speaker to correct',
+    );
+    assert.ok(
+      fluencyPrompt.includes('without finishing their sentence for them'),
+      'Must forbid finishing learner sentences',
+    );
+    assert.ok(
+      fluencyPrompt.includes('Hi! Welcome to the hotel. Do you have a reservation?'),
+      'Must include front-desk opening guide',
+    );
+    assert.ok(fluencyPrompt.length <= 4800, `Prompt length (${fluencyPrompt.length}) must fit Deepgram cap (4800)`);
+
+    const coachingPrompt = buildSystemInstruction({
+      level: 'intermediate',
+      correctionMode: 'coaching',
+      persona: 'emma',
+      scenario: hotel,
+    });
+    assert.ok(
+      coachingPrompt.includes('Only recast AFTER the learner finishes a complete turn'),
+      'Active Correction mode must wait for completed turns',
+    );
+    assert.ok(
+      coachingPrompt.includes('Never invent mistakes'),
+      'Active Correction mode must forbid inventing mistakes',
+    );
+  });
 });
 

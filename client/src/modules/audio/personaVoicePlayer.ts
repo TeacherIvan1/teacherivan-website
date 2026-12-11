@@ -1,7 +1,9 @@
 import { getLiveWebSocketUrl } from '../../config/api';
+import { aiFetch } from '../auth/aiFetch';
 import { useAiConsent } from '../conversation/aiConsent';
 import { requestEphemeralToken } from '../auth/tokenService';
 import type { TutorPersona } from '../teaching/types';
+import type { SpeechSegment } from '../report/feedbackSpeech';
 import { base64ToFloat32Array, QueuedAudioPlayer } from './queuedAudioPlayer';
 
 export const PERSONA_VOICE_CONFIG: Record<
@@ -64,8 +66,19 @@ function normalizeCacheText(text: string): string {
   return text.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-function buildVoicePromptInstruction(persona: TutorPersona): string {
+function buildVoicePromptInstruction(
+  persona: TutorPersona,
+  speakMode: 'english' | 'feedback' = 'english'
+): string {
   const cfg = PERSONA_VOICE_CONFIG[persona] || PERSONA_VOICE_CONFIG['teacher-ivan'];
+  if (speakMode === 'feedback') {
+    return [
+      `You are ${cfg.displayName}, a supportive bilingual English coach.`,
+      'Read ONLY the exact feedback text inside <speak>...</speak> aloud warmly and clearly.',
+      'Follow the language written in the text: speak Spanish explanations in clear neutral Latin American Spanish and pronounce any quoted or example English phrases in natural English.',
+      'Do NOT add greetings, extra commentary, or words outside <speak>...</speak>.',
+    ].join('\n');
+  }
   return [
     `You are ${cfg.displayName}, an English pronunciation and speaking tutor.`,
     'You will receive a short English phrase or sentence wrapped in <speak>...</speak>.',
@@ -75,10 +88,35 @@ function buildVoicePromptInstruction(persona: TutorPersona): string {
   ].join('\n');
 }
 
+export interface PersonaVoiceAudioSink {
+  onPlaybackStateChange?: (isPlaying: boolean) => void;
+  initialize: () => void;
+  resume: () => Promise<void>;
+  playChunk: (base64: string, turnId?: number) => Promise<boolean | void>;
+  playFloat32Buffer: (buffer: Float32Array, turnId?: number) => Promise<boolean>;
+  getIsPlaying?: () => boolean;
+  interrupt: () => void;
+  stop: () => void;
+}
+
+export interface PersonaVoicePlayerDeps {
+  audioPlayer?: PersonaVoiceAudioSink;
+  fetchImpl?: (input: string, init: RequestInit) => Promise<Response>;
+  requestConsent?: () => Promise<boolean>;
+}
+
+export interface SpeakSegmentsOptions {
+  useAuditionAlternative?: boolean;
+  onAudioUnavailable?: () => void;
+}
+
 export class PersonaVoicePlayer {
-  private audioPlayer: QueuedAudioPlayer | null = null;
+  private audioPlayer: PersonaVoiceAudioSink | null = null;
+  private readonly customFetchImpl?: (input: string, init: RequestInit) => Promise<Response>;
+  private readonly customRequestConsent?: () => Promise<boolean>;
   private ws: WebSocket | null = null;
   private wsPersona: TutorPersona | null = null;
+  private wsMode: 'english' | 'feedback' = 'english';
   private wsSetupReady = false;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private errorClearTimer: ReturnType<typeof setTimeout> | null = null;
@@ -92,6 +130,17 @@ export class PersonaVoicePlayer {
   private activeTurnTimer: ReturnType<typeof setTimeout> | null = null;
   private activeInFlightKey: string | null = null;
   private activeInFlightPromise: Promise<boolean> | null = null;
+  private activeFetchAbort: AbortController | null = null;
+  private schedulingSegments = false;
+
+  constructor(deps: PersonaVoicePlayerDeps = {}) {
+    this.audioPlayer = deps.audioPlayer ?? null;
+    this.customFetchImpl = deps.fetchImpl;
+    this.customRequestConsent = deps.requestConsent;
+    if (this.audioPlayer) {
+      this.bindPlayerCallbacks(this.audioPlayer);
+    }
+  }
 
   private state: PersonaVoiceState = {
     status: 'idle',
@@ -150,16 +199,40 @@ export class PersonaVoicePlayer {
     }
   }
 
-  private getPlayer(): QueuedAudioPlayer {
+  private bindPlayerCallbacks(player: PersonaVoiceAudioSink): void {
+    player.onPlaybackStateChange = (isPlaying) => {
+      if (!isPlaying && this.state.status === 'speaking' && !this.pendingTurnResolve && !this.schedulingSegments) {
+        this.setState({ status: 'idle', activeText: null });
+      }
+    };
+  }
+
+  private getPlayer(): PersonaVoiceAudioSink {
     if (!this.audioPlayer) {
-      this.audioPlayer = new QueuedAudioPlayer();
-      this.audioPlayer.onPlaybackStateChange = (isPlaying) => {
-        if (!isPlaying && this.state.status === 'speaking' && !this.pendingTurnResolve) {
-          this.setState({ status: 'idle', activeText: null });
-        }
-      };
+      const created = new QueuedAudioPlayer();
+      this.audioPlayer = created;
+      this.bindPlayerCallbacks(created);
+      return created;
     }
     return this.audioPlayer;
+  }
+
+  private async ensureConsent(): Promise<boolean> {
+    if (this.customRequestConsent) {
+      return this.customRequestConsent();
+    }
+    if (useAiConsent.getState().accepted) return true;
+    return useAiConsent.getState().request();
+  }
+
+  private callSpeakEndpoint(body: Record<string, unknown>, signal: AbortSignal): Promise<Response> {
+    const fetchFn = this.customFetchImpl ?? aiFetch;
+    return fetchFn('/api/voice/speak', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    });
   }
 
   private setCacheEntry(key: string, buf: Float32Array): void {
@@ -207,6 +280,13 @@ export class PersonaVoicePlayer {
   private interruptAudioOnly(): void {
     this.clearTurnTimer();
     this.clearErrorTimer();
+    this.schedulingSegments = false;
+    if (this.activeFetchAbort) {
+      try {
+        this.activeFetchAbort.abort(new Error('Interrupted'));
+      } catch {}
+      this.activeFetchAbort = null;
+    }
     if (this.pendingTurnResolve) {
       // Interrupt live streaming turn cleanly so prior turn chunks cannot bleed into the new click
       this.closeSocketOnly();
@@ -235,7 +315,7 @@ export class PersonaVoicePlayer {
     this.requestSeq++;
     this.activeInFlightKey = null;
     this.activeInFlightPromise = null;
-    this.clearErrorTimer();
+    this.interruptAudioOnly();
     this.closeSocketOnly();
     if (this.audioPlayer) {
       try {
@@ -271,12 +351,17 @@ export class PersonaVoicePlayer {
     }, 4500);
   }
 
-  private async ensureWarmSocket(persona: TutorPersona, mySeq: number): Promise<WebSocket> {
+  private async ensureWarmSocket(
+    persona: TutorPersona,
+    mySeq: number,
+    speakMode: 'english' | 'feedback' = 'english'
+  ): Promise<WebSocket> {
     if (
       this.ws &&
       this.ws.readyState === WebSocket.OPEN &&
       this.wsSetupReady &&
-      this.wsPersona === persona
+      this.wsPersona === persona &&
+      this.wsMode === speakMode
     ) {
       this.touchIdleTimer();
       return this.ws;
@@ -306,6 +391,7 @@ export class PersonaVoicePlayer {
       socket.binaryType = 'arraybuffer';
       this.ws = socket;
       this.wsPersona = persona;
+      this.wsMode = speakMode;
       this.wsSetupReady = false;
 
       const connectTimeout = setTimeout(() => {
@@ -343,7 +429,7 @@ export class PersonaVoicePlayer {
               },
             },
             systemInstruction: {
-              parts: [{ text: buildVoicePromptInstruction(persona) }],
+              parts: [{ text: buildVoicePromptInstruction(persona, speakMode) }],
             },
           },
         };
@@ -427,7 +513,7 @@ export class PersonaVoicePlayer {
 
               const resolveTurn = this.pendingTurnResolve;
               this.pendingTurnResolve = null;
-              if (mySeq === this.requestSeq && this.audioPlayer && !this.audioPlayer.getIsPlaying()) {
+              if (mySeq === this.requestSeq && this.audioPlayer && !(this.audioPlayer.getIsPlaying?.() ?? false)) {
                 this.setState({ status: 'idle', activeText: null });
               }
               resolveTurn?.(hadAudio);
@@ -477,9 +563,10 @@ export class PersonaVoicePlayer {
     cacheKey: string,
     persona: TutorPersona,
     slow: boolean,
-    mySeq: number
+    mySeq: number,
+    speakMode: 'english' | 'feedback' = 'english'
   ): Promise<boolean> {
-    const socket = await this.ensureWarmSocket(persona, mySeq);
+    const socket = await this.ensureWarmSocket(persona, mySeq, speakMode);
     if (mySeq !== this.requestSeq) {
       throw new Error('Cancelled');
     }
@@ -539,13 +626,20 @@ export class PersonaVoicePlayer {
   public speak(
     text: string,
     persona: TutorPersona = 'teacher-ivan',
-    options?: { slow?: boolean }
+    options?: {
+      slow?: boolean;
+      mode?: 'english' | 'feedback';
+      language?: 'en' | 'es';
+      onAudioUnavailable?: () => void;
+    }
   ): Promise<boolean> {
     const cleanText = text.trim();
     if (!cleanText) return Promise.resolve(false);
 
     const slow = Boolean(options?.slow);
-    const cacheKey = `${persona}:${slow ? 'slow' : 'normal'}:${normalizeCacheText(cleanText)}`;
+    const speakMode = options?.mode || 'english';
+    const spokenLanguage: 'en' | 'es' = options?.language ?? (speakMode === 'feedback' ? 'es' : 'en');
+    const cacheKey = `${persona}:${speakMode}:${spokenLanguage}:${slow ? 'slow' : 'normal'}:${normalizeCacheText(cleanText)}`;
 
     // Deduplicate rapid repeated clicks on the exact same phrase currently loading/playing
     if (this.activeInFlightKey === cacheKey && this.activeInFlightPromise) {
@@ -558,7 +652,16 @@ export class PersonaVoicePlayer {
     this.interruptAudioOnly();
 
     this.activeInFlightKey = cacheKey;
-    const taskPromise = this.executeSpeakTask(cleanText, cacheKey, persona, slow, mySeq);
+    const taskPromise = this.executeSpeakTask(
+      cleanText,
+      cacheKey,
+      persona,
+      slow,
+      mySeq,
+      speakMode,
+      spokenLanguage,
+      options?.onAudioUnavailable,
+    );
     this.activeInFlightPromise = taskPromise;
     void taskPromise.finally(() => {
       if (this.activeInFlightPromise === taskPromise) {
@@ -569,12 +672,172 @@ export class PersonaVoicePlayer {
     return taskPromise;
   }
 
+  /**
+   * Speaks an ordered sequence of bilingual segments (e.g. Spanish explanations
+   * mixed with English examples) through Deepgram Aura-2 via `/api/voice/speak`,
+   * preserving playback order and falling back gracefully without throwing if
+   * speech synthesis fails.
+   */
+  public speakSegments(
+    segments: SpeechSegment[],
+    persona: TutorPersona = 'teacher-ivan',
+    options?: SpeakSegmentsOptions,
+  ): Promise<boolean> {
+    const cleanSegments = segments
+      .map((s) => ({
+        text: (s.text ?? '').trim(),
+        language: (s.language === 'es' ? 'es' : 'en') as 'en' | 'es',
+      }))
+      .filter((s) => s.text.length > 0);
+    if (cleanSegments.length === 0) return Promise.resolve(false);
+
+    const cacheKey = `segments:${persona}:${Boolean(options?.useAuditionAlternative)}:${cleanSegments
+      .map((s) => `${s.language}:${normalizeCacheText(s.text)}`)
+      .join('|')}`;
+    if (this.activeInFlightKey === cacheKey && this.activeInFlightPromise) {
+      return this.activeInFlightPromise;
+    }
+
+    this.requestSeq++;
+    const mySeq = this.requestSeq;
+    this.interruptAudioOnly();
+
+    this.activeInFlightKey = cacheKey;
+    const taskPromise = this.executeSpeakSegmentsTask(cleanSegments, persona, mySeq, options);
+    this.activeInFlightPromise = taskPromise;
+    void taskPromise.finally(() => {
+      if (this.activeInFlightPromise === taskPromise) {
+        this.activeInFlightKey = null;
+        this.activeInFlightPromise = null;
+      }
+    });
+    return taskPromise;
+  }
+
+  private async executeSpeakSegmentsTask(
+    segments: SpeechSegment[],
+    persona: TutorPersona,
+    mySeq: number,
+    options?: SpeakSegmentsOptions,
+  ): Promise<boolean> {
+    const abortController = new AbortController();
+    this.activeFetchAbort = abortController;
+    const combinedPreview = segments.map((s) => s.text).join(' ');
+    try {
+      const player = this.getPlayer();
+      player.initialize();
+      await player.resume();
+
+      if (mySeq !== this.requestSeq) return false;
+      if (!(await this.ensureConsent())) return false;
+      if (mySeq !== this.requestSeq) return false;
+
+      this.setState({
+        status: 'loading',
+        activeText: combinedPreview,
+        activePersona: persona,
+        errorMessageEs: null,
+        errorMessageEn: null,
+      });
+
+      const response = await this.callSpeakEndpoint(
+        {
+          persona,
+          segments,
+          useAuditionAlternative: Boolean(options?.useAuditionAlternative),
+        },
+        abortController.signal,
+      );
+
+      if (mySeq !== this.requestSeq || abortController.signal.aborted) {
+        return false;
+      }
+
+      if (response.status === 204) {
+        return await this.executeSpeakTask(
+          combinedPreview,
+          `${persona}:feedback:es:normal:${normalizeCacheText(combinedPreview)}`,
+          persona,
+          false,
+          mySeq,
+          'feedback',
+          segments[0]?.language ?? 'es',
+          options?.onAudioUnavailable,
+          true,
+        );
+      }
+
+      if (!response.ok) {
+        this.showUnavailableError(persona);
+        options?.onAudioUnavailable?.();
+        return false;
+      }
+
+      const data = (await response.json()) as {
+        segments?: Array<{ language?: string; model?: string; audioBase64?: string }>;
+      };
+      const synthesized = Array.isArray(data?.segments) ? data.segments : [];
+      if (synthesized.length === 0) {
+        this.showUnavailableError(persona);
+        options?.onAudioUnavailable?.();
+        return false;
+      }
+
+      this.turnCounter++;
+      const turnId = this.turnCounter;
+      this.schedulingSegments = true;
+      this.setState({
+        status: 'speaking',
+        activeText: combinedPreview,
+        activePersona: persona,
+        errorMessageEs: null,
+        errorMessageEn: null,
+      });
+
+      let playedAny = false;
+      for (const seg of synthesized) {
+        if (mySeq !== this.requestSeq || abortController.signal.aborted) {
+          this.schedulingSegments = false;
+          return false;
+        }
+        if (typeof seg?.audioBase64 === 'string' && seg.audioBase64.length > 0) {
+          await player.playChunk(seg.audioBase64, turnId);
+          playedAny = true;
+        }
+      }
+      this.schedulingSegments = false;
+
+      if (!playedAny && mySeq === this.requestSeq) {
+        this.showUnavailableError(persona);
+        options?.onAudioUnavailable?.();
+        return false;
+      }
+      return true;
+    } catch {
+      this.schedulingSegments = false;
+      if (mySeq !== this.requestSeq || abortController.signal.aborted) {
+        return false;
+      }
+      this.showUnavailableError(persona);
+      options?.onAudioUnavailable?.();
+      return false;
+    } finally {
+      if (this.activeFetchAbort === abortController) {
+        this.activeFetchAbort = null;
+      }
+    }
+  }
+
   private async executeSpeakTask(
     cleanText: string,
     cacheKey: string,
     persona: TutorPersona,
     slow: boolean,
-    mySeq: number
+    mySeq: number,
+    speakMode: 'english' | 'feedback' = 'english',
+    spokenLanguage: 'en' | 'es' = 'en',
+    onAudioUnavailable?: () => void,
+    skipDeepgramEndpoint = false,
   ): Promise<boolean> {
     try {
       const player = this.getPlayer();
@@ -584,7 +847,7 @@ export class PersonaVoicePlayer {
       if (mySeq !== this.requestSeq) {
         return false;
       }
-      if (!useAiConsent.getState().accepted && !await useAiConsent.getState().request()) return false;
+      if (!(await this.ensureConsent())) return false;
       if (mySeq !== this.requestSeq) return false;
 
       // Instant zero-latency playback for previously heard phrases
@@ -614,6 +877,59 @@ export class PersonaVoicePlayer {
         errorMessageEn: null,
       });
 
+      if (!skipDeepgramEndpoint && !slow) {
+        const abortController = new AbortController();
+        this.activeFetchAbort = abortController;
+        try {
+          const speakRes = await this.callSpeakEndpoint(
+            { persona, segments: [{ text: cleanText, language: spokenLanguage }] },
+            abortController.signal,
+          );
+          if (mySeq !== this.requestSeq || abortController.signal.aborted) {
+            return false;
+          }
+          if (speakRes.ok) {
+            const payload = (await speakRes.json()) as {
+              segments?: Array<{ audioBase64?: string }>;
+            };
+            const base64 = payload?.segments?.[0]?.audioBase64;
+            if (base64) {
+              this.setCacheEntry(cacheKey, base64ToFloat32Array(base64));
+              this.turnCounter++;
+              const turnId = this.turnCounter;
+              this.setState({
+                status: 'speaking',
+                activeText: cleanText,
+                activePersona: persona,
+                errorMessageEs: null,
+                errorMessageEn: null,
+              });
+              await player.playChunk(base64, turnId);
+              return true;
+            }
+            this.showUnavailableError(persona);
+            onAudioUnavailable?.();
+            return false;
+          }
+          if (speakRes.status !== 204) {
+            this.showUnavailableError(persona);
+            onAudioUnavailable?.();
+            return false;
+          }
+        } catch {
+          if (mySeq !== this.requestSeq || abortController.signal.aborted) {
+            return false;
+          }
+          this.showUnavailableError(persona);
+          onAudioUnavailable?.();
+          return false;
+        } finally {
+          if (this.activeFetchAbort === abortController) {
+            this.activeFetchAbort = null;
+          }
+        }
+      }
+
       // Two attempts: first on warm socket (or fresh), second silently reconnects if transient drop occurs
       const maxAttempts = typeof WebSocket === 'undefined' ? 1 : 2;
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -622,7 +938,7 @@ export class PersonaVoicePlayer {
         }
 
         try {
-          const spokenOk = await this.runLiveTurn(cleanText, cacheKey, persona, slow, mySeq);
+          const spokenOk = await this.runLiveTurn(cleanText, cacheKey, persona, slow, mySeq, speakMode);
           if (mySeq !== this.requestSeq) {
             return false;
           }

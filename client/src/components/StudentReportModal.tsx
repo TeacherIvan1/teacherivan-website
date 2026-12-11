@@ -17,11 +17,17 @@ import {
   Lightbulb,
   ShieldCheck,
   Target,
+  Volume2,
+  Square,
 } from 'lucide-react';
 import { useReportStore } from '../modules/report/reportStore';
 import { useConversationStore } from '../modules/conversation/conversationStore';
 import { useTeachingStore } from '../modules/teaching/teachingStore';
 import { useTranslation } from '../modules/i18n/languageStore';
+import { translations } from '../modules/i18n/translations';
+import { personaVoicePlayer } from '../modules/audio/personaVoicePlayer';
+import { buildFeedbackSpeechSegments } from '../modules/report/feedbackSpeech';
+import { DiagnosticRetryCard } from './DiagnosticRetryCard';
 import { useAuthStore } from '../modules/auth/authStore';
 import { isPaidUserPlan, getActivePlanDisplayLabel } from '../modules/auth/planUtils';
 import { useNavigationStore } from '../modules/navigation/navigationStore';
@@ -43,8 +49,15 @@ export const StudentReportModal: React.FC = () => {
   useScrollLock(isModalOpen);
 
   const startSession = useConversationStore((s) => s.startSession);
+  const stopSession = useConversationStore((s) => s.stopSession);
+  const convStatus = useConversationStore((s) => s.status);
+  const persona = useTeachingStore((s) => s.persona);
   const setCustomExerciseScenario = useTeachingStore((s) => s.setCustomExerciseScenario);
-  const { t, isEs } = useTranslation();
+  const { lang, isEs } = useTranslation();
+  const reportLang = currentReport?.feedbackLanguage || lang || 'es';
+  const reportIsEs = reportLang === 'es';
+  const modalCopy = translations[reportLang].studentModal;
+  const reportStrings = translations[reportLang].report;
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const user = useAuthStore((s) => s.user);
   const openAuthModal = useAuthStore((s) => s.openAuthModal);
@@ -52,14 +65,48 @@ export const StudentReportModal: React.FC = () => {
   const setActiveView = useNavigationStore((s) => s.setActiveView);
   const hasPaidPlan = isAuthenticated && isPaidUserPlan(user);
 
-  const handleGoToMyPath = () => {
+  const [voiceState, setVoiceState] = React.useState(() => personaVoicePlayer.getState());
+  const [summaryAudioActive, setSummaryAudioActive] = React.useState(false);
+  const [audioUnavailable, setAudioUnavailable] = React.useState(false);
+
+  useEffect(() => {
+    const unsubscribe = personaVoicePlayer.subscribe((nextState) => {
+      setVoiceState(nextState);
+      if (nextState.status === 'idle' || nextState.status === 'error') {
+        setSummaryAudioActive(false);
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    setAudioUnavailable(false);
+    setSummaryAudioActive(false);
+  }, [currentReport?.id]);
+
+  useEffect(() => {
+    if (!isModalOpen) {
+      personaVoicePlayer.stop();
+      setSummaryAudioActive(false);
+    }
+  }, [isModalOpen]);
+
+  const handleCloseModal = () => {
+    if (convStatus === 'connected' || convStatus === 'connecting' || convStatus === 'requesting_token') {
+      stopSession({ skipGlobalReport: true });
+    }
+    personaVoicePlayer.disconnect();
     dismissReport();
+  };
+
+  const handleGoToMyPath = () => {
+    handleCloseModal();
     setActiveView('map');
   };
 
   const handleSaveScoreAndUnlock = () => {
     updateUserStats(cefrBand, overallScore);
-    dismissReport();
+    handleCloseModal();
     openAuthModal('signup');
   };
 
@@ -67,12 +114,12 @@ export const StudentReportModal: React.FC = () => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isModalOpen) {
-        dismissReport();
+        handleCloseModal();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isModalOpen, dismissReport]);
+  }, [isModalOpen, convStatus]);
 
   if (!isModalOpen) {
     return null;
@@ -128,7 +175,7 @@ export const StudentReportModal: React.FC = () => {
       aria-labelledby="student-report-title"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isGenerating) {
-          dismissReport();
+          handleCloseModal();
         }
       }}
     >
@@ -140,21 +187,25 @@ export const StudentReportModal: React.FC = () => {
         className="relative w-full max-w-2xl max-h-[88dvh] overflow-y-auto overscroll-contain rounded-[var(--radius-container)] p-4 sm:p-5 box-border bg-[#FAFAFA] text-[#1A3153] dark:bg-[#132642] dark:text-[#FAFAFA] border border-[#A7C7E7] dark:border-[#A7C7E7]/30 shadow-2xl flex flex-col my-auto"
       >
         {/* Top Header Bar */}
-        <div className="flex items-center justify-between px-6 py-4 bg-gradient-to-r from-[#1A3153] to-[#12223a] text-[#FAFAFA] border-b border-[#A7C7E7]/30">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-full bg-[#E09B30]/20 border border-[#E09B30] flex items-center justify-center text-[#E09B30]">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4 bg-gradient-to-r from-[#1A3153] to-[#12223a] text-[#FAFAFA] border-b border-[#A7C7E7]/30">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-[#E09B30]/20 border border-[#E09B30] flex items-center justify-center text-[#E09B30] shrink-0">
               <Sparkles size={16} />
             </div>
-            <div>
+            <div className="min-w-0">
               <h2
                 id="student-report-title"
-                className="font-montserrat font-bold text-base sm:text-lg tracking-tight"
+                className="font-montserrat font-bold text-base sm:text-lg tracking-tight truncate"
               >
-                {t.studentModal.title}
+                {modalCopy.title}
               </h2>
               {currentReport && (
-                <p className="text-xs text-[#A7C7E7]">
-                  {currentReport.scenarioTitle} • {currentReport.scenarioCategory}
+                <p className="text-xs text-[#A7C7E7] truncate">
+                  {currentReport.scenarioTitle === 'Diagnostic Placement Test'
+                    ? reportIsEs
+                      ? 'Diagnóstico hablado (90 s) • Resultado orientativo'
+                      : '90s Spoken Diagnostic • Estimated Result'
+                    : currentReport.scenarioTitle}
                 </p>
               )}
             </div>
@@ -162,16 +213,16 @@ export const StudentReportModal: React.FC = () => {
 
           <button
             id="close-student-report-btn"
-            onClick={dismissReport}
-            className="w-8 h-8 rounded-full flex items-center justify-center text-[#A7C7E7] hover:text-[#FAFAFA] hover:bg-[#FAFAFA]/10 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E09B30]"
-            aria-label={t.studentModal.closeBtn}
+            onClick={handleCloseModal}
+            className="w-9 h-9 rounded-full flex items-center justify-center text-[#A7C7E7] hover:text-[#FAFAFA] hover:bg-[#FAFAFA]/10 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E09B30] shrink-0"
+            aria-label={modalCopy.closeBtn}
           >
             <X size={18} />
           </button>
         </div>
 
         {/* Modal Body Content */}
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-4">
+        <div className="p-4 sm:p-6 overflow-y-auto space-y-4">
           {/* 1. Loading State */}
           {isGenerating && (
             <div
@@ -186,10 +237,10 @@ export const StudentReportModal: React.FC = () => {
               </div>
               <div className="max-w-md space-y-2">
                 <h3 className="font-montserrat font-bold text-lg text-[#1A3153] dark:text-[#FAFAFA]">
-                  {t.studentModal.analyzingTitle}
+                  {modalCopy.analyzingTitle}
                 </h3>
                 <p className="font-inter text-sm text-[#4A5568] dark:text-[#A7C7E7] leading-relaxed">
-                  {t.studentModal.analyzingSubtitle}
+                  {modalCopy.analyzingSubtitle}
                 </p>
               </div>
             </div>
@@ -206,10 +257,10 @@ export const StudentReportModal: React.FC = () => {
               </div>
               <div className="max-w-md space-y-2">
                 <h3 className="font-montserrat font-bold text-lg text-[#1A3153] dark:text-[#FAFAFA]">
-                  {t.studentModal.tooShortTitle}
+                  {modalCopy.tooShortTitle}
                 </h3>
                 <p className="font-inter text-sm text-[#4A5568] dark:text-[#A7C7E7] leading-relaxed">
-                  {tooShortNotice || t.studentModal.tooShortDesc}
+                  {tooShortNotice || modalCopy.tooShortDesc}
                 </p>
               </div>
             </div>
@@ -226,14 +277,14 @@ export const StudentReportModal: React.FC = () => {
               </div>
               <div className="max-w-md space-y-2">
                 <h3 className="font-montserrat font-bold text-lg text-red-700 dark:text-red-300">
-                  {t.studentModal.errorTitle}
+                  {modalCopy.errorTitle}
                 </h3>
                 <p className="font-inter text-sm text-[#4A5568] dark:text-[#A7C7E7] leading-relaxed">
                   {error}
                 </p>
                 {isRateLimited && (
                   <p className="text-xs text-[#9A6515] dark:text-[#E09B30] font-medium">
-                    {t.report.rateLimitTitle}
+                    {reportStrings.rateLimitTitle}
                   </p>
                 )}
               </div>
@@ -243,7 +294,7 @@ export const StudentReportModal: React.FC = () => {
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full font-montserrat font-bold text-xs uppercase tracking-wider bg-[#1A3153] text-[#FAFAFA] hover:bg-[#12223a] dark:bg-[#E09B30] dark:text-[#091326] dark:hover:bg-[#ECAA41] transition-all"
               >
                 <RefreshCw size={14} />
-                <span>{t.studentModal.retryBtn}</span>
+                <span>{modalCopy.retryBtn}</span>
               </button>
             </div>
           )}
@@ -251,70 +302,138 @@ export const StudentReportModal: React.FC = () => {
           {/* 4. Complete Analytical Report Content */}
           {!isGenerating && !tooShortNotice && !error && currentReport && (
             <>
-              {/* Overall CEFR Score & Band Card */}
+              {/* Overall Estimated CEFR Score & Band Card */}
               <div
                 id="cefr-overall-score-card"
-                className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-[#1A3153] via-[#1A3153] to-[#12223a] text-[#FAFAFA] border border-[#A7C7E7]/30 shadow-md flex flex-col sm:flex-row items-center justify-between gap-4"
+                className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-[#1A3153] via-[#1A3153] to-[#12223a] text-[#FAFAFA] border border-[#A7C7E7]/30 shadow-md flex flex-col gap-3"
               >
-                <div className="flex items-center gap-4">
-                  <div className="relative flex items-center justify-center w-20 h-20 rounded-2xl bg-[#FAFAFA]/10 border-2 border-[#E09B30] shadow-inner">
-                    <span className="font-montserrat font-extrabold text-3xl text-[#FAFAFA]">
-                      {overallScore}
-                    </span>
-                    <span className="absolute bottom-1.5 text-[9px] uppercase tracking-wider font-semibold text-[#A7C7E7]">
-                      / 100
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className="block text-[11px] font-montserrat font-bold uppercase tracking-wider text-[#A7C7E7] mb-1">
-                      {t.studentModal.overallScore}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span className="px-3 py-1 rounded-full bg-[#E09B30] text-[#1A3153] text-sm font-montserrat font-extrabold tracking-wider shadow-sm">
-                        CEFR {cefrBand}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-4">
+                    <div className="relative flex items-center justify-center w-20 h-20 rounded-2xl bg-[#FAFAFA]/10 border-2 border-[#E09B30] shadow-inner shrink-0">
+                      <span className="font-montserrat font-extrabold text-3xl text-[#FAFAFA]">
+                        {overallScore}
                       </span>
-                      <span className="text-xs text-[#FAFAFA]/90 font-medium">
-                        {currentReport.level}
+                      <span className="absolute bottom-1.5 text-[9px] uppercase tracking-wider font-semibold text-[#A7C7E7]">
+                        / 100
                       </span>
                     </div>
+
+                    <div className="space-y-1.5">
+                      <span className="block text-[11px] font-montserrat font-bold uppercase tracking-wider text-[#A7C7E7]">
+                        {modalCopy.cefrLevel}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          id="estimated-cefr-badge"
+                          className="px-3 py-1 rounded-full bg-[#E09B30] text-[#091326] text-xs sm:text-sm font-montserrat font-extrabold tracking-wide shadow-sm"
+                        >
+                          {reportIsEs ? `Nivel MCER estimado: ${cefrBand}` : `Estimated CEFR level: ${cefrBand}`}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#A7C7E7]">
+                    <span className="flex items-center gap-1.5 bg-[#FAFAFA]/10 px-3 py-1 rounded-full border border-[#A7C7E7]/25">
+                      <Clock size={12} className="text-[#E09B30]" />
+                      <strong>{currentReport.stats.durationFormatted}</strong>
+                    </span>
+                    <span className="flex items-center gap-1.5 bg-[#FAFAFA]/10 px-3 py-1 rounded-full border border-[#A7C7E7]/25">
+                      <MessageSquare size={12} className="text-[#E09B30]" />
+                      <strong>{currentReport.stats.learnerWords} {modalCopy.wordsSpoken}</strong>
+                    </span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 text-xs text-[#A7C7E7]">
-                  <span className="flex items-center gap-1.5 bg-[#FAFAFA]/10 px-3 py-1 rounded-full border border-[#A7C7E7]/25">
-                    <Clock size={12} className="text-[#E09B30]" />
-                    <strong>{currentReport.stats.durationFormatted}</strong>
-                  </span>
-                  <span className="flex items-center gap-1.5 bg-[#FAFAFA]/10 px-3 py-1 rounded-full border border-[#A7C7E7]/25">
-                    <MessageSquare size={12} className="text-[#E09B30]" />
-                    <strong>{currentReport.stats.learnerWords} {t.studentModal.wordsSpoken}</strong>
-                  </span>
-                </div>
+                {currentReport.levelExplanation && (
+                  <p className="font-inter text-xs text-[#A7C7E7] leading-relaxed border-t border-[#A7C7E7]/20 pt-2.5">
+                    {currentReport.levelExplanation}
+                  </p>
+                )}
               </div>
 
-              {/* Summary Description */}
-              <div className="bg-[#1A3153]/5 dark:bg-[#0d1829] rounded-xl p-3.5 border border-[#A7C7E7]/40 dark:border-[#A7C7E7]/25">
+              {/* Summary Description + Optional Hear Feedback Button */}
+              <div className="bg-[#1A3153]/5 dark:bg-[#0d1829] rounded-xl p-3.5 border border-[#A7C7E7]/40 dark:border-[#A7C7E7]/25 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-montserrat font-bold uppercase tracking-wider text-[#9A6515] dark:text-[#E09B30]">
+                    {reportIsEs ? 'Resumen de tu muestra' : 'Sample summary'}
+                  </span>
+                  <button
+                    type="button"
+                    id="listen-report-summary-btn"
+                    onClick={() => {
+                      if (summaryAudioActive && (voiceState.status === 'loading' || voiceState.status === 'speaking')) {
+                        personaVoicePlayer.stop();
+                        setSummaryAudioActive(false);
+                        return;
+                      }
+                      const segments = buildFeedbackSpeechSegments(currentReport, reportLang);
+                      setAudioUnavailable(false);
+                      setSummaryAudioActive(true);
+                      void personaVoicePlayer.speakSegments(segments, persona, {
+                        onAudioUnavailable: () => {
+                          setSummaryAudioActive(false);
+                          setAudioUnavailable(true);
+                        },
+                      });
+                    }}
+                    className="min-h-[34px] px-3 py-1 rounded-full bg-[#FFFFFF] dark:bg-[#1A3153] border border-[#1A3153]/20 dark:border-[#A7C7E7]/30 text-[11px] font-montserrat font-bold text-[#1A3153] dark:text-[#FAFAFA] inline-flex items-center gap-1.5 cursor-pointer hover:border-[#E09B30]"
+                  >
+                    {summaryAudioActive && (voiceState.status === 'loading' || voiceState.status === 'speaking') ? (
+                      <>
+                        <Square size={12} className="text-[#9A6515] dark:text-[#E09B30]" aria-hidden="true" />
+                        <span>{reportIsEs ? 'Detener audio' : 'Stop audio'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 size={13} className="text-[#9A6515] dark:text-[#E09B30]" aria-hidden="true" />
+                        <span>{reportIsEs ? 'Escuchar resumen' : 'Hear feedback'}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                {audioUnavailable && (
+                  <p className="font-inter text-[11px] text-[#9A6515] dark:text-[#E09B30]">
+                    {reportIsEs
+                      ? 'El audio no está disponible en este momento. Tu devolución completa sigue visible aquí.'
+                      : 'Audio playback is unavailable right now. Your full written feedback stays below.'}
+                  </p>
+                )}
                 <p className="font-inter text-xs sm:text-sm text-[#1A3153] dark:text-[#FAFAFA] leading-relaxed">
                   {currentReport.summary}
                 </p>
+                {currentReport.strengths && currentReport.strengths.length > 0 && (
+                  <ul className="space-y-1 pt-1 border-t border-[#A7C7E7]/25 text-xs text-[#334155] dark:text-[#A7C7E7]">
+                    {currentReport.strengths.map((str, i) => (
+                      <li key={i} className="flex items-start gap-1.5">
+                        <CheckCircle2 size={13} className="text-[#10b981] shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>{str}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
+
+              {/* Single-Use Optional Diagnostic Retry Card */}
+              <DiagnosticRetryCard report={currentReport} />
 
               {/* 4 CEFR Competency Sub-Scores Progress Bars */}
               <div className="p-4 rounded-2xl bg-[#FAFAFA] dark:bg-[#0d1829] border border-[#A7C7E7] dark:border-[#A7C7E7]/25 shadow-xs space-y-3">
                 <div className="flex items-center justify-between border-b border-[#A7C7E7]/30 dark:border-[#A7C7E7]/20 pb-2">
                   <h3 className="font-montserrat font-bold text-xs uppercase tracking-wider text-[#1A3153] dark:text-[#FAFAFA] flex items-center gap-1.5">
                     <BarChart3 size={15} className="text-[#E09B30]" />
-                    <span>{t.studentModal.competenciesTitle}</span>
+                    <span>{modalCopy.competenciesTitle}</span>
                   </h3>
-                  <span className="text-[11px] text-[#4A5568] dark:text-[#A7C7E7] font-semibold">CEFR Rubric</span>
+                  <span className="text-[11px] text-[#4A5568] dark:text-[#A7C7E7] font-semibold">
+                    {reportIsEs ? 'Escala MCER' : 'CEFR Scale'}
+                  </span>
                 </div>
 
                 <div className="space-y-2.5">
                   {/* 1. Discourse Fluency */}
                   <div>
                     <div className="flex justify-between text-xs mb-1">
-                      <span className="font-medium text-[#1A3153] dark:text-[#FAFAFA]">{t.studentModal.discourseFluency}</span>
+                      <span className="font-medium text-[#1A3153] dark:text-[#FAFAFA]">{modalCopy.discourseFluency}</span>
                       <strong className="text-[#1A3153] dark:text-[#FAFAFA]">{competencies.discourseFluency}/100</strong>
                     </div>
                     <div className="w-full bg-slate-200 dark:bg-[#1A3153] rounded-full h-2 overflow-hidden">
@@ -328,7 +447,7 @@ export const StudentReportModal: React.FC = () => {
                   {/* 2. Syntactic Control */}
                   <div>
                     <div className="flex justify-between text-xs mb-1">
-                      <span className="font-medium text-[#1A3153] dark:text-[#FAFAFA]">{t.studentModal.syntacticControl}</span>
+                      <span className="font-medium text-[#1A3153] dark:text-[#FAFAFA]">{modalCopy.syntacticControl}</span>
                       <strong className="text-[#1A3153] dark:text-[#FAFAFA]">{competencies.syntacticControl}/100</strong>
                     </div>
                     <div className="w-full bg-slate-200 dark:bg-[#1A3153] rounded-full h-2 overflow-hidden">
@@ -342,7 +461,7 @@ export const StudentReportModal: React.FC = () => {
                   {/* 3. Lexical Precision */}
                   <div>
                     <div className="flex justify-between text-xs mb-1">
-                      <span className="font-medium text-[#1A3153] dark:text-[#FAFAFA]">{t.studentModal.lexicalPrecision}</span>
+                      <span className="font-medium text-[#1A3153] dark:text-[#FAFAFA]">{modalCopy.lexicalPrecision}</span>
                       <strong className="text-[#1A3153] dark:text-[#FAFAFA]">{competencies.lexicalPrecision}/100</strong>
                     </div>
                     <div className="w-full bg-slate-200 dark:bg-[#1A3153] rounded-full h-2 overflow-hidden">
@@ -356,7 +475,7 @@ export const StudentReportModal: React.FC = () => {
                   {/* 4. Phonological Control */}
                   <div>
                     <div className="flex justify-between text-xs mb-1">
-                      <span className="font-medium text-[#1A3153] dark:text-[#FAFAFA]">{t.studentModal.phonologicalControl}</span>
+                      <span className="font-medium text-[#1A3153] dark:text-[#FAFAFA]">{modalCopy.phonologicalControl}</span>
                       <strong className="text-[#1A3153] dark:text-[#FAFAFA]">{competencies.phonologicalControl}/100</strong>
                     </div>
                     <div className="w-full bg-slate-200 dark:bg-[#1A3153] rounded-full h-2 overflow-hidden">
@@ -374,7 +493,7 @@ export const StudentReportModal: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <h3 className="font-montserrat font-bold text-xs uppercase tracking-wider text-[#1A3153] dark:text-[#FAFAFA] flex items-center gap-1.5">
                     <Sparkles size={14} className="text-[#E09B30]" />
-                    <span>{t.studentModal.recastsTitle}</span>
+                    <span>{modalCopy.recastsTitle}</span>
                   </h3>
                   <span className="text-[11px] text-[#4A5568] dark:text-[#A7C7E7] font-medium">
                     {topErrors.length > 0 ? `${topErrors.length} / 3` : ''}
@@ -392,7 +511,7 @@ export const StudentReportModal: React.FC = () => {
                           {/* What you said */}
                           <div className="p-2.5 rounded-lg bg-slate-100 border border-slate-200 text-[#4A5568] dark:bg-[#1A3153]/60 dark:border-[#A7C7E7]/20 dark:text-[#A7C7E7]">
                             <span className="block text-[9px] font-montserrat font-bold uppercase tracking-wider text-[#4A5568]/80 dark:text-[#A7C7E7]/80 mb-0.5">
-                              {t.studentModal.whatYouSaid}
+                              {modalCopy.whatYouSaid}
                             </span>
                             <span className="italic line-through decoration-red-400">
                               "{err.original}"
@@ -403,7 +522,7 @@ export const StudentReportModal: React.FC = () => {
                           <div className="p-2.5 rounded-lg bg-[#E09B30]/10 border-2 border-[#E09B30] text-[#1A3153] dark:text-[#FAFAFA] font-semibold">
                             <span className="block text-[9px] font-montserrat font-bold uppercase tracking-wider text-[#9A6515] dark:text-[#E09B30] mb-0.5 flex items-center gap-1">
                               <Sparkles size={9} />
-                              {t.studentModal.alternativeHeading}
+                              {modalCopy.alternativeHeading}
                             </span>
                             <span>"{err.corrected}"</span>
                           </div>
@@ -423,10 +542,10 @@ export const StudentReportModal: React.FC = () => {
                     <CheckCircle2 size={16} className="text-emerald-600 dark:text-emerald-300 flex-shrink-0" />
                     <div>
                       <strong className="block font-semibold">
-                        {t.studentModal.noErrorsTitle}
+                        {modalCopy.noErrorsTitle}
                       </strong>
                       <span className="text-[11px] text-emerald-700 dark:text-emerald-300">
-                        {t.studentModal.noErrorsDesc}
+                        {modalCopy.noErrorsDesc}
                       </span>
                     </div>
                   </div>
@@ -458,7 +577,7 @@ export const StudentReportModal: React.FC = () => {
                       className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full font-montserrat font-bold text-xs uppercase tracking-wider bg-[#E09B30] text-[#091326] hover:bg-[#ECAA41] transition-all cursor-pointer"
                     >
                       <Target size={14} aria-hidden="true" />
-                      <span>{isEs ? 'Ir al Mapa Interactivo' : 'Go to Interactive Map'}</span>
+                      <span>{reportIsEs ? 'Ir al Mapa Interactivo' : 'Go to Interactive Map'}</span>
                     </button>
                   </div>
                 </div>
@@ -472,7 +591,7 @@ export const StudentReportModal: React.FC = () => {
                       <div className="flex items-center gap-2">
                         <span className="w-2.5 h-2.5 rounded-full bg-[#E09B30] animate-ping" />
                         <span className="text-[10px] font-montserrat font-bold uppercase tracking-widest text-[#E09B30]">
-                          {t.studentModal.recommendedPlanTitle}
+                          {modalCopy.recommendedPlanTitle}
                         </span>
                       </div>
                       <span className="text-xs font-montserrat font-bold px-2.5 py-0.5 rounded-full bg-[#E09B30]/20 text-[#E09B30] border border-[#E09B30]/40">
@@ -496,7 +615,7 @@ export const StudentReportModal: React.FC = () => {
                         onClick={() => handleEnrollInPlan(plan.whatsappMessage)}
                         className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full font-montserrat font-bold text-xs uppercase tracking-wider bg-[#E09B30] text-[#091326] hover:bg-[#ECAA41] transition-all shadow-md shadow-[#E09B30]/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E09B30]"
                       >
-                        <span>{isEs ? `Inscribirme al ${plan.name}` : `Enroll in ${plan.name}`}</span>
+                        <span>{reportIsEs ? `Inscribirme al ${plan.name}` : `Enroll in ${plan.name}`}</span>
                         <ExternalLink size={13} />
                       </button>
 
@@ -504,7 +623,7 @@ export const StudentReportModal: React.FC = () => {
                         onClick={() => handleEnrollInPlan()}
                         className="w-full sm:w-auto text-xs text-[#A7C7E7] hover:text-[#FAFAFA] hover:underline font-medium py-1 px-3"
                       >
-                        {t.studentModal.explorePlansBtn}
+                        {modalCopy.explorePlansBtn}
                       </button>
                     </div>
                   </div>
@@ -517,7 +636,7 @@ export const StudentReportModal: React.FC = () => {
                 <div className="p-3 rounded-xl bg-[#FAFAFA] dark:bg-[#0d1829] border border-[#A7C7E7] dark:border-[#A7C7E7]/25 space-y-1.5">
                   <span className="block font-montserrat font-bold text-xs uppercase tracking-wider text-[#1A3153] dark:text-[#FAFAFA] flex items-center gap-1.5">
                     <BookOpen size={12} className="text-[#E09B30]" />
-                    {t.studentModal.vocabTitle}
+                    {modalCopy.vocabTitle}
                   </span>
                   {vocabItems.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5 pt-0.5">
@@ -533,7 +652,7 @@ export const StudentReportModal: React.FC = () => {
                     </div>
                   ) : (
                     <p className="text-[11px] text-[#4A5568] dark:text-[#A7C7E7] italic pt-0.5">
-                      {t.studentModal.noVocabDesc}
+                      {modalCopy.noVocabDesc}
                     </p>
                   )}
                 </div>
@@ -542,7 +661,7 @@ export const StudentReportModal: React.FC = () => {
                 <div className="p-3 rounded-xl bg-gradient-to-br from-[#E09B30]/10 to-[#E09B30]/5 dark:bg-[#0d1829] border border-[#E09B30]/40 space-y-1.5">
                   <span className="block font-montserrat font-bold text-xs uppercase tracking-wider text-[#9A6515] dark:text-[#E09B30] flex items-center gap-1.5">
                     <Award size={12} />
-                    {t.studentModal.nextStepTitle}
+                    {modalCopy.nextStepTitle}
                   </span>
                   <p className="font-inter text-xs text-[#1A3153] dark:text-[#FAFAFA] font-medium leading-relaxed">
                     {currentReport.nextExercise}
@@ -554,13 +673,13 @@ export const StudentReportModal: React.FC = () => {
         </div>
 
         {/* Modal Actions Footer */}
-        <div className="px-6 py-3.5 bg-slate-100 dark:bg-[#0d1829] border-t border-[#A7C7E7]/30 dark:border-[#A7C7E7]/20 flex flex-col-reverse sm:flex-row items-center justify-between gap-3">
+        <div className="px-4 sm:px-6 py-3.5 bg-slate-100 dark:bg-[#0d1829] border-t border-[#A7C7E7]/30 dark:border-[#A7C7E7]/20 flex flex-col-reverse sm:flex-row items-center justify-between gap-3">
           <button
             id="close-student-report-footer-btn"
-            onClick={dismissReport}
+            onClick={handleCloseModal}
             className="w-full sm:w-auto px-6 py-2 rounded-full font-montserrat font-semibold text-xs uppercase tracking-wider border border-[#A7C7E7] dark:border-[#A7C7E7]/35 text-[#4A5568] dark:text-[#A7C7E7] hover:bg-slate-200 hover:text-[#1A3153] dark:hover:bg-[#1A3153] dark:hover:text-[#FAFAFA] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1A3153] dark:focus-visible:ring-[#E09B30]"
           >
-            {t.studentModal.closeBtn}
+            {modalCopy.closeBtn}
           </button>
 
           <div className="w-full sm:w-auto flex flex-col sm:flex-row items-center gap-2.5">
@@ -572,7 +691,7 @@ export const StudentReportModal: React.FC = () => {
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2 rounded-full font-montserrat font-bold text-xs uppercase tracking-wider bg-[#E09B30] text-[#1A3153] hover:bg-[#c88624] hover:text-[#FAFAFA] transition-all duration-200 shadow-md shadow-[#E09B30]/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E09B30] cursor-pointer"
               >
                 <Sparkles size={14} />
-                <span>{t.authModal.saveScoreAndUnlock}</span>
+                <span>{translations[reportLang].authModal.saveScoreAndUnlock}</span>
               </button>
             )}
 
@@ -587,7 +706,7 @@ export const StudentReportModal: React.FC = () => {
                 }`}
               >
                 <Play size={13} fill="currentColor" />
-                <span>{t.studentModal.practiceAgainBtn}</span>
+                <span>{modalCopy.practiceAgainBtn}</span>
               </button>
             )}
           </div>

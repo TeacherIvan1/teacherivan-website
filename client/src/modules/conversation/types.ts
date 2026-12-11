@@ -18,6 +18,13 @@ export interface ConversationMessage {
   isInterrupted?: boolean; // True if this message was interrupted by user speech
 }
 
+export interface StartSessionOptions {
+  preserveReport?: boolean;
+  tokenPurpose?: 'conversation' | 'lesson_voice';
+  customInstruction?: string;
+  skipQuotaSync?: boolean;
+}
+
 export interface ConversationState {
   status: SessionStatus;
   tokenInfo: EphemeralTokenPayload | null;
@@ -28,14 +35,16 @@ export interface ConversationState {
   isTutorSpeaking: boolean;
   isUserSpeaking: boolean;
   isThinking?: boolean;
+  isFinishingDiagnostic?: boolean;
   isMuted: boolean;
   isReconnecting: boolean;
   latencyStats: LatencyStats;
   lastTurnStages?: StageLatencyMetrics | null;
 
   // Actions
-  startSession: (model?: string) => Promise<void>;
+  startSession: (model?: string, options?: StartSessionOptions) => Promise<void>;
   stopSession: (options?: { skipGlobalReport?: boolean }) => void;
+  finishDiagnosticGracefully: () => void;
   resetSession: () => void;
   toggleMute: () => void;
   addMessage: (role: 'user' | 'assistant' | 'system', content: string) => void;

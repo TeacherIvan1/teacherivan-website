@@ -26,6 +26,14 @@ export interface GeminiLiveCallbacks {
   onClose?: (code: number, reason: string) => void;
 }
 
+export const GEMINI_LIVE_VAD_CONFIG = {
+  disabled: false,
+  startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
+  endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
+  prefixPaddingMs: 200,
+  silenceDurationMs: 1500,
+} as const;
+
 export class GeminiLiveClient {
   private ws: WebSocket | null = null;
   private isConnected: boolean = false;
@@ -145,12 +153,9 @@ export class GeminiLiveClient {
             outputAudioTranscription: {},
             realtimeInputConfig: {
               automaticActivityDetection: {
-                disabled: false,
-                startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
-                endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
-                prefixPaddingMs: 150,
-                silenceDurationMs: 350,
+                ...GEMINI_LIVE_VAD_CONFIG,
               },
+              activityHandling: 'START_OF_ACTIVITY_INTERRUPTS',
             },
           },
         };

@@ -28,6 +28,27 @@ export interface RecommendedPlan {
   whatsappMessage?: string;
 }
 
+export type FeedbackLanguage = 'es' | 'en';
+export type TranscriptConfidence = 'high' | 'uncertain';
+
+export interface PracticeFocus {
+  mode: 'correction' | 'polite_upgrade' | 'practice_phrase';
+  originalEn?: string;
+  correctedEn?: string;
+  targetPhraseEn: string;
+  explanation: string;
+  followUpQuestionEn: string;
+  modelAnswerEn: string;
+}
+
+export interface DiagnosticRetryResult {
+  appliedTarget: boolean;
+  feedback: string;
+  modelAnswerEn: string;
+  feedbackLanguage: FeedbackLanguage;
+  generatedBy: 'gemini' | 'fallback';
+}
+
 export interface SessionReport {
   id: string;
   createdAt: string;
@@ -35,6 +56,10 @@ export interface SessionReport {
   scenarioCategory: string;
   level: string;
   correctionMode: string;
+  feedbackLanguage?: FeedbackLanguage;
+  levelExplanation?: string;
+  transcriptConfidence?: TranscriptConfidence;
+  practiceFocus?: PracticeFocus;
   summary: string;
   strengths: string[];
   topErrors: ReportTopError[];
@@ -64,6 +89,23 @@ export interface ReportRequestPayload {
     targetGrammar?: string[];
   };
   durationSeconds: number;
+  feedbackLanguage?: FeedbackLanguage;
+  isDiagnostic?: boolean;
+}
+
+export interface DiagnosticRetryRequest {
+  targetPhraseEn: string;
+  originalEn?: string;
+  correctedEn?: string;
+  followUpQuestionEn: string;
+  learnerAnswerEn: string;
+  feedbackLanguage: FeedbackLanguage;
+}
+
+export interface DiagnosticRetryApiResponse {
+  success: boolean;
+  result?: DiagnosticRetryResult;
+  error?: string;
 }
 
 export interface ReportApiResponse {

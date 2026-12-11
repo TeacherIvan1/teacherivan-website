@@ -17,6 +17,12 @@ import { useConversationStore } from '../modules/conversation/conversationStore'
 import { useTeachingStore } from '../modules/teaching/teachingStore';
 import { useTranslation } from '../modules/i18n/languageStore';
 import { useAuthStore } from '../modules/auth/authStore';
+import { fetchSessionQuota } from '../modules/auth/tokenService';
+import {
+  formatQuotaBadgeLabel,
+  formatQuotaResetNote,
+  QuotaStatus,
+} from '../modules/auth/quotaDisplay';
 import { useTheme } from '../modules/theme/ThemeContext';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { ChibiAvatar, AvatarMood } from './ChibiAvatar';
@@ -43,9 +49,9 @@ const LEVEL_OPTIONS = [
 ] as const;
 
 export const MobileVoiceCockpit: React.FC<MobileVoiceCockpitProps> = ({ onBack }) => {
-  const { isEs, t } = useTranslation();
+  const { isEs, lang, t } = useTranslation();
   const { isDark } = useTheme();
-  const { isAuthenticated, openAuthModal, checkAndIncrementSessionQuota } = useAuthStore();
+  const { isAuthenticated, user, openAuthModal } = useAuthStore();
   const {
     status,
     messages,
@@ -53,11 +59,17 @@ export const MobileVoiceCockpit: React.FC<MobileVoiceCockpitProps> = ({ onBack }
     isTutorSpeaking,
     isUserSpeaking,
     isThinking,
+    isFinishingDiagnostic,
+    sessionStartTime,
     errorMessage,
     startSession,
     stopSession,
+    finishDiagnosticGracefully,
     clearError,
   } = useConversationStore();
+
+  const [quotaStatus, setQuotaStatus] = useState<QuotaStatus>({ status: 'loading' });
+  const diagnosticAutoTriggeredRef = React.useRef(false);
 
   const {
     persona,
@@ -70,6 +82,30 @@ export const MobileVoiceCockpit: React.FC<MobileVoiceCockpitProps> = ({ onBack }
     setCorrectionMode,
     selectScenario,
   } = useTeachingStore();
+
+  const refreshQuota = React.useCallback(async () => {
+    const next = await fetchSessionQuota();
+    setQuotaStatus(next);
+  }, []);
+
+  useEffect(() => {
+    void refreshQuota();
+  }, [refreshQuota, isAuthenticated, user?.id, user?.plan, status]);
+
+  useEffect(() => {
+    if (status !== 'connected' || !sessionStartTime || selectedScenarioId !== 'diagnostic-placement') {
+      diagnosticAutoTriggeredRef.current = false;
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const secs = Math.floor((Date.now() - sessionStartTime) / 1000);
+      if (secs >= 90 && !diagnosticAutoTriggeredRef.current) {
+        diagnosticAutoTriggeredRef.current = true;
+        finishDiagnosticGracefully();
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [status, sessionStartTime, selectedScenarioId, finishDiagnosticGracefully]);
 
   const [activeSheet, setActiveSheet] = useState<BottomSheetType>(null);
   const [quotaNotice, setQuotaNotice] = useState<string | null>(null);
@@ -155,12 +191,12 @@ export const MobileVoiceCockpit: React.FC<MobileVoiceCockpitProps> = ({ onBack }
       void startSession();
       return;
     }
-    const quota = checkAndIncrementSessionQuota();
-    if (!quota.allowed) {
+    if (quotaStatus.status === 'ready' && quotaStatus.remaining === 0) {
+      const resetNote = formatQuotaResetNote(quotaStatus, lang);
       setQuotaNotice(
         isEs
-          ? `Límite diario alcanzado (${quota.used}/${quota.max}). Mejora tu plan por WhatsApp.`
-          : `Daily limit reached (${quota.used}/${quota.max}). Upgrade via WhatsApp.`
+          ? `Sin intentos gratis hoy. ${resetNote} Crea tu cuenta o escribe a Teacher Ivan.`
+          : `No free attempts left today. ${resetNote} Sign up or message Teacher Ivan.`
       );
       return;
     }
@@ -168,7 +204,9 @@ export const MobileVoiceCockpit: React.FC<MobileVoiceCockpitProps> = ({ onBack }
       tutor: persona === 'emma' ? 'emma' : 'ivan',
       level,
     });
-    startSession();
+    void startSession().finally(() => {
+      void refreshQuota();
+    });
   };
 
   const handleSelectLevel = (id: (typeof LEVEL_OPTIONS)[number]['id']) => {
@@ -282,7 +320,23 @@ export const MobileVoiceCockpit: React.FC<MobileVoiceCockpitProps> = ({ onBack }
       </div>
 
       {/* ZONE 2: Centered Animated SVG Animal Mascot & Live Feedback Stage (flex-1 min-h-0) */}
-      <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2.5 py-1.5">
+      <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2 py-1">
+        {!isStoreApp && (
+          <div
+            id="mobile-cockpit-quota-badge"
+            className={`px-3 py-1 rounded-full text-[11px] font-montserrat font-bold border ${
+              isDark
+                ? 'bg-[#132642] text-[#A7C7E7] border-[#A7C7E7]/25'
+                : 'bg-[#EEF3F8] text-[#1A3153] border-[#1A3153]/15'
+            }`}
+          >
+            {isFinishingDiagnostic
+              ? isEs
+                ? 'Guardando tu última respuesta...'
+                : 'Saving your final answer...'
+              : formatQuotaBadgeLabel(quotaStatus, lang)}
+          </div>
+        )}
         {/* Reactive Circular Acoustic Halo + Animated Golden Retriever Ivan / Tabby Kitten Emma */}
         <div className="relative flex items-center justify-center">
           <div

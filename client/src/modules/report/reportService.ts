@@ -3,9 +3,12 @@ import {
   ReportApiResponse,
   SessionReport,
   ReportStats,
+  DiagnosticRetryRequest,
+  DiagnosticRetryApiResponse,
 } from './types';
 import { aiFetch } from '../auth/aiFetch';
 import { useAiConsent } from '../conversation/aiConsent';
+import { useLanguageStore } from '../i18n/languageStore';
 
 /**
  * Validates that an object conforms to the SessionReport interface.
@@ -94,13 +97,15 @@ export async function requestReportGeneration(
 ): Promise<ReportApiResponse> {
   if (!useAiConsent.getState().accepted) return { success: false, error: 'AI consent required' };
   try {
+    const feedbackLanguage =
+      payload.feedbackLanguage || useLanguageStore.getState().lang || 'es';
     const response = await aiFetch('/api/report', {
       method: 'POST',
       credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, feedbackLanguage }),
     });
 
     const json: ReportApiResponse = await response.json();
@@ -141,6 +146,37 @@ export async function requestReportGeneration(
     return {
       success: false,
       error: errorMsg,
+    };
+  }
+}
+
+export async function requestDiagnosticRetryFeedback(
+  payload: DiagnosticRetryRequest
+): Promise<DiagnosticRetryApiResponse> {
+  if (!useAiConsent.getState().accepted) {
+    return { success: false, error: 'AI consent required' };
+  }
+  try {
+    const response = await aiFetch('/api/report/retry-feedback', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+    const json = (await response.json()) as DiagnosticRetryApiResponse;
+    if (!response.ok || !json.success || !json.result) {
+      return {
+        success: false,
+        error: json.error || `Failed to evaluate retry answer (${response.status})`,
+      };
+    }
+    return json;
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : String(err),
     };
   }
 }

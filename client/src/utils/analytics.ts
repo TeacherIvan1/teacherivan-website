@@ -24,7 +24,36 @@ export type ConversionEventName =
   | 'sign_up'
   | 'select_plan'
   | 'voice_tutor_launch'
-  | 'whatsapp_click';
+  | 'whatsapp_click'
+  | 'diagnostic_completed'
+  | 'diagnostic_retry_started'
+  | 'diagnostic_retry_completed'
+  | 'voice_mic_denied'
+  | 'voice_connection_dropped';
+
+const FORBIDDEN_ANALYTICS_KEYS = new Set([
+  'transcript',
+  'audio',
+  'text',
+  'answer',
+  'original',
+  'corrected',
+  'content',
+  'pcm',
+  'message',
+]);
+
+function sanitizeAnalyticsParams(
+  params: Record<string, string | number | boolean | undefined>
+): Record<string, string | number | boolean> {
+  const safe: Record<string, string | number | boolean> = {};
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined) continue;
+    if (FORBIDDEN_ANALYTICS_KEYS.has(k.toLowerCase())) continue;
+    safe[k] = v;
+  }
+  return safe;
+}
 
 let isGa4Initialized = false;
 
@@ -113,10 +142,11 @@ export function trackEvent(
 ): void {
   try {
     if (!isAnalyticsConsented()) return;
+    const safeParams = sanitizeAnalyticsParams(params);
     if (typeof window !== 'undefined' && typeof window.gtag === 'function') {
-      window.gtag('event', eventName, params);
+      window.gtag('event', eventName, safeParams);
     } else if (typeof window !== 'undefined' && Array.isArray(window.dataLayer)) {
-      window.dataLayer.push({ event: eventName, ...params });
+      window.dataLayer.push({ event: eventName, ...safeParams });
     }
   } catch {
     // Never block user interaction on analytics error

@@ -5,6 +5,10 @@ import {
   matchRecommendedPlan,
   calculateSessionStats,
   isSessionTooShort,
+  generateLocalFallbackReport,
+  assessTranscriptReliability,
+  filterGroundedErrors,
+  evaluateDiagnosticRetry,
   TurnData,
 } from './reportService.js';
 
@@ -103,5 +107,146 @@ describe('ReportService - Session Stats Calculation & Short Session Guard', () =
     assert.strictEqual(isSessionTooShort(1, 10), true);
     assert.strictEqual(isSessionTooShort(2, 6), true);
     assert.strictEqual(isSessionTooShort(3, 15), false);
+  });
+});
+
+describe('ReportService - Feedback Language, Uncertain Transcript & Single Retry', () => {
+  const sampleTurns: TurnData[] = [
+    { role: 'assistant', content: 'Welcome! Do you agree with remote work?' },
+    { role: 'user', content: 'Yes, I am agree with remote work because it helps my family.' },
+    { role: 'assistant', content: 'Great, what did you build recently?' },
+    { role: 'user', content: 'Yesterday I finished a helpful English study schedule for work.' },
+  ];
+
+  it('generates Spanish feedback by default while keeping English original and corrected examples in English', () => {
+    const stats = calculateSessionStats(sampleTurns, 90);
+    const report = generateLocalFallbackReport(
+      {
+        turns: sampleTurns,
+        level: 'intermediate',
+        correctionMode: 'coaching',
+        scenario: {
+          title: 'Diagnostic Placement Test',
+          category: 'Spoken Assessment',
+          description: '90s check',
+        },
+        durationSeconds: 90,
+        isDiagnostic: true,
+      },
+      stats
+    );
+
+    assert.strictEqual(report.feedbackLanguage, 'es');
+    assert.ok(report.levelExplanation.includes('Nivel MCER estimado'));
+    assert.ok(report.levelExplanation.includes('no sustituye un examen formal'));
+    assert.strictEqual(report.transcriptConfidence, 'high');
+    assert.strictEqual(report.practiceFocus.mode, 'correction');
+    assert.strictEqual(report.practiceFocus.originalEn, 'Yes, I am agree with remote work because it helps my family.');
+    assert.strictEqual(report.practiceFocus.correctedEn, 'Yes, I agree with remote work because it helps my family.');
+    assert.ok(report.practiceFocus.explanation.includes('"agree" ya es un verbo'));
+    assert.ok(/[a-zA-Z]/.test(report.practiceFocus.followUpQuestionEn));
+  });
+
+  it('honors explicit English feedback preference with estimated CEFR label', () => {
+    const stats = calculateSessionStats(sampleTurns, 90);
+    const report = generateLocalFallbackReport(
+      {
+        turns: sampleTurns,
+        level: 'intermediate',
+        correctionMode: 'coaching',
+        scenario: {
+          title: 'Diagnostic Placement Test',
+          category: 'Spoken Assessment',
+          description: '90s check',
+        },
+        durationSeconds: 90,
+        feedbackLanguage: 'en',
+        isDiagnostic: true,
+      },
+      stats
+    );
+
+    assert.strictEqual(report.feedbackLanguage, 'en');
+    assert.ok(report.levelExplanation.includes('Estimated CEFR level'));
+    assert.ok(report.levelExplanation.includes('rather than a formal placement test'));
+    assert.strictEqual(report.practiceFocus.mode, 'correction');
+    assert.ok(report.practiceFocus.explanation.includes('already a verb'));
+  });
+
+  it('drops ungrounded quotes and switches uncertain transcripts to a practice phrase without false claims', () => {
+    const fragmentedTurns: TurnData[] = [
+      { role: 'assistant', content: 'Tell me about your routine.' },
+      { role: 'user', content: 'hi [unclear] yes ok' },
+      { role: 'user', content: 'maybe tomorrow ???' },
+    ];
+    assert.strictEqual(assessTranscriptReliability(fragmentedTurns), 'uncertain');
+
+    const grounded = filterGroundedErrors(
+      [
+        {
+          original: 'I have went to London three times last year.',
+          corrected: 'I went to London three times last year.',
+          explanation: 'Use simple past.',
+        },
+      ],
+      sampleTurns
+    );
+    assert.strictEqual(grounded.length, 0);
+
+    const stats = calculateSessionStats(fragmentedTurns, 45);
+    const report = generateLocalFallbackReport(
+      {
+        turns: fragmentedTurns,
+        level: 'beginner',
+        correctionMode: 'coaching',
+        scenario: {
+          title: 'Diagnostic Placement Test',
+          category: 'Spoken Assessment',
+          description: '90s check',
+        },
+        durationSeconds: 45,
+        feedbackLanguage: 'es',
+        isDiagnostic: true,
+      },
+      stats
+    );
+
+    assert.strictEqual(report.transcriptConfidence, 'uncertain');
+    assert.strictEqual(report.topErrors.length, 0);
+    assert.strictEqual(report.practiceFocus.mode, 'practice_phrase');
+    assert.strictEqual(report.practiceFocus.originalEn, undefined);
+    assert.ok(report.practiceFocus.explanation.includes('no asumimos errores'));
+  });
+
+  it('evaluates diagnostic retry answers concisely in Spanish and English', async () => {
+    const prevKey = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    try {
+      const esRes = await evaluateDiagnosticRetry({
+        targetPhraseEn: 'I agree with short morning meetings.',
+        originalEn: 'I am agree with morning meetings.',
+        correctedEn: 'I agree with short morning meetings.',
+        followUpQuestionEn: 'How would you reply using "I agree..."?',
+        learnerAnswerEn: 'I agree with shorter morning meetings because they save time.',
+        feedbackLanguage: 'es',
+      });
+      assert.strictEqual(esRes.feedbackLanguage, 'es');
+      assert.strictEqual(esRes.appliedTarget, true);
+      assert.ok(esRes.feedback.includes('Bien hecho'));
+
+      const enRes = await evaluateDiagnosticRetry({
+        targetPhraseEn: 'I agree with short morning meetings.',
+        originalEn: 'I am agree',
+        correctedEn: 'I agree',
+        followUpQuestionEn: 'How would you reply using "I agree..."?',
+        learnerAnswerEn: 'I am agree with that plan.',
+        feedbackLanguage: 'en',
+      });
+      assert.strictEqual(enRes.feedbackLanguage, 'en');
+      assert.strictEqual(enRes.appliedTarget, false);
+      assert.ok(enRes.feedback.includes('I agree'));
+    } finally {
+      if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
+    }
   });
 });

@@ -19,8 +19,8 @@ export const NovemberPromoBanner: React.FC = () => {
         'signup',
         undefined,
         isEs
-          ? '¡Campaña Noviembre Gratis! Registrate en 30 segundos y desbloqueá el Laboratorio de Voz 24/7 + Tu Ruta de Micro-Aprendizaje.'
-          : 'Free November Campaign! Sign up in 30 seconds to unlock the 24/7 Voice Lab + Micro-Learning Path.'
+          ? 'Diagnóstico de 90 s sin costo. Regístrate en 30 segundos para guardar tu progreso en el Mapa Interactivo de 8 semanas.'
+          : 'Free 90-second voice diagnostic. Sign up in 30 seconds to save your progress on the 8-week Interactive Map.'
       );
     } else {
       setActiveView('simulator');
@@ -47,7 +47,7 @@ export const NovemberPromoBanner: React.FC = () => {
             <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z" />
           </svg>
           <span className="truncate">
-            {isEs ? 'Noviembre Gratis • Acceso 24/7 →' : 'Free November • 24/7 Access →'}
+            {isEs ? 'Diagnóstico 90 s • Acceso 24/7 →' : '90s Diagnostic • 24/7 Access →'}
           </span>
         </button>
 
@@ -69,12 +69,12 @@ export const NovemberPromoBanner: React.FC = () => {
             <svg className="w-4 h-4 text-[#E09B30] animate-pulse" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z" />
             </svg>
-            {isEs ? 'CAMPAÑA NOVIEMBRE GRATIS:' : 'FREE NOVEMBER CAMPAIGN:'}
+            {isEs ? 'PRUEBA HABLADA 24/7:' : '24/7 VOICE CHECK:'}
           </span>
           <span className="text-[#FAFAFA] font-medium">
             {isEs
-              ? 'Registrate en 30 segundos y desbloqueá el Laboratorio de Voz 24/7 (Emma & Teacher Ivan) + Tu Ruta de Micro-Aprendizaje 100% Gratis todo noviembre →'
-              : 'Sign up in 30 seconds to unlock the 24/7 Voice Lab (Emma & Teacher Ivan) + Your Micro-Learning Path 100% Free all November →'}
+              ? 'Regístrate en 30 segundos para guardar tu diagnóstico (A1 a C1) y avanzar en tu Mapa Interactivo de 8 semanas.'
+              : 'Sign up in 30 seconds to save your speaking diagnostic (A1 to C1) and unlock your 8-week Interactive Map.'}
           </span>
         </div>
 

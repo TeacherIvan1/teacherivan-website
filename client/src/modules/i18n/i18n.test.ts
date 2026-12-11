@@ -128,6 +128,14 @@ describe('i18n Language Module', () => {
     assert.ok(translations.es.scenarios['daily-routine']?.desc);
     assert.ok(translations.es.scenarios['scholarship-interview']?.title);
     assert.ok(translations.es.scenarios['scholarship-interview']?.desc);
+
+    // Hotel Check-In A2-B1 pilot scenario + chips
+    assert.ok(translations.en.scenarios['hotel-checkin']?.title);
+    assert.ok(translations.en.scenarios['hotel-checkin']?.desc);
+    assert.ok(translations.es.scenarios['hotel-checkin']?.title);
+    assert.ok(translations.es.scenarios['hotel-checkin']?.desc);
+    assert.ok(translations.en.voiceDemo.chips.hotel);
+    assert.ok(translations.es.voiceDemo.chips.hotel);
   });
 
   it('contains reassurance notice, doneSpeaking button, and dynamic placeholders in en and es', () => {

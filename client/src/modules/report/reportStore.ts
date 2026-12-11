@@ -1,7 +1,13 @@
 import { create } from 'zustand';
-import { SessionReport, ReportRequestPayload } from './types';
+import {
+  SessionReport,
+  ReportRequestPayload,
+  DiagnosticRetryResult,
+  FeedbackLanguage,
+} from './types';
 import {
   requestReportGeneration,
+  requestDiagnosticRetryFeedback,
   isSessionTooShort,
   calculateClientStats,
 } from './reportService';
@@ -11,6 +17,23 @@ import {
   deleteReportFromIndexedDB,
   deleteAllReportsFromIndexedDB,
 } from './reportStorage';
+import { useLanguageStore } from '../i18n/languageStore';
+import { trackEvent } from '../../utils/analytics';
+
+export type DiagnosticRetryStatus =
+  | 'idle'
+  | 'starting'
+  | 'recording'
+  | 'processing'
+  | 'completed'
+  | 'error';
+
+export interface DiagnosticRetryEntry {
+  status: DiagnosticRetryStatus;
+  answerText?: string;
+  result?: DiagnosticRetryResult;
+  error?: string;
+}
 
 interface ReportState {
   reportsEnabled: boolean;
@@ -23,6 +46,7 @@ interface ReportState {
   lastPayload: ReportRequestPayload | null;
   savedReports: SessionReport[];
   isHistoryOpen: boolean;
+  retryByReportId: Record<string, DiagnosticRetryEntry>;
 
   // Actions
   setReportsEnabled: (enabled: boolean) => void;
@@ -35,6 +59,13 @@ interface ReportState {
   deleteAllReports: () => Promise<void>;
   setHistoryOpen: (open: boolean) => void;
   viewReport: (report: SessionReport) => void;
+
+  // Single-use Diagnostic Retry Actions
+  beginDiagnosticRetry: (reportId: string) => boolean;
+  markDiagnosticRetryRecording: (reportId: string) => void;
+  submitDiagnosticRetry: (reportId: string, answerText: string) => Promise<void>;
+  failDiagnosticRetry: (reportId: string, errorMessage: string) => void;
+  cancelDiagnosticRetry: (reportId: string) => void;
 }
 
 const SETTINGS_KEY = 'gemini_live_reports_enabled';
@@ -60,6 +91,7 @@ export const useReportStore = create<ReportState>((set, get) => ({
   lastPayload: null,
   savedReports: [],
   isHistoryOpen: false,
+  retryByReportId: {},
 
   setReportsEnabled: (enabled: boolean) => {
     try {
@@ -82,8 +114,16 @@ export const useReportStore = create<ReportState>((set, get) => ({
       return;
     }
 
+    const lang: FeedbackLanguage =
+      payload.feedbackLanguage || useLanguageStore.getState().lang || 'es';
+    const isEs = lang === 'es';
+    const normalizedPayload: ReportRequestPayload = {
+      ...payload,
+      feedbackLanguage: lang,
+    };
+
     set({
-      lastPayload: payload,
+      lastPayload: normalizedPayload,
       isGenerating: true,
       isModalOpen: true,
       error: null,
@@ -92,23 +132,28 @@ export const useReportStore = create<ReportState>((set, get) => ({
     });
 
     // Check early on client
-    const stats = calculateClientStats(payload.turns, payload.durationSeconds);
+    const stats = calculateClientStats(normalizedPayload.turns, normalizedPayload.durationSeconds);
     if (isSessionTooShort(stats.learnerTurns, stats.learnerWords)) {
       set({
         isGenerating: false,
-        tooShortNotice:
-          'This session was too short to generate a detailed report. Practice for at least 2 conversational turns (8+ words) to receive personalized feedback!',
+        tooShortNotice: isEs
+          ? 'La muestra fue demasiado corta para generar un diagnóstico completo. Habla al menos 2 turnos (8 o más palabras en total) para recibir tu análisis.'
+          : 'This sample was too short to generate a full report. Speak for at least 2 conversational turns (8+ words) to receive personalized feedback.',
       });
       return;
     }
 
-    const response = await requestReportGeneration(payload);
+    const response = await requestReportGeneration(normalizedPayload);
 
     if (response.rateLimited) {
       set({
         isGenerating: false,
         isRateLimited: true,
-        error: response.error || 'Gemini API rate limit reached. Please wait a moment and click Retry.',
+        error:
+          response.error ||
+          (isEs
+            ? 'Alcanzaste temporalmente el límite de generación. Espera unos segundos e intenta de nuevo.'
+            : 'Rate limit reached temporarily. Please wait a moment and click Retry.'),
       });
       return;
     }
@@ -116,7 +161,11 @@ export const useReportStore = create<ReportState>((set, get) => ({
     if (!response.success || response.error) {
       set({
         isGenerating: false,
-        error: response.error || 'Failed to generate report from session.',
+        error:
+          response.error ||
+          (isEs
+            ? 'No pudimos generar el reporte de esta sesión. Intenta de nuevo.'
+            : 'Failed to generate the report from this session. Please try again.'),
       });
       return;
     }
@@ -126,15 +175,22 @@ export const useReportStore = create<ReportState>((set, get) => ({
         isGenerating: false,
         tooShortNotice:
           response.message ||
-          'This session was too short to generate a detailed report. Practice speaking for a few turns to receive feedback!',
+          (isEs
+            ? 'La muestra fue demasiado corta para generar un reporte detallado. Habla unos turnos más en inglés para recibir feedback.'
+            : 'This session was too short to generate a detailed report. Speak for a couple more turns to receive feedback.'),
       });
       return;
     }
 
     if (response.report) {
-      // Save report in IndexedDB
       await saveReportToIndexedDB(response.report);
       const updatedReports = await getAllReportsFromIndexedDB();
+
+      trackEvent('diagnostic_completed', {
+        lang: response.report.feedbackLanguage || lang,
+        cefrBand: response.report.cefrLevel || 'B1',
+        transcriptConfidence: response.report.transcriptConfidence || 'high',
+      });
 
       set({
         isGenerating: false,
@@ -190,6 +246,137 @@ export const useReportStore = create<ReportState>((set, get) => ({
       tooShortNotice: null,
       error: null,
     });
+  },
+
+  beginDiagnosticRetry: (reportId: string): boolean => {
+    const existing = get().retryByReportId[reportId];
+    if (
+      existing &&
+      (existing.status === 'starting' ||
+        existing.status === 'recording' ||
+        existing.status === 'processing' ||
+        existing.status === 'completed')
+    ) {
+      return false;
+    }
+    set((state) => ({
+      retryByReportId: {
+        ...state.retryByReportId,
+        [reportId]: { status: 'starting' },
+      },
+    }));
+    return true;
+  },
+
+  markDiagnosticRetryRecording: (reportId: string) => {
+    const existing = get().retryByReportId[reportId];
+    if (!existing || existing.status === 'completed') return;
+    set((state) => ({
+      retryByReportId: {
+        ...state.retryByReportId,
+        [reportId]: { ...existing, status: 'recording', error: undefined },
+      },
+    }));
+  },
+
+  submitDiagnosticRetry: async (reportId: string, answerText: string) => {
+    const existing = get().retryByReportId[reportId];
+    if (existing?.status === 'processing' || existing?.status === 'completed') {
+      return;
+    }
+
+    const report =
+      get().currentReport?.id === reportId
+        ? get().currentReport
+        : get().savedReports.find((r) => r.id === reportId) || null;
+    if (!report) return;
+
+    const feedbackLanguage: FeedbackLanguage =
+      report.feedbackLanguage || useLanguageStore.getState().lang || 'es';
+    const isEs = feedbackLanguage === 'es';
+    const cleanAnswer = answerText.trim();
+    const focus = report.practiceFocus;
+
+    if (!focus) return;
+
+    set((state) => ({
+      retryByReportId: {
+        ...state.retryByReportId,
+        [reportId]: {
+          status: 'processing',
+          answerText: cleanAnswer,
+        },
+      },
+    }));
+
+    const response = await requestDiagnosticRetryFeedback({
+      targetPhraseEn: focus.targetPhraseEn,
+      originalEn: focus.originalEn,
+      correctedEn: focus.correctedEn,
+      followUpQuestionEn: focus.followUpQuestionEn,
+      learnerAnswerEn: cleanAnswer,
+      feedbackLanguage,
+    });
+
+    if (!response.success || !response.result) {
+      set((state) => ({
+        retryByReportId: {
+          ...state.retryByReportId,
+          [reportId]: {
+            status: 'error',
+            answerText: cleanAnswer,
+            error:
+              response.error ||
+              (isEs
+                ? 'No pudimos evaluar esa respuesta. Revisa tu conexión e inténtalo de nuevo.'
+                : 'We could not evaluate that answer. Check your connection and try again.'),
+          },
+        },
+      }));
+      return;
+    }
+
+    trackEvent('diagnostic_retry_completed', {
+      lang: feedbackLanguage,
+      appliedTarget: response.result.appliedTarget,
+    });
+
+    set((state) => ({
+      retryByReportId: {
+        ...state.retryByReportId,
+        [reportId]: {
+          status: 'completed',
+          answerText: cleanAnswer,
+          result: response.result,
+        },
+      },
+    }));
+  },
+
+  failDiagnosticRetry: (reportId: string, errorMessage: string) => {
+    const existing = get().retryByReportId[reportId];
+    if (existing?.status === 'completed') return;
+    set((state) => ({
+      retryByReportId: {
+        ...state.retryByReportId,
+        [reportId]: {
+          status: 'error',
+          answerText: existing?.answerText,
+          error: errorMessage,
+        },
+      },
+    }));
+  },
+
+  cancelDiagnosticRetry: (reportId: string) => {
+    const existing = get().retryByReportId[reportId];
+    if (!existing || existing.status === 'completed' || existing.status === 'processing') return;
+    set((state) => ({
+      retryByReportId: {
+        ...state.retryByReportId,
+        [reportId]: { status: 'idle' },
+      },
+    }));
   },
 }));
 

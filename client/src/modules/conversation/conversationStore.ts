@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { ConversationState, ConversationMessage } from './types';
+import { ConversationState, ConversationMessage, StartSessionOptions } from './types';
 import { requestEphemeralToken } from '../auth/tokenService';
 import { audioManager } from '../audio/audioManager';
 import { personaVoicePlayer, getPersonaVoiceName } from '../audio/personaVoicePlayer';
@@ -11,12 +11,26 @@ import { latencyTracker } from '../latency/latencyTracker';
 import { cleanTranscript, mergeTranscriptionChunks } from './transcriptCleaner';
 import { useAiConsent } from './aiConsent';
 import { useLanguageStore } from '../i18n/languageStore';
+import { trackEvent } from '../../utils/analytics';
+
+export const TURN_END_WATCHDOG_MS = 2600;
+
+export function shouldDeferDiagnosticStop(
+  state: Pick<ConversationState, 'isUserSpeaking' | 'isThinking' | 'messages'>
+): boolean {
+  if (state.isUserSpeaking || state.isThinking) {
+    return true;
+  }
+  return state.messages.some(
+    (m) => m.role === 'user' && m.isInterim && m.content.trim().length > 0
+  );
+}
 
 function voiceError(error?: unknown, microphone = false): string {
   const isEs = useLanguageStore.getState().lang === 'es';
   if (error instanceof Error && error.name === 'VOICE_BUDGET_REACHED') {
     return isEs ? 'La práctica por voz alcanzó el límite de este mes. Puedes continuar con tu mapa de aprendizaje.'
-      : 'Voice practice reached this month’s limit. You can continue with your learning map.';
+      : 'Voice practice reached this month\'s limit. You can continue with your learning map.';
   }
   if (error instanceof Error && error.name === 'VOICE_SERVER_BUSY') {
     return isEs
@@ -32,26 +46,32 @@ function voiceError(error?: unknown, microphone = false): string {
     return isEs ? 'Cierra tu otra práctica por voz y vuelve a intentarlo.' : 'Close your other voice session and try again.';
   }
   if (error instanceof Error && error.name === 'DAILY_QUOTA_REACHED' && error.message === 'Voice session unavailable') {
-    return isEs ? 'Alcanzaste tu límite de sesiones de hoy.' : 'You reached your daily session limit.';
+    return isEs ? 'Alcanzaste tu límite de intentos de hoy.' : 'You reached your daily limit of attempts.';
   }
   if (microphone) {
     if (error instanceof Error && ['NotAllowedError', 'SecurityError'].includes(error.name)) {
-      return isEs ? 'Activa el micrófono en los ajustes de tu dispositivo o navegador e inténtalo de nuevo.'
-        : 'Allow microphone access in your device or browser settings, then try again.';
+      return isEs
+        ? 'No pudimos acceder a tu micrófono. Activa el permiso en tu navegador o dispositivo y vuelve a intentar, o responde por escrito si la opción está disponible.'
+        : 'Microphone access was denied. Enable microphone permission in your browser or device settings and try again, or type your answer if available.';
     }
-    return isEs ? 'No pudimos usar tu micrófono. Comprueba que esté disponible e inténtalo de nuevo.'
-      : 'We couldn’t use your microphone. Check that it’s available and try again.';
+    return isEs
+      ? 'No pudimos usar tu micrófono. Comprueba que esté conectado y no lo esté usando otra app, luego vuelve a intentar.'
+      : 'We couldn\'t access your microphone. Check that it is available and not in use by another app, then try again.';
   }
   if (error instanceof Error && ['MOBILE_AI_UNAVAILABLE', 'DAILY_QUOTA_REACHED'].includes(error.name)) {
     return error.message;
   }
-  return isEs ? 'No pudimos conectar con el tutor. Revisa tu conexión e inténtalo de nuevo.'
-    : 'We couldn’t connect to your tutor. Check your connection and try again.';
+  return isEs
+    ? 'Se perdió la conexión con el tutor. Tu reporte guardado sigue disponible; revisa tu internet e inténtalo de nuevo.'
+    : 'Connection to the tutor was lost. Any completed report remains saved; check your internet connection and try again.';
 }
 
 let cleanupAudioStats: (() => void) | null = null;
 let turnEndWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
 let processingTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
+let diagnosticFinishInterval: ReturnType<typeof setInterval> | null = null;
+let diagnosticFinishTimeout: ReturnType<typeof setTimeout> | null = null;
+let activeSessionPreserveReport: boolean = false;
 let userInitiatedStop: boolean = true;
 let isReconnectingInProgress: boolean = false;
 let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
@@ -109,6 +129,17 @@ function cancelProcessingTimeout(): void {
   if (processingTimeoutTimer) {
     clearTimeout(processingTimeoutTimer);
     processingTimeoutTimer = null;
+  }
+}
+
+function cancelDiagnosticFinishTimers(): void {
+  if (diagnosticFinishInterval) {
+    clearInterval(diagnosticFinishInterval);
+    diagnosticFinishInterval = null;
+  }
+  if (diagnosticFinishTimeout) {
+    clearTimeout(diagnosticFinishTimeout);
+    diagnosticFinishTimeout = null;
   }
 }
 
@@ -248,8 +279,9 @@ function createTurnEventCallbacks(
     onError: (err: Error | string) => {
       cancelProcessingTimeout();
       set({ isThinking: false });
+      trackEvent('voice_connection_dropped', { stage: 'socket_error' });
       if (err instanceof Error && (err.name === 'VOICE_BUDGET_REACHED' || err.name === 'VOICE_SERVER_BUSY' || err.name === 'VOICE_IDLE_TIMEOUT')) {
-        get().stopSession();
+        get().stopSession({ skipGlobalReport: activeSessionPreserveReport });
         set({ status: 'error', errorMessage: voiceError(err) });
         return;
       }
@@ -285,9 +317,12 @@ function createTurnEventCallbacks(
       if (code === 4008 || code === 4009) {
         const err = new Error(reason || 'VOICE_CLOSED');
         err.name = code === 4008 ? 'VOICE_BUDGET_REACHED' : 'VOICE_IDLE_TIMEOUT';
-        get().stopSession();
+        get().stopSession({ skipGlobalReport: activeSessionPreserveReport });
         set({ status: code === 4008 ? 'error' : 'stopped', errorMessage: voiceError(err) });
         return;
+      }
+      if (!userInitiatedStop && code !== 1000) {
+        trackEvent('voice_connection_dropped', { code });
       }
       if (options.isReconnect) {
         if (!userInitiatedStop) {
@@ -315,7 +350,7 @@ function resetTurnEndWatchdog(onTimeout: () => void): void {
   turnEndWatchdogTimer = setTimeout(() => {
     turnEndWatchdogTimer = null;
     onTimeout();
-  }, 1200);
+  }, TURN_END_WATCHDOG_MS);
 }
 
 async function requestScreenWakeLock(): Promise<void> {
@@ -472,6 +507,9 @@ async function attemptAutoReconnect(
       return;
     }
     isReconnectingInProgress = false;
+    if (!voiceSessionClient.isBridge) {
+      debugLog('general', 'info', `Turn-End Watchdog (${TURN_END_WATCHDOG_MS}ms silence) triggered automatic turn completion.`);
+    }
     if (!userInitiatedStop) {
       setTimeout(() => {
         attemptAutoReconnect(get, set);
@@ -496,12 +534,13 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     isTutorSpeaking: false,
     isUserSpeaking: false,
     isThinking: false,
+    isFinishingDiagnostic: false,
     isMuted: false,
     isReconnecting: false,
     latencyStats: latencyTracker.getStats(),
     lastTurnStages: null,
 
-    startSession: async (model?: string) => {
+    startSession: async (model?: string, options?: StartSessionOptions) => {
       if (!useAiConsent.getState().accepted && !await useAiConsent.getState().request()) return;
       const currentStatus = get().status;
       if (currentStatus === 'requesting_token' || currentStatus === 'connecting' || currentStatus === 'connected') {
@@ -512,22 +551,29 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       reconnectAttempts = 0;
       userInitiatedStop = false;
       isReconnectingInProgress = false;
+      activeSessionPreserveReport = Boolean(options?.preserveReport);
 
       // Clean up any lingering connections & stale transcript buffers
       stopKeepAliveLoop();
       stopVisibilityGuard();
       cancelTurnEndWatchdog();
       cancelProcessingTimeout();
+      cancelDiagnosticFinishTimers();
       personaVoicePlayer.disconnect();
       audioManager.close();
       voiceSessionClient.disconnect();
       latencyTracker.reset();
-      useReportStore.getState().dismissReport();
+      if (!options?.preserveReport) {
+        useReportStore.getState().dismissReport();
+      }
       set({
         isUserSpeaking: false,
         isTutorSpeaking: false,
         isThinking: false,
-        messages: get().messages.map((m) => (m.isInterim ? { ...m, isInterim: false } : m)),
+        isFinishingDiagnostic: false,
+        messages: options?.preserveReport
+          ? []
+          : get().messages.map((m) => (m.isInterim ? { ...m, isInterim: false } : m)),
       });
 
       // Pre-initialize and resume playback AudioContext within the synchronous user click event
@@ -545,7 +591,10 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       try {
         debugLog('token', 'info', 'Requesting fresh single-use ephemeral token from backend /api/token...');
         // 2. Fetch short-lived ephemeral token from backend
-        const tokenData = await requestEphemeralToken(model);
+        const tokenData = await requestEphemeralToken(
+          model,
+          options?.tokenPurpose || 'conversation'
+        );
         if (userInitiatedStop) return;
 
         debugLog('token', 'success', `Ephemeral token minted successfully! Model scope: ${tokenData.model}`, {
@@ -560,7 +609,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
 
         // 3. Build personalized tutor system instruction based on level, mode, and scenario, then lock settings
         const teachingSettings = useTeachingStore.getState().getSettings();
-        const systemInstruction = buildSystemInstruction(teachingSettings);
+        const systemInstruction = options?.customInstruction || buildSystemInstruction(teachingSettings);
         useTeachingStore.getState().lockSettings(systemInstruction);
 
         // Determine voiceName from selected tutor persona: Puck for Teacher Ivan, Aoede for Emma
@@ -624,6 +673,9 @@ export const useConversationStore = create<ConversationState>((set, get) => {
                   });
                 }
               } catch (micErr: unknown) {
+                if (micErr instanceof Error && ['NotAllowedError', 'SecurityError'].includes(micErr.name)) {
+                  trackEvent('voice_mic_denied', { reason: micErr.name });
+                }
                 get().stopSession({ skipGlobalReport: true });
                 set({ status: 'error', errorMessage: voiceError(micErr, true) });
                 return;
@@ -639,13 +691,13 @@ export const useConversationStore = create<ConversationState>((set, get) => {
                   ...(stats.isPlaying ? { isThinking: false } : {}),
                 });
 
-                // Turn-End Watchdog: Deepgram bridge uses server-side endpointing; only run 1.2s client watchdog for direct Live socket
+                // Turn-End Watchdog: Deepgram bridge uses server-side endpointing; only run 2.6s client fallback for direct Live socket
                 if (!voiceSessionClient.isBridge && !stats.isMuted && stats.micLevel > 8 && !stats.isPlaying) {
                   if (!get().isUserSpeaking) {
                     set({ isUserSpeaking: true, isThinking: false });
                   }
                   resetTurnEndWatchdog(() => {
-                    debugLog('general', 'info', 'Turn-End Watchdog (1.2s silence) triggered automatic turn completion.');
+                    debugLog('general', 'info', `Turn-End Watchdog (${TURN_END_WATCHDOG_MS}ms silence) triggered automatic turn completion.`);
                     get().forceTurnComplete();
                   });
                 } else if (voiceSessionClient.isBridge && !stats.isMuted && stats.micLevel > 8 && !stats.isPlaying) {
@@ -673,14 +725,58 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       }
     },
 
+    finishDiagnosticGracefully: () => {
+      const current = get();
+      if (current.status !== 'connected' || current.isFinishingDiagnostic) return;
+
+      if (!shouldDeferDiagnosticStop(current) && !current.isTutorSpeaking) {
+        get().stopSession();
+        return;
+      }
+
+      set({ isFinishingDiagnostic: true });
+      cancelDiagnosticFinishTimers();
+      let settledChecks = 0;
+
+      // Wait for the learner's in-progress answer and active turn processing to complete
+      // so the diagnostic timer never truncates or drops the final answer.
+      diagnosticFinishInterval = setInterval(() => {
+        const s = get();
+        if (s.status !== 'connected') {
+          cancelDiagnosticFinishTimers();
+          return;
+        }
+        const pendingTurn = shouldDeferDiagnosticStop(s);
+        if (!pendingTurn && !s.isTutorSpeaking) {
+          settledChecks++;
+          if (settledChecks >= 2) {
+            cancelDiagnosticFinishTimers();
+            get().stopSession();
+          }
+        } else {
+          settledChecks = 0;
+        }
+      }, 250);
+
+      diagnosticFinishTimeout = setTimeout(() => {
+        cancelDiagnosticFinishTimers();
+        if (get().status === 'connected') {
+          get().stopSession();
+        }
+      }, 12_000);
+    },
+
     stopSession: (options?: { skipGlobalReport?: boolean }) => {
       userInitiatedStop = true;
       isReconnectingInProgress = false;
+      const preserveReportMode = activeSessionPreserveReport;
+      activeSessionPreserveReport = false;
       stopKeepAliveLoop();
       stopVisibilityGuard();
       cancelTurnEndWatchdog();
       cancelProcessingTimeout();
-      const { status, sessionStartTime, messages } = get();
+      cancelDiagnosticFinishTimers();
+      const { sessionStartTime, messages } = get();
 
       if (cleanupAudioStats) {
         cleanupAudioStats();
@@ -711,12 +807,13 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         isTutorSpeaking: false,
         isUserSpeaking: false,
         isThinking: false,
+        isFinishingDiagnostic: false,
         messages: [...finalizedMessages, stopMessage],
       });
 
-      // Step 7: Trigger end-of-session pedagogical report generation if enabled (skip when inline lesson coach handles evaluation)
+      // Trigger end-of-session pedagogical report generation if enabled (skip during single-answer retry)
       const reportStore = useReportStore.getState();
-      if (!options?.skipGlobalReport && reportStore.reportsEnabled) {
+      if (!options?.skipGlobalReport && !preserveReportMode && reportStore.reportsEnabled) {
         const turns = finalizedMessages
           .filter(
             (m) =>
@@ -742,6 +839,8 @@ export const useConversationStore = create<ConversationState>((set, get) => {
             targetGrammar: teachingSettings.scenario.targetGrammar,
           },
           durationSeconds: durationSec,
+          feedbackLanguage: useLanguageStore.getState().lang,
+          isDiagnostic: teachingSettings.scenario.id === 'diagnostic-placement',
         });
       }
     },
@@ -749,9 +848,11 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     resetSession: () => {
       userInitiatedStop = true;
       isReconnectingInProgress = false;
+      activeSessionPreserveReport = false;
       stopKeepAliveLoop();
       cancelTurnEndWatchdog();
       cancelProcessingTimeout();
+      cancelDiagnosticFinishTimers();
       if (cleanupAudioStats) {
         cleanupAudioStats();
         cleanupAudioStats = null;
@@ -771,6 +872,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         isUserSpeaking: false,
         isMuted: false,
         isThinking: false,
+        isFinishingDiagnostic: false,
         isReconnecting: false,
         latencyStats: latencyTracker.getStats(),
         lastTurnStages: null,
@@ -803,7 +905,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         set({ isUserSpeaking: true });
         if (!voiceSessionClient.isBridge) {
           resetTurnEndWatchdog(() => {
-            debugLog('general', 'info', 'Turn-End Watchdog (1.2s silence) triggered automatic turn completion.');
+            debugLog('general', 'info', `Turn-End Watchdog (${TURN_END_WATCHDOG_MS}ms silence) triggered automatic turn completion.`);
             get().forceTurnComplete();
           });
         }
