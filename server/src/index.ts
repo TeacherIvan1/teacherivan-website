@@ -3,7 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
@@ -14,7 +14,7 @@ import bookingRouter from './routes/bookings.js';
 import curriculumRouter from './routes/curriculum.js';
 import sheetsRouter from './routes/sheets.js';
 import notificationsRouter from './routes/notifications.js';
-import voiceRouter, { attachVoiceStream } from './routes/voice.js';
+import voiceRouter, { attachVoiceStream, getVoiceCapacityStats } from './routes/voice.js';
 import privacyRouter from './routes/privacy.js';
 import { userStore } from './services/userStore.js';
 import { bookingStore } from './services/bookingStore.js';
@@ -160,10 +160,16 @@ app.use('/api', (req, res, next) => {
 
 app.use(express.json({ limit: '1mb' }));
 
+const userOrIpKey = (req: express.Request) => {
+  const user = (req as AuthenticatedRequest).user;
+  if (user?.id) return `user:${user.id}`;
+  return req.ip ? ipKeyGenerator(req.ip) : 'unknown';
+};
+
 // Rate Limiters (API Security & Throttling)
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 20,
+  max: 60,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -175,7 +181,8 @@ const authLimiter = rateLimit({
 
 const bookingLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 40,
+  max: 60,
+  keyGenerator: userOrIpKey,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -185,7 +192,8 @@ const bookingLimiter = rateLimit({
 
 const aiGenLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
-  max: 30,
+  max: 60,
+  keyGenerator: userOrIpKey,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -196,6 +204,7 @@ const aiGenLimiter = rateLimit({
 const tokenLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 300,
+  keyGenerator: userOrIpKey,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -209,10 +218,10 @@ app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/recover-password', authLimiter);
 app.use('/api/auth/forgot-password', authLimiter);
 app.use('/api/auth/reset-password', authLimiter);
-app.use('/api/bookings', bookingLimiter);
-app.use('/api/curriculum', aiGenLimiter);
-app.use('/api/report', aiGenLimiter);
-app.use('/api/token', tokenLimiter);
+app.use('/api/bookings', optionalAuth, bookingLimiter);
+app.use('/api/curriculum', optionalAuth, aiGenLimiter);
+app.use('/api/report', optionalAuth, aiGenLimiter);
+app.use('/api/token', optionalAuth, tokenLimiter);
 
 // Routes
 app.use('/api/token', requireMobileAiAccess, tokenRouter);
@@ -348,12 +357,14 @@ app.get('/api/health', (_req, res) => {
     voiceCoachModel: process.env.GEMINI_TUTOR_MODEL || 'gemini-3.5-flash-lite',
     publicApiUrl: process.env.PUBLIC_API_URL?.trim() || 'https://teacherivan-website.onrender.com',
     googleAuthConfigured: Boolean(process.env.GOOGLE_CLIENT_ID),
+    mobileAiEnabled: process.env.MOBILE_AI_ENABLED === 'true',
     emailConfigured: emailStatus.configured,
     emailDeliveryMode: emailStatus.provider,
     googleDbStatus: googleDbService.isConfigured() ? 'connected' : 'not_configured',
     googleDbDetails: googleDbService.getStatus(),
     googleMeetStatus: getGoogleMeetProvisionStatus(),
     backupStatus: getRemoteBackupStatus(),
+    voiceCapacity: getVoiceCapacityStats(),
     userCount: userStore.getAllUsers().length,
     bookingCount: bookingStore.getAllBookings().length,
   });

@@ -108,6 +108,24 @@ async function hydrateProdUsage(month: string, force = false): Promise<VoiceUsag
   }
 }
 
+async function mirrorLocalAsync(month: string, total: VoiceUsage): Promise<void> {
+  try {
+    const file = localFile();
+    await fs.promises.mkdir(path.dirname(file), { recursive: true });
+    let rows: Record<string, VoiceUsage> = {};
+    try {
+      rows = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+    } catch {
+      rows = {};
+    }
+    const tmp = `${file}.tmp`;
+    await fs.promises.writeFile(tmp, JSON.stringify({ ...rows, [month]: total }, null, 2), { mode: 0o600 });
+    await fs.promises.rename(tmp, file);
+  } catch {
+    /* optional local mirror */
+  }
+}
+
 async function flushProdVoiceUsage(): Promise<void> {
   if (flushTimer) {
     clearTimeout(flushTimer);
@@ -141,6 +159,7 @@ async function flushProdVoiceUsage(): Promise<void> {
       },
       hydratedAt: Date.now(),
     };
+    void mirrorLocalAsync(month, prodCache.usage);
   } catch (err) {
     unflushedSeconds += sec;
     unflushedChars += chars;
@@ -187,8 +206,6 @@ export function reserveVoiceUsage(seconds: number, chars: number): Promise<Voice
       unflushedSeconds += seconds;
       unflushedChars += chars;
       scheduleProdFlush(total.costMicros >= cap * 0.8 ? 0 : PROD_FLUSH_DELAY_MS);
-      // Sheets is authoritative in Render. The local file mirrors it when writable.
-      try { writeLocal({ ...readLocal(), [month]: total }); } catch { /* optional mirror */ }
     } else {
       const rows = readLocal();
       total = { ...empty(month), ...rows[month] };

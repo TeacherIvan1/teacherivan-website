@@ -245,3 +245,20 @@ Shared handoff log for **Antigravity** and **OpenAI Codex**.
   - `npx tsc -p server/tsconfig.json --noEmit` & `npx tsc -p client/tsconfig.json --noEmit`: passed
   - `npm test -w server` (42/42), `npm test` (client 118/118), `npm run build`, `npm run security:scan`, `npm run release:preflight` (0 failures), `npm run mobile:compliance` (`critical=0`): all passed.
 - **Next**: Monitor live GitHub Pages (`assetlinks.json`) and Render deploy (`/api/health`), then collect external secrets (`BACKUP_GITHUB_TOKEN`, `GOOGLE_CALENDAR_REFRESH_TOKEN` or `GOOGLE_MEET_FALLBACK_URL`, email provider credentials, and optional Starter plan / `api.teacherivan.com` CNAME).
+
+### 2026-12-11 11:57 (-04:00) - Antigravity: Voice Simulator Scalability (30 Concurrent Testers, P0-P3)
+- **Changes**:
+  - **Config & Render**: Set `MOBILE_AI_ENABLED=true`, `VOICE_MONTHLY_BUDGET_USD=25`, `MAX_CONCURRENT_VOICE_SESSIONS=35` on Render (`srv-db993mc9v7es739h6op0`) and declared them in `render.yaml` and `server/.env.example` (plus `MAX_CONCURRENT_TTS_REQUESTS=12`).
+  - **Server Rate Limits, Concurrency & Async I/O**:
+    - Keyed `POST /api/voice/session`, `/api/bookings`, `/api/curriculum`, `/api/report`, and `/api/token` rate limiters by `user:${id}` (or IP fallback) and raised `authLimiter` (`60/15m`) and `aiGenLimiter` (`60/10m`) in `server/src/index.ts` and `server/src/routes/voice.ts`.
+    - Enforced `MAX_CONCURRENT_VOICE_SESSIONS` (`503 VOICE_SERVER_BUSY`), swept expired sessions/tickets every 60s, and exposed `mobileAiEnabled` + `voiceCapacity` on `/api/health` and `/api/voice/usage`.
+    - Removed synchronous `readLocal()`/`writeLocal()` from `reserveVoiceUsage()` in production and moved best-effort mirroring to async `mirrorLocalAsync()` in `server/src/services/voiceBudget.ts`.
+    - Upgraded `server/src/services/deepgramVoiceService.ts` with shared `GoogleGenAI` client reuse, synchronous 20ms audio fast-path, `256 KB` WS backpressure, `3 min` idle timeout (`4009 VOICE_IDLE_TIMEOUT`), abort-safe `acquireTtsSlot` semaphore + jittered `429`/`502`/`503` retries, load-aware `computeAdaptiveHedgeDelay()`, and loudspeaker echo-spike barge-in protection.
+  - **Client Audio & Mobile Resilience**:
+    - Added 1.5s DTX silence suppression to `client/public/worklets/pcm-processor.js`, direct binary `ArrayBuffer` pass-through in `client/src/modules/audio/audioManager.ts` and `client/src/modules/live/voiceSessionClient.ts`, plus jittered exponential reconnect backoff, `VOICE_SERVER_BUSY`/`VOICE_IDLE_TIMEOUT` messages, and 30s backgrounded-tab session cleanup in `client/src/modules/conversation/conversationStore.ts`.
+  - **Tests & Load Harness**: Added cap/adaptive-hedge assertions in `server/src/routes/voice.test.ts` and created `server/scripts/load-test-voice.mjs` (`npm run voice:load-test -w server`).
+- **Verification**:
+  - `npx tsc -p server/tsconfig.json --noEmit` & `npx tsc -p client/tsconfig.json --noEmit`: passed
+  - `npm test -w server` (`43/43` passed), `npm test` (`118/118` passed), `npm run voice:load-test -w server` (`30` users, `503` cap on 31st, `1500/1500` PCM frames, `260.9 MB` RSS, `0` residual sessions)
+  - `npm run build`, `npm run mobile:build-web`, `npm run security:scan`, `npm run release:preflight` (`0` failures), `npm run mobile:compliance` (`CLEAR: critical=0`): all passed.
+- **Next**: Verify live Render deploy `/api/health` and rebuild/verify signed Android `.aab` (`build_number=2`).

@@ -10,7 +10,8 @@
     "test": "node scripts/run-tests.mjs",
     "google:calendar-auth": "node scripts/get-calendar-refresh-token.mjs",
     "db:backup": "tsx scripts/backup-db.mjs",
-    "db:verify-backup": "tsx scripts/backup-db.mjs --verify-only"
+    "db:verify-backup": "tsx scripts/backup-db.mjs --verify-only",
+    "voice:load-test": "node --import tsx scripts/load-test-voice.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.29.1",

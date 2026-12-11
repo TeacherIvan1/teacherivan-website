@@ -18,6 +18,16 @@ function voiceError(error?: unknown, microphone = false): string {
     return isEs ? 'La práctica por voz alcanzó el límite de este mes. Puedes continuar con tu mapa de aprendizaje.'
       : 'Voice practice reached this month’s limit. You can continue with your learning map.';
   }
+  if (error instanceof Error && error.name === 'VOICE_SERVER_BUSY') {
+    return isEs
+      ? 'Muchos estudiantes están practicando por voz en este momento. Intenta de nuevo en unos segundos.'
+      : 'Many students are practicing by voice right now. Please try again in a few seconds.';
+  }
+  if (error instanceof Error && error.name === 'VOICE_IDLE_TIMEOUT') {
+    return isEs
+      ? 'Tu sesión de voz se cerró por inactividad para liberar el micrófono.'
+      : 'Your voice session closed due to inactivity to release your microphone.';
+  }
   if (error instanceof Error && error.name === 'VOICE_ALREADY_ACTIVE') {
     return isEs ? 'Cierra tu otra práctica por voz y vuelve a intentarlo.' : 'Close your other voice session and try again.';
   }
@@ -47,6 +57,46 @@ let isReconnectingInProgress: boolean = false;
 let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
 let reconnectAttempts = 0;
 let screenWakeLockSentinel: any = null;
+let visibilityHiddenTimer: ReturnType<typeof setTimeout> | null = null;
+let cleanupVisibilityListener: (() => void) | null = null;
+
+function getReconnectDelayMs(attempt: number): number {
+  const base = Math.min(8000, 1000 * Math.pow(2, Math.max(0, attempt - 1)));
+  return base + Math.floor(Math.random() * 1200);
+}
+
+function stopVisibilityGuard(): void {
+  if (visibilityHiddenTimer) {
+    clearTimeout(visibilityHiddenTimer);
+    visibilityHiddenTimer = null;
+  }
+  if (cleanupVisibilityListener) {
+    cleanupVisibilityListener();
+    cleanupVisibilityListener = null;
+  }
+}
+
+function startVisibilityGuard(get: () => ConversationState): void {
+  stopVisibilityGuard();
+  if (typeof document === 'undefined') return;
+  const handleVisibility = () => {
+    if (document.visibilityState === 'hidden') {
+      if (visibilityHiddenTimer) clearTimeout(visibilityHiddenTimer);
+      visibilityHiddenTimer = setTimeout(() => {
+        visibilityHiddenTimer = null;
+        if (!userInitiatedStop && get().status === 'connected') {
+          debugLog('general', 'info', 'Closing backgrounded voice session cleanly after 30s.');
+          get().stopSession({ skipGlobalReport: true });
+        }
+      }, 30_000);
+    } else if (visibilityHiddenTimer) {
+      clearTimeout(visibilityHiddenTimer);
+      visibilityHiddenTimer = null;
+    }
+  };
+  document.addEventListener('visibilitychange', handleVisibility);
+  cleanupVisibilityListener = () => document.removeEventListener('visibilitychange', handleVisibility);
+}
 
 function cancelTurnEndWatchdog(): void {
   if (turnEndWatchdogTimer) {
@@ -198,7 +248,7 @@ function createTurnEventCallbacks(
     onError: (err: Error | string) => {
       cancelProcessingTimeout();
       set({ isThinking: false });
-      if (err instanceof Error && err.name === 'VOICE_BUDGET_REACHED') {
+      if (err instanceof Error && (err.name === 'VOICE_BUDGET_REACHED' || err.name === 'VOICE_SERVER_BUSY' || err.name === 'VOICE_IDLE_TIMEOUT')) {
         get().stopSession();
         set({ status: 'error', errorMessage: voiceError(err) });
         return;
@@ -210,7 +260,7 @@ function createTurnEventCallbacks(
           setTimeout(() => {
             isReconnectingInProgress = false;
             attemptAutoReconnect(get, set);
-          }, 1500);
+          }, getReconnectDelayMs(Math.max(1, reconnectAttempts)));
         }
         return;
       }
@@ -232,12 +282,19 @@ function createTurnEventCallbacks(
           ? `[Gemini Live Reconnected Socket Closed]: code ${code}, reason: ${reason}`
           : `[Gemini Live Closed]: code ${code}, reason: ${reason}`
       );
+      if (code === 4008 || code === 4009) {
+        const err = new Error(reason || 'VOICE_CLOSED');
+        err.name = code === 4008 ? 'VOICE_BUDGET_REACHED' : 'VOICE_IDLE_TIMEOUT';
+        get().stopSession();
+        set({ status: code === 4008 ? 'error' : 'stopped', errorMessage: voiceError(err) });
+        return;
+      }
       if (options.isReconnect) {
         if (!userInitiatedStop) {
           setTimeout(() => {
             isReconnectingInProgress = false;
             attemptAutoReconnect(get, set);
-          }, 1000);
+          }, getReconnectDelayMs(Math.max(1, reconnectAttempts)));
         }
         return;
       }
@@ -387,11 +444,17 @@ async function attemptAutoReconnect(
             }
           });
 
-          // Resume audio capture and send to Gemini Live
+          // Resume audio capture and send to Voice Simulator
           try {
-            await audioManager.startRecording((base64Pcm16) => {
-              voiceSessionClient.sendRealtimeAudio(base64Pcm16);
-            });
+            if (voiceSessionClient.isBridge) {
+              await audioManager.startRecording(undefined, (pcmBuffer) => {
+                voiceSessionClient.sendRealtimeAudioBuffer(pcmBuffer);
+              });
+            } else {
+              await audioManager.startRecording((base64Pcm16) => {
+                voiceSessionClient.sendRealtimeAudio(base64Pcm16);
+              });
+            }
           } catch (micErr) {
             get().stopSession({ skipGlobalReport: true });
             set({ status: 'error', errorMessage: voiceError(micErr, true) });
@@ -403,7 +466,7 @@ async function attemptAutoReconnect(
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     console.warn('[Auto-reconnect error]:', msg);
-    if (err instanceof Error && err.name === 'VOICE_BUDGET_REACHED') {
+    if (err instanceof Error && (err.name === 'VOICE_BUDGET_REACHED' || err.name === 'VOICE_SERVER_BUSY')) {
       get().stopSession();
       set({ status: 'error', errorMessage: voiceError(err) });
       return;
@@ -412,7 +475,7 @@ async function attemptAutoReconnect(
     if (!userInitiatedStop) {
       setTimeout(() => {
         attemptAutoReconnect(get, set);
-      }, 2000);
+      }, getReconnectDelayMs(Math.max(1, reconnectAttempts)));
     }
   }
 }
@@ -452,6 +515,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
 
       // Clean up any lingering connections & stale transcript buffers
       stopKeepAliveLoop();
+      stopVisibilityGuard();
       cancelTurnEndWatchdog();
       cancelProcessingTimeout();
       personaVoicePlayer.disconnect();
@@ -536,6 +600,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
 
               // Start audio context & wake lock keep-alive loop
               startKeepAliveLoop();
+              startVisibilityGuard(get);
 
               // Hook first audio chunk playback into latency tracker
               audioManager.setOnFirstChunkPlayed(() => {
@@ -547,11 +612,17 @@ export const useConversationStore = create<ConversationState>((set, get) => {
                 }
               });
 
-              // Start capturing microphone audio via AudioWorklet and stream to Gemini Live
+              // Start capturing microphone audio via AudioWorklet and stream to Voice Simulator
               try {
-                await audioManager.startRecording((base64Pcm16) => {
-                  voiceSessionClient.sendRealtimeAudio(base64Pcm16);
-                });
+                if (voiceSessionClient.isBridge) {
+                  await audioManager.startRecording(undefined, (pcmBuffer) => {
+                    voiceSessionClient.sendRealtimeAudioBuffer(pcmBuffer);
+                  });
+                } else {
+                  await audioManager.startRecording((base64Pcm16) => {
+                    voiceSessionClient.sendRealtimeAudio(base64Pcm16);
+                  });
+                }
               } catch (micErr: unknown) {
                 get().stopSession({ skipGlobalReport: true });
                 set({ status: 'error', errorMessage: voiceError(micErr, true) });
@@ -606,6 +677,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       userInitiatedStop = true;
       isReconnectingInProgress = false;
       stopKeepAliveLoop();
+      stopVisibilityGuard();
       cancelTurnEndWatchdog();
       cancelProcessingTimeout();
       const { status, sessionStartTime, messages } = get();

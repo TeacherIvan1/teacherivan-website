@@ -94,7 +94,10 @@ export class AudioManager {
    * Starts capturing microphone audio using the static same-origin AudioWorklet.
    * Chunks are resampled to 16kHz linear PCM 16-bit mono (20ms / 320 samples) and emitted immediately.
    */
-  public async startRecording(onAudioChunk?: (pcmBase64: string) => void): Promise<void> {
+  public async startRecording(
+    onAudioChunk?: (pcmBase64: string) => void,
+    onBinaryAudioChunk?: (pcmBuffer: ArrayBuffer) => void
+  ): Promise<void> {
     try {
       await this.initialize();
 
@@ -165,7 +168,13 @@ export class AudioManager {
       this.workletNode = new AudioWorkletNode(audioContext, PCM_WORKLET_PROCESSOR_NAME);
 
       this.workletNode.port.onmessage = (event: MessageEvent) => {
-        const data = event.data as { pcm?: ArrayBuffer; pcm16?: ArrayBuffer; rms?: number; level?: number };
+        const data = event.data as {
+          pcm?: ArrayBuffer;
+          pcm16?: ArrayBuffer;
+          rms?: number;
+          level?: number;
+          suppressTransmit?: boolean;
+        };
         const pcmBuffer = data.pcm || data.pcm16;
         const computedLevel =
           typeof data.level === 'number'
@@ -176,16 +185,20 @@ export class AudioManager {
 
         this.currentMicLevel = this.isMuted ? 0 : computedLevel;
 
-        if (this.isMuted || !onAudioChunk || !pcmBuffer) {
+        if (this.isMuted || data.suppressTransmit || (!onAudioChunk && !onBinaryAudioChunk) || !pcmBuffer) {
           this.notifyStats();
           return;
         }
 
         // Stream each 20ms Int16 PCM frame immediately without client-side batch buffering
-        const base64Chunk = arrayBufferToBase64(pcmBuffer);
         this.chunksSent++;
         this.notifyStats();
-        onAudioChunk(base64Chunk);
+        if (onBinaryAudioChunk) {
+          onBinaryAudioChunk(pcmBuffer);
+        } else if (onAudioChunk) {
+          const base64Chunk = arrayBufferToBase64(pcmBuffer);
+          onAudioChunk(base64Chunk);
+        }
       };
 
       this.sourceNode.connect(this.workletNode);

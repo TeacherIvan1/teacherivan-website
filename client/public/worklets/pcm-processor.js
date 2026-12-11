@@ -22,10 +22,12 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
     this.resampleIndex = 0;
     this.inputBuffer = [];
 
-    // 0.006 RMS noise gate & 300ms trailing silence padding
+    // 0.006 RMS noise gate, 300ms trailing silence padding, and 1500ms DTX silence suppression
     this.noiseThreshold = 0.006;
     this.trailingSilenceLimitMs = 300;
+    this.dtxHoldoverMs = 1500;
     this.silenceDurationMs = 9999;
+    this.silentFrameSkipCount = 0;
   }
 
   process(inputs) {
@@ -94,6 +96,22 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
     }
 
     const isSilenceGateActive = this.silenceDurationMs > this.trailingSilenceLimitMs;
+    const isDtxSuppressed = this.silenceDurationMs > this.dtxHoldoverMs;
+    if (isDtxSuppressed) {
+      this.silentFrameSkipCount = (this.silentFrameSkipCount + 1) % 5;
+      if (this.silentFrameSkipCount === 0) {
+        this.port.postMessage({
+          rms: rms,
+          level: 0,
+          isSilence: true,
+          suppressTransmit: true,
+        });
+      }
+      this.outputIndex = 0;
+      return;
+    }
+
+    this.silentFrameSkipCount = 0;
     let int16Buffer;
 
     if (isSilenceGateActive) {
@@ -110,6 +128,7 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
         rms: rms,
         level: isSilenceGateActive ? 0 : level,
         isSilence: isSilenceGateActive,
+        suppressTransmit: false,
       },
       [int16Buffer]
     );

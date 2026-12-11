@@ -1,4 +1,5 @@
 import { getApiUrl } from '../../config/api';
+import { arrayBufferToBase64 } from '../audio/audioWorkletProcessorCode';
 import { geminiLiveClient, GeminiLiveCallbacks } from './geminiLiveClient';
 
 type BridgeCallbacks = GeminiLiveCallbacks & {
@@ -97,6 +98,12 @@ class VoiceSessionClient {
     if (!this.bridge) { geminiLiveClient.sendRealtimeAudio(base64); return; }
     if (this.socket?.readyState !== WebSocket.OPEN || this.socket.bufferedAmount > 320_000) return;
     this.socket.send(Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)));
+  }
+
+  public sendRealtimeAudioBuffer(buffer: ArrayBuffer): void {
+    if (!this.bridge) { geminiLiveClient.sendRealtimeAudio(arrayBufferToBase64(buffer)); return; }
+    if (this.socket?.readyState !== WebSocket.OPEN || this.socket.bufferedAmount > 320_000) return;
+    this.socket.send(new Uint8Array(buffer));
   }
 
   public sendDigitalSilence(ms: number): void {

@@ -8,8 +8,159 @@ const MAX_QUEUE_BYTES = AUDIO_BYTES_PER_SECOND * 5;
 const TURN_TIMEOUT_MS = 18_000;
 const HEDGE_DELAY_MS = 1_500;
 const TTS_FETCH_TIMEOUT_MS = 8_000;
+const IDLE_TIMEOUT_MS = 3 * 60_000;
+const ERROR_WINDOW_MS = 5 * 60_000;
 const MAX_VOICE_INSTRUCTION_CHARS = 1_800;
 const MAX_VOICE_HISTORY_TURNS = 8;
+const OUTBOUND_BACKPRESSURE_BYTES = 256_000;
+
+const genAiCache = new Map<string, GoogleGenAI>();
+function getSharedGenAi(apiKey: string): GoogleGenAI {
+  let instance = genAiCache.get(apiKey);
+  if (!instance) {
+    instance = new GoogleGenAI({ apiKey });
+    genAiCache.set(apiKey, instance);
+  }
+  return instance;
+}
+
+function getMaxConcurrentTts(): number {
+  const parsed = Number(process.env.MAX_CONCURRENT_TTS_REQUESTS ?? '12');
+  if (!Number.isFinite(parsed) || parsed < 1) return 12;
+  return Math.min(50, Math.floor(parsed));
+}
+
+let activeSessionsCount = 0;
+let activeLlmStreamsCount = 0;
+let activeTtsFetchesCount = 0;
+let lastGemini429At: number | null = null;
+const ttsWaitQueue: Array<() => void> = [];
+const recentTurnErrorTimestamps: number[] = [];
+const recentFirstAudioSamples: number[] = [];
+
+function recordFirstAudioSample(ms: number): void {
+  if (!Number.isFinite(ms) || ms < 0) return;
+  recentFirstAudioSamples.push(Math.round(ms));
+  if (recentFirstAudioSamples.length > 50) {
+    recentFirstAudioSamples.shift();
+  }
+}
+
+function recordTurnErrorTimestamp(now = Date.now()): void {
+  recentTurnErrorTimestamps.push(now);
+  while (recentTurnErrorTimestamps.length > 0 && now - recentTurnErrorTimestamps[0] > ERROR_WINDOW_MS) {
+    recentTurnErrorTimestamps.shift();
+  }
+}
+
+function samplePercentile(values: number[], pct: number): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((pct / 100) * sorted.length) - 1));
+  return sorted[idx];
+}
+
+export function getVoiceRuntimeMetrics() {
+  const now = Date.now();
+  while (recentTurnErrorTimestamps.length > 0 && now - recentTurnErrorTimestamps[0] > ERROR_WINDOW_MS) {
+    recentTurnErrorTimestamps.shift();
+  }
+  return {
+    activeSessions: activeSessionsCount,
+    activeLlmStreams: activeLlmStreamsCount,
+    activeTtsFetches: activeTtsFetchesCount,
+    maxConcurrentTts: getMaxConcurrentTts(),
+    ttsQueueDepth: ttsWaitQueue.length,
+    recentTurnErrors: recentTurnErrorTimestamps.length,
+    recentFirstAudioP50Ms: samplePercentile(recentFirstAudioSamples, 50),
+    recentFirstAudioP95Ms: samplePercentile(recentFirstAudioSamples, 95),
+    lastGemini429At,
+  };
+}
+
+/**
+ * Computes load-aware parallel hedging delay (ms), or `null` to disable parallel hedging
+ * under high concurrent load or after recent Gemini 429 rate-limit pressure.
+ */
+export function computeAdaptiveHedgeDelay(
+  activeLlmStreams: number,
+  msSinceLast429: number | null
+): number | null {
+  if (msSinceLast429 !== null && msSinceLast429 < 30_000) return null;
+  if (activeLlmStreams >= 10) return null;
+  if (activeLlmStreams >= 6) return 2_500;
+  return HEDGE_DELAY_MS;
+}
+
+function isGeminiRateLimitError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /429|RESOURCE_EXHAUSTED|rate.?limit/i.test(msg);
+}
+
+function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason || new Error('Aborted'));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason || new Error('Aborted'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function acquireTtsSlot(signal: AbortSignal): Promise<() => void> {
+  signal.throwIfAborted();
+  const max = getMaxConcurrentTts();
+  const makeRelease = () => {
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const next = ttsWaitQueue.shift();
+      if (next) {
+        next();
+      } else {
+        activeTtsFetchesCount = Math.max(0, activeTtsFetchesCount - 1);
+      }
+    };
+  };
+
+  if (activeTtsFetchesCount < max) {
+    activeTtsFetchesCount++;
+    return makeRelease();
+  }
+
+  return new Promise<() => void>((resolve, reject) => {
+    const grant = () => {
+      signal.removeEventListener('abort', onAbort);
+      if (signal.aborted) {
+        const next = ttsWaitQueue.shift();
+        if (next) {
+          next();
+        } else {
+          activeTtsFetchesCount = Math.max(0, activeTtsFetchesCount - 1);
+        }
+        reject(signal.reason || new Error('Aborted'));
+        return;
+      }
+      resolve(makeRelease());
+    };
+    const onAbort = () => {
+      const idx = ttsWaitQueue.indexOf(grant);
+      if (idx !== -1) ttsWaitQueue.splice(idx, 1);
+      reject(signal.reason || new Error('Aborted'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    ttsWaitQueue.push(grant);
+  });
+}
 
 export function splitVoiceSentences(pending: string, flushFirstClause = false): [string[], string] {
   const sentences: string[] = [];
@@ -119,8 +270,8 @@ function isInvalidThinkingArgError(err: unknown): boolean {
 }
 
 type TtsFetchResult =
-  | { ok: true; res: Response }
-  | { ok: false; err: unknown };
+  | { ok: true; res: Response; release: () => void }
+  | { ok: false; err: unknown; release?: () => void };
 
 type StreamChunk = { text?: string };
 
@@ -139,7 +290,7 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
     client.close(1011, 'VOICE_UNAVAILABLE');
     return;
   }
-  const ai = new GoogleGenAI({ apiKey: coachingKey });
+  const ai = getSharedGenAi(coachingKey);
   const configuredCoachModel =
     process.env.GEMINI_TUTOR_MODEL?.trim() ||
     process.env.VOICE_COACH_MODEL?.trim() ||
@@ -177,10 +328,21 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
   let credit = 0;
   let reservationMonth = '';
   let queuedBytes = 0;
+  activeSessionsCount++;
+  let sessionReleased = false;
+  const releaseSession = () => {
+    if (sessionReleased) return;
+    sessionReleased = true;
+    activeSessionsCount = Math.max(0, activeSessionsCount - 1);
+  };
+  let lastActivityAt = Date.now();
+  let sendsInFlight = 0;
   let sends: Promise<void> = Promise.resolve();
 
   function send(event: object) {
-    if (client.readyState === WebSocket.OPEN && client.bufferedAmount < 1_000_000) client.send(JSON.stringify(event));
+    if (client.readyState === WebSocket.OPEN && client.bufferedAmount < OUTBOUND_BACKPRESSURE_BYTES) {
+      client.send(JSON.stringify(event));
+    }
   }
 
   function fail(error: unknown) {
@@ -204,32 +366,54 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
     return usage.month;
   }
 
-  async function fetchTtsStream(sentence: string, parentSignal: AbortSignal): Promise<Response> {
+  async function fetchTtsStream(sentence: string, parentSignal: AbortSignal): Promise<{ res: Response; release: () => void }> {
+    const release = await acquireTtsSlot(parentSignal);
     const emma = voice === 'emma';
     const model = emma ? process.env.DEEPGRAM_TTS_MODEL_EMMA || 'aura-2-thalia-en'
       : process.env.DEEPGRAM_TTS_MODEL_IVAN || 'aura-2-apollo-en';
     const fallback = emma ? 'aura-asteria-en' : 'aura-orion-en';
     const ttsTimeout = linkTimeoutController(parentSignal, TTS_FETCH_TIMEOUT_MS);
     try {
+      await reserve(0, Array.from(sentence).length);
       let response: Response | undefined;
+      let lastFetchErr: unknown;
       for (const selected of new Set([model, fallback])) {
-        ttsTimeout.controller.signal.throwIfAborted();
-        await reserve(0, Array.from(sentence).length);
-        ttsTimeout.controller.signal.throwIfAborted();
         const params = new URLSearchParams({ model: selected, encoding: 'linear16', sample_rate: '24000', container: 'none' });
-        response = await fetch(`https://api.deepgram.com/v1/speak?${params}`, {
-          method: 'POST',
-          signal: ttsTimeout.controller.signal,
-          headers: { Authorization: `Token ${key}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: sentence }),
-        });
-        if (response.ok || ![400, 403, 404, 422].includes(response.status)) break;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          ttsTimeout.controller.signal.throwIfAborted();
+          try {
+            response = await fetch(`https://api.deepgram.com/v1/speak?${params}`, {
+              method: 'POST',
+              signal: ttsTimeout.controller.signal,
+              headers: { Authorization: `Token ${key}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ text: sentence }),
+            });
+          } catch (err) {
+            lastFetchErr = err;
+            if (ttsTimeout.controller.signal.aborted || attempt === 2) break;
+            await abortableSleep((attempt === 0 ? 250 : 600) + Math.floor(Math.random() * 180), ttsTimeout.controller.signal);
+            continue;
+          }
+          if (response.ok) break;
+          if ([429, 502, 503].includes(response.status) && attempt < 2) {
+            await response.body?.cancel().catch(() => {});
+            await abortableSleep((attempt === 0 ? 250 : 600) + Math.floor(Math.random() * 180), ttsTimeout.controller.signal);
+            continue;
+          }
+          break;
+        }
+        if (response?.ok) break;
+        if (!response || ![400, 403, 404, 422].includes(response.status)) break;
         await response.body?.cancel().catch(() => {});
       }
       if (!response?.ok || !response.body) {
+        if (lastFetchErr && !response) throw lastFetchErr;
         throw new Error(`Voice synthesis unavailable (${response?.status ?? 'no-body'})`);
       }
-      return response;
+      return { res: response, release };
+    } catch (err) {
+      release();
+      throw err;
     } finally {
       ttsTimeout.cleanup();
     }
@@ -246,32 +430,36 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
   ) {
     onStageChange('tts_fetch');
     const result = await responsePromise;
-    signal.throwIfAborted();
-    if (!result.ok) throw result.err;
-    const response = result.res;
-    if (!response.body) throw new Error('Voice synthesis unavailable');
-    onStageChange('tts_stream');
-    send({ type: 'assistant', text: sentence });
-    playing = true;
-    const reader = response.body.getReader();
-    let remainder = Buffer.alloc(0);
-    let sentFirstByte = false;
     try {
-      while (!signal.aborted) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        if (!sentFirstByte && chunk.value?.length) {
-          sentFirstByte = true;
-          onFirstAudioByte?.(Date.now() - turnStartAt);
+      signal.throwIfAborted();
+      if (!result.ok) throw result.err;
+      const response = result.res;
+      if (!response.body) throw new Error('Voice synthesis unavailable');
+      onStageChange('tts_stream');
+      send({ type: 'assistant', text: sentence });
+      playing = true;
+      const reader = response.body.getReader();
+      let remainder = Buffer.alloc(0);
+      let sentFirstByte = false;
+      try {
+        while (!signal.aborted) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          if (!sentFirstByte && chunk.value?.length) {
+            sentFirstByte = true;
+            onFirstAudioByte?.(Date.now() - turnStartAt);
+          }
+          const pcm = Buffer.concat([remainder, Buffer.from(chunk.value)]);
+          const even = pcm.length - pcm.length % 2;
+          if (even) send({ type: 'audio', text: pcm.subarray(0, even).toString('base64'), turnId: id });
+          remainder = pcm.subarray(even);
         }
-        const pcm = Buffer.concat([remainder, Buffer.from(chunk.value)]);
-        const even = pcm.length - pcm.length % 2;
-        if (even) send({ type: 'audio', text: pcm.subarray(0, even).toString('base64'), turnId: id });
-        remainder = pcm.subarray(even);
+      } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
       }
     } finally {
-      await reader.cancel().catch(() => {});
-      reader.releaseLock();
+      result.release?.();
     }
   }
 
@@ -309,11 +497,13 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
       });
     };
 
+    activeLlmStreamsCount++;
     try {
       let stream: AsyncIterable<StreamChunk>;
       try {
         stream = await requestStream(true);
       } catch (err) {
+        if (isGeminiRateLimitError(err)) lastGemini429At = Date.now();
         if (!attemptController.signal.aborted && isInvalidThinkingArgError(err)) {
           stream = await requestStream(false);
         } else {
@@ -337,7 +527,11 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
           };
         }
       }
+    } catch (err) {
+      if (isGeminiRateLimitError(err)) lastGemini429At = Date.now();
+      throw err;
     } finally {
+      activeLlmStreamsCount = Math.max(0, activeLlmStreamsCount - 1);
       parentSignal.removeEventListener('abort', onAbort);
     }
   }
@@ -431,9 +625,19 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
         );
       };
 
-      hedgeTimer = setTimeout(() => {
-        startSecondary(`primary > ${HEDGE_DELAY_MS}ms without first token`);
-      }, HEDGE_DELAY_MS);
+      const msSinceLast429 = lastGemini429At === null ? null : Date.now() - lastGemini429At;
+      const adaptiveDelayMs = computeAdaptiveHedgeDelay(activeLlmStreamsCount, msSinceLast429);
+      if (adaptiveDelayMs !== null) {
+        hedgeTimer = setTimeout(() => {
+          startSecondary(`primary > ${adaptiveDelayMs}ms without first token`);
+        }, adaptiveDelayMs);
+      } else {
+        console.warn('[DeepgramVoice] parallel hedge disabled under load/rate-limit:', {
+          turnId: turnIdValue,
+          activeLlmStreams: activeLlmStreamsCount,
+          msSinceLast429,
+        });
+      }
 
       primaryPromise.then(
         (opened) => {
@@ -528,37 +732,49 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
         if (!sentence.trim()) return;
         reply += ` ${sentence}`;
         const responsePromise: Promise<TtsFetchResult> = fetchTtsStream(sentence, signal).then(
-          (res) => ({ ok: true as const, res }),
+          (res) => ({ ok: true as const, res: res.res, release: res.release }),
           (err) => ({ ok: false as const, err })
         );
-        emitChain = emitChain.then(() =>
-          streamTtsResponse(
-            sentence,
-            responsePromise,
-            id,
-            signal,
-            turnStartAt,
-            (nextStage) => {
-              stage = nextStage;
-            },
-            (ms) => {
-              sentAudioChunk = true;
-              if (ttsFirstByteMs === null) {
-                ttsFirstByteMs = ms;
-                firstAudioSendMs = Date.now() - turnStartAt;
-                send({
-                  type: 'metrics',
-                  turnId: id,
-                  modelUsed,
-                  hedged,
-                  sttFinalMs,
-                  llmFirstTokenMs,
-                  ttsFirstByteMs,
-                  firstAudioSendMs,
-                });
+        emitChain = emitChain.then(
+          () =>
+            streamTtsResponse(
+              sentence,
+              responsePromise,
+              id,
+              signal,
+              turnStartAt,
+              (nextStage) => {
+                stage = nextStage;
+              },
+              (ms) => {
+                sentAudioChunk = true;
+                if (ttsFirstByteMs === null) {
+                  ttsFirstByteMs = ms;
+                  firstAudioSendMs = Date.now() - turnStartAt;
+                  recordFirstAudioSample(firstAudioSendMs);
+                  send({
+                    type: 'metrics',
+                    turnId: id,
+                    modelUsed,
+                    hedged,
+                    sttFinalMs,
+                    llmFirstTokenMs,
+                    ttsFirstByteMs,
+                    firstAudioSendMs,
+                  });
+                }
               }
+            ),
+          async (prevErr) => {
+            const settled = await responsePromise.catch(() => null);
+            if (settled?.ok) {
+              await settled.res.body?.cancel().catch(() => {});
+              settled.release();
+            } else {
+              settled?.release?.();
             }
-          )
+            throw prevErr;
+          }
         );
       };
 
@@ -655,6 +871,7 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
         return;
       }
       const errMsg = error instanceof Error ? error.message : String(error);
+      recordTurnErrorTimestamp();
       console.error('[DeepgramVoice] turn error:', {
         turnId: id,
         modelUsed,
@@ -699,7 +916,11 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
 
   function openUpstream(): Promise<void> {
     if (opening) return opening;
-    const provider = new WebSocket(`wss://api.deepgram.com/v1/listen?${settings}`, {
+    const baseSttUrl =
+      process.env.NODE_ENV !== 'production' && process.env.DEEPGRAM_STT_URL
+        ? process.env.DEEPGRAM_STT_URL
+        : 'wss://api.deepgram.com/v1/listen';
+    const provider = new WebSocket(`${baseSttUrl}?${settings}`, {
       headers: { Authorization: `Token ${key}` }, handshakeTimeout: 8000,
     });
     upstream = provider;
@@ -715,17 +936,21 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
       let event;
       try { event = JSON.parse(asBuffer(data).toString('utf8')); } catch { return; }
       if (event.type === 'SpeechStarted') {
+        lastActivityAt = Date.now();
         if (utteranceStartAt === null) utteranceStartAt = Date.now();
-        if (playing) interrupt();
         return;
       }
       if (event.type === 'UtteranceEnd') {
+        lastActivityAt = Date.now();
         finishTurn();
         return;
       }
       if (event.type !== 'Results') return;
       const text = event.channel?.alternatives?.[0]?.transcript?.trim() || '';
-      if (text && utteranceStartAt === null) utteranceStartAt = Date.now();
+      if (text) {
+        lastActivityAt = Date.now();
+        if (utteranceStartAt === null) utteranceStartAt = Date.now();
+      }
       if (playing && text.split(/\s+/).filter(Boolean).length >= 2) {
         interrupt();
       }
@@ -745,13 +970,22 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
   const keepAlive = setInterval(() => {
     if (upstream?.readyState === WebSocket.OPEN) upstream.send('{"type":"KeepAlive"}');
   }, 3500);
+  const idleSweep = setInterval(() => {
+    if (!closed && configured && !playing && !generation && Date.now() - lastActivityAt > IDLE_TIMEOUT_MS) {
+      send({ type: 'error', code: 'VOICE_IDLE_TIMEOUT' });
+      client.close(4009, 'VOICE_IDLE_TIMEOUT');
+    }
+  }, 30_000);
+  idleSweep.unref?.();
   const connectTimeout = setTimeout(() => { if (!configured) fail(new Error('No voice setup')); }, 8000);
   const lifetime = setTimeout(() => fail(new Error('Voice session expired')), 15 * 60_000);
   client.on('error', () => client.close());
   client.on('close', () => {
     closed = true;
+    releaseSession();
     generation?.abort();
     clearInterval(keepAlive);
+    clearInterval(idleSweep);
     clearTimeout(connectTimeout);
     clearTimeout(lifetime);
     if (upstream?.readyState === WebSocket.OPEN) upstream.send('{"type":"CloseStream"}');
@@ -764,6 +998,7 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
       let message;
       try { message = JSON.parse(bytes.toString('utf8')); } catch { client.close(1003); return; }
       if (!configured && message?.type === 'setup' && typeof message.instruction === 'string') {
+        lastActivityAt = Date.now();
         instruction = compactVoiceInstruction(message.instruction);
         voice = message.voice === 'Aoede' ? 'emma' : 'teacher-ivan';
         configured = true;
@@ -777,16 +1012,34 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
         });
         send({ type: 'ready' });
       } else if (configured && message?.type === 'finalize') {
-        sends = sends.then(() => { if (!closed && upstream?.readyState === WebSocket.OPEN) upstream.send('{"type":"Finalize"}'); }).catch(fail);
+        lastActivityAt = Date.now();
+        sendsInFlight++;
+        sends = sends
+          .then(() => { if (!closed && upstream?.readyState === WebSocket.OPEN) upstream.send('{"type":"Finalize"}'); })
+          .catch(fail)
+          .finally(() => { sendsInFlight = Math.max(0, sendsInFlight - 1); });
       } else if (configured && message?.type === 'text' && typeof message.text === 'string') {
+        lastActivityAt = Date.now();
         const text = message.text.trim().slice(0, 1000);
         if (text) void respond(text, true, 0);
       }
       return;
     }
     if (!configured || !bytes.length || bytes.length > 3200 || bytes.length % 2) return;
+    lastActivityAt = Date.now();
+    if (
+      sendsInFlight === 0 &&
+      upstream?.readyState === WebSocket.OPEN &&
+      reservationMonth === voiceMonth() &&
+      credit >= bytes.length
+    ) {
+      credit -= bytes.length;
+      upstream.send(bytes);
+      return;
+    }
     queuedBytes += bytes.length;
     if (queuedBytes > MAX_QUEUE_BYTES) { fail(new Error('Voice input backlog')); return; }
+    sendsInFlight++;
     sends = sends.then(async () => {
       if (closed || client.readyState !== WebSocket.OPEN) return;
       if (reservationMonth !== voiceMonth()) credit = 0;
@@ -799,6 +1052,9 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
         credit -= bytes.length;
         upstream.send(bytes);
       }
-    }).catch(fail).finally(() => { queuedBytes -= bytes.length; });
+    }).catch(fail).finally(() => {
+      queuedBytes -= bytes.length;
+      sendsInFlight = Math.max(0, sendsInFlight - 1);
+    });
   });
 }

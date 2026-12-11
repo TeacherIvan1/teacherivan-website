@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import express from 'express';
 import WebSocket from 'ws';
-import voiceRouter, { attachVoiceStream } from './voice.js';
+import voiceRouter, { attachVoiceStream, getVoiceCapacityStats } from './voice.js';
 import { userStore } from '../services/userStore.js';
-import { splitVoiceSentences } from '../services/deepgramVoiceService.js';
+import { splitVoiceSentences, computeAdaptiveHedgeDelay } from '../services/deepgramVoiceService.js';
 
 test('paid voice tickets bind to the origin, expire on use, and resume without a second quota charge', async (t) => {
   const app = express();
@@ -81,4 +81,72 @@ test('splitVoiceSentences streams first natural clause (>=20 chars, >=4 words) w
   const [clauses, tail] = splitVoiceSentences('That sounds really good, tell me more about your day', true);
   assert.deepEqual(clauses, ['That sounds really good,']);
   assert.equal(tail, 'tell me more about your day');
+});
+
+test('enforces MAX_CONCURRENT_VOICE_SESSIONS cap and adaptive LLM hedge thresholds', async (t) => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/voice', voiceRouter);
+  const server = app.listen(0, '127.0.0.1');
+  const origin = 'https://teacherivan.com';
+  attachVoiceStream(server, [origin]);
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const root = `127.0.0.1:${address.port}`;
+
+  const saved = {
+    DEEPGRAM_API_KEY: process.env.DEEPGRAM_API_KEY,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    VOICE_MONTHLY_BUDGET_USD: process.env.VOICE_MONTHLY_BUDGET_USD,
+    MAX_CONCURRENT_VOICE_SESSIONS: process.env.MAX_CONCURRENT_VOICE_SESSIONS,
+    VOICE_USAGE_PATH: process.env.VOICE_USAGE_PATH,
+  };
+  process.env.DEEPGRAM_API_KEY = 'test-deepgram-placeholder';
+  process.env.GEMINI_API_KEY = 'test-gemini-placeholder';
+  process.env.VOICE_MONTHLY_BUDGET_USD = '25';
+  process.env.MAX_CONCURRENT_VOICE_SESSIONS = '1';
+  process.env.VOICE_USAGE_PATH = join(tmpdir(), `ti-voice-cap-${randomUUID()}.json`);
+  t.after(() => {
+    server.close();
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  const user1 = userStore.upsertUser({ fullName: 'Cap Tester 1', email: `cap1-${randomUUID()}@sample.test` });
+  const user2 = userStore.upsertUser({ fullName: 'Cap Tester 2', email: `cap2-${randomUUID()}@sample.test` });
+  const jwt1 = userStore.createSessionToken(user1.id);
+  const jwt2 = userStore.createSessionToken(user2.id);
+
+  const r1 = await fetch(`http://${root}/api/voice/session`, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json', Authorization: `Bearer ${jwt1}`, 'X-AI-Consent': 'teacher-ivan-ai-v2' },
+    body: '{}',
+  });
+  assert.equal(r1.status, 200);
+  const ticket1 = await r1.json();
+  const ws1 = new WebSocket(`ws://${root}/api/voice/stream`, `ti-voice.${ticket1.token}`, { origin });
+  t.after(() => ws1.terminate());
+  await once(ws1, 'open');
+  ws1.send(JSON.stringify({ type: 'setup', instruction: 'Test cap', voice: 'Puck' }));
+  await once(ws1, 'message');
+
+  assert.equal(getVoiceCapacityStats().activeSessions >= 1, true);
+  const r2 = await fetch(`http://${root}/api/voice/session`, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json', Authorization: `Bearer ${jwt2}`, 'X-AI-Consent': 'teacher-ivan-ai-v2' },
+    body: '{}',
+  });
+  assert.equal(r2.status, 503);
+  assert.equal((await r2.json()).code, 'VOICE_SERVER_BUSY');
+
+  ws1.close();
+  await once(ws1, 'close');
+
+  assert.equal(computeAdaptiveHedgeDelay(2, null), 1500);
+  assert.equal(computeAdaptiveHedgeDelay(7, null), 2500);
+  assert.equal(computeAdaptiveHedgeDelay(10, null), null);
+  assert.equal(computeAdaptiveHedgeDelay(1, 5000), null);
 });

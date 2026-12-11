@@ -55,6 +55,14 @@ services:
         sync: false
       - key: RESEND_API_KEY
         sync: false
+      - key: MOBILE_AI_ENABLED
+        value: "true"
+      - key: VOICE_MONTHLY_BUDGET_USD
+        value: "25"
+      - key: MAX_CONCURRENT_VOICE_SESSIONS
+        value: "35"
+      - key: MAX_CONCURRENT_TTS_REQUESTS
+        value: "12"
       - key: EMAIL_FROM
         sync: false
       - key: SMTP_HOST
