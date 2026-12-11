@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'fs';
 import path from 'path';
-import { BookingStore, VALID_SLOTS } from './bookingStore.js';
+import { BookingStore, VALID_SLOTS, isSlotWithinLeadTime } from './bookingStore.js';
 import { getDeterministicSprint } from './curriculumGenerator.js';
+
+const TEST_NOW_MS = Date.parse('2026-10-25T12:00:00-04:00');
 
 test('BookingStore - slot validation, booking creation, double booking prevention, and limits', (t) => {
   const tmpPath = path.join(process.cwd(), `test_bookings_${Date.now()}.json`);
@@ -46,6 +48,7 @@ test('BookingStore - slot validation, booking creation, double booking preventio
         studentCountry: 'Bolivia',
         date: '2026-10-31', // Saturday
         startTime: '15:00',
+        nowMs: TEST_NOW_MS,
       });
     },
     /Monday through Friday/
@@ -60,6 +63,7 @@ test('BookingStore - slot validation, booking creation, double booking preventio
     date: '2026-10-26', // Monday
     startTime: '15:00',
     learningGoal: 'Tech & Job Interviews',
+    nowMs: TEST_NOW_MS,
   });
 
   assert.ok(booking1.id.startsWith('bkg_'));
@@ -82,6 +86,7 @@ test('BookingStore - slot validation, booking creation, double booking preventio
         studentCountry: 'Peru',
         date: '2026-10-26',
         startTime: '15:00',
+        nowMs: TEST_NOW_MS,
       });
     },
     /already booked/
@@ -97,6 +102,7 @@ test('BookingStore - slot validation, booking creation, double booking preventio
         studentCountry: 'Bolivia',
         date: '2026-10-28', // Wednesday in same week
         startTime: '16:00',
+        nowMs: TEST_NOW_MS,
       });
     },
     /already have a class scheduled/
@@ -117,6 +123,7 @@ test('BookingStore - slot validation, booking creation, double booking preventio
     startTime: '17:00',
     meetLink: 'https://meet.google.com/xyz-abcd-efg',
     meetStatus: 'confirmed',
+    nowMs: TEST_NOW_MS,
   });
   assert.equal(rescheduled.meetStatus, 'confirmed');
   assert.equal(rescheduled.meetLink, 'https://meet.google.com/xyz-abcd-efg');
@@ -142,6 +149,7 @@ test('BookingStore - slot validation, booking creation, double booking preventio
   const moved = store.rescheduleBooking(rescheduled.id, {
     date: '2026-10-29', // Thursday
     startTime: '18:00',
+    nowMs: TEST_NOW_MS,
   });
   assert.equal(moved.date, '2026-10-29');
   assert.equal(moved.dayOfWeek, 'Thursday');
@@ -163,6 +171,51 @@ test('BookingStore - slot validation, booking creation, double booking preventio
   const reloadedStore = new BookingStore(tmpPath);
   assert.equal(reloadedStore.isCancelled(moved.id), true);
   assert.equal(reloadedStore.rehydrateBookings([moved]).length, 0);
+
+  // 11. Enforce 4-hour minimum lead time for bookings and reschedules (BOT UTC-4)
+  const mon1101Am = Date.parse('2026-10-26T11:01:00-04:00');
+  const mon1100Am = Date.parse('2026-10-26T11:00:00-04:00');
+  const mon1600Pm = Date.parse('2026-10-26T16:00:00-04:00');
+  assert.equal(isSlotWithinLeadTime('2026-10-26', '15:00', mon1101Am), true);
+  assert.equal(isSlotWithinLeadTime('2026-10-26', '15:00', mon1600Pm), true);
+  assert.equal(isSlotWithinLeadTime('2026-10-26', '15:00', mon1100Am), false);
+
+  assert.throws(
+    () => {
+      reloadedStore.createBooking({
+        studentId: 'usr_3',
+        studentName: 'Lucia Vega',
+        studentEmail: 'lucia.vega@sample.test',
+        studentCountry: 'Bolivia',
+        date: '2026-10-26',
+        startTime: '15:00',
+        nowMs: mon1101Am,
+      });
+    },
+    /4 hours/
+  );
+
+  const exact4h = reloadedStore.createBooking({
+    studentId: 'usr_3',
+    studentName: 'Lucia Vega',
+    studentEmail: 'lucia.vega@sample.test',
+    studentCountry: 'Bolivia',
+    date: '2026-10-26',
+    startTime: '15:00',
+    nowMs: mon1100Am,
+  });
+  assert.equal(exact4h.startTime, '15:00');
+
+  assert.throws(
+    () => {
+      reloadedStore.rescheduleBooking(exact4h.id, {
+        date: '2026-10-26',
+        startTime: '14:00',
+        nowMs: mon1100Am,
+      });
+    },
+    /4 hours/
+  );
 });
 
 test('CurriculumGenerator - deterministic goal-based sprint returns 5 structured days matching objectives', () => {

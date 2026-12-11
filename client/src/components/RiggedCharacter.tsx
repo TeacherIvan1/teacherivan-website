@@ -36,8 +36,8 @@ export const RiggedCharacter: React.FC<RiggedCharacterProps> = ({
       alt={
         alt ||
         (persona === 'teacher-ivan'
-          ? 'Teacher Ivan — Golden Retriever Puppy Tutor'
-          : 'Emma — Fluffy Tabby Kitten Tutor')
+          ? 'Teacher Ivan, Golden Retriever Puppy Tutor'
+          : 'Emma, Fluffy Tabby Kitten Tutor')
       }
       interactive={interactive}
     />

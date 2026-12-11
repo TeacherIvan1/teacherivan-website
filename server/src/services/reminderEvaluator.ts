@@ -81,9 +81,9 @@ export function evaluateServerReminders(
         kind: 'weekend_booking',
         priority: 'high',
         titleEs: 'Agenda tus clases 1-a-1 de la próxima semana',
-        titleEn: 'Book next week’s 1-on-1 classes early',
-        bodyEs: `Es fin de semana y tienes ${remaining} clase(s) disponibles para agendar (Lun–Vie, 14:00–20:00 BOT). Reserva tus mejores horarios antes de que se llenen.`,
-        bodyEn: `It’s the weekend and you have ${remaining} class slot(s) remaining for next week (Mon–Fri, 14:00–20:00 BOT). Reserve your preferred times early.`,
+        titleEn: 'Book next week\'s 1-on-1 classes early',
+        bodyEs: `Es fin de semana y tienes ${remaining} clase(s) disponibles para agendar (lunes a viernes, 14:00 a 20:00 BOT). Reserva tus mejores horarios antes de que se llenen.`,
+        bodyEn: `It's the weekend and you have ${remaining} class slot(s) remaining for next week (Monday to Friday, 14:00 to 20:00 BOT). Reserve your preferred times early.`,
         actionView: 'schedule',
         createdAt: now.toISOString(),
       });

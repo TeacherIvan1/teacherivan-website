@@ -903,7 +903,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
           </div>
         </div>
       ) : (
-        /* 2B. WEEKLY PLAN (MON–FRI) FOR THE ACTIVE WEEK SECTION (1..8) */
+        /* 2B. WEEKLY PLAN (MON-FRI) FOR THE ACTIVE WEEK SECTION (1..8) */
         <div
           id="duolingo-weekly-path-view"
           className="rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-lg p-4 sm:p-6 space-y-4"

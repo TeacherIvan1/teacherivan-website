@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { Router, Request, Response } from 'express';
-import { bookingStore, BookingStartTime, VALID_SLOTS } from '../services/bookingStore.js';
+import { bookingStore, BookingStartTime, VALID_SLOTS, isSlotWithinLeadTime } from '../services/bookingStore.js';
 import { googleDbService } from '../services/googleDbService.js';
 import { userStore } from '../services/userStore.js';
 import {
@@ -80,6 +80,15 @@ router.post('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =
       });
     }
 
+    if (isSlotWithinLeadTime(date, slot.start)) {
+      return res.status(400).json({
+        code: 'BOOKING_LEAD_TIME_REQUIRED',
+        error: 'Classes must be booked at least 4 hours before the start time.',
+        errorEs: 'Solo puedes reservar una clase con al menos 4 horas de anticipación.',
+        errorEn: 'You can only book a class at least 4 hours before it starts.',
+      });
+    }
+
     const plan = user.plan || (user.role === 'admin' ? 'executive' : 'free');
     let maxWeeklyClasses = 0;
     if (user.role === 'admin') {
@@ -95,8 +104,8 @@ router.post('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =
     if (maxWeeklyClasses === 0) {
       const quotaMessage =
         plan === 'essential'
-          ? 'El Plan Essential (300 BOB) es 100% autónomo (Laboratorio de Voz 24/7 y Recursos Ilimitados). Para agendar clases en vivo 1 a 1, actualiza al Plan Pro (580 BOB — 3 clases/sem) o Executive (850 BOB — 5 clases/sem).'
-          : 'El plan Gratuito no incluye clases en vivo 1 a 1. Por favor activa el Plan Pro (580 BOB — 3 clases/sem) o Executive (850 BOB — 5 clases/sem) por WhatsApp para agendar.';
+          ? 'El Plan Essential (300 BOB) es 100% autónomo (Laboratorio de Voz 24/7 y Mapa Interactivo). Para agendar clases en vivo 1 a 1, cambia al Plan Pro (580 BOB, 3 clases por semana) o Executive (850 BOB, 5 clases por semana).'
+          : 'El plan Gratuito no incluye clases en vivo 1 a 1. Activa el Plan Pro (580 BOB, 3 clases por semana) o Executive (850 BOB, 5 clases por semana) por WhatsApp para agendar.';
       return res.status(403).json({
         error: quotaMessage,
         errorEs: quotaMessage,
@@ -187,6 +196,15 @@ async function handleRescheduleBooking(req: AuthenticatedRequest, res: Response)
         error: 'Invalid class time slot. Available hours are 14:00 to 20:00.',
         errorEs: 'Horario no válido. Las clases son de 14:00 a 20:00 BOT.',
         errorEn: 'Invalid class time slot. Available hours are 14:00 to 20:00.',
+      });
+    }
+
+    if (isSlotWithinLeadTime(date, slot.start)) {
+      return res.status(400).json({
+        code: 'BOOKING_LEAD_TIME_REQUIRED',
+        error: 'Classes must be booked at least 4 hours before the start time.',
+        errorEs: 'Solo puedes reprogramar una clase con al menos 4 horas de anticipación.',
+        errorEn: 'You can only reschedule a class at least 4 hours before it starts.',
       });
     }
 
@@ -595,7 +613,7 @@ router.get('/calendar-oauth/callback', async (req: Request, res: Response) => {
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Google Calendar Connected — Teacher Ivan</title>
+  <title>Google Calendar Connected - Teacher Ivan</title>
 </head>
 <body style="font-family:Inter,system-ui,sans-serif;background:#FAFAFA;color:#1A3153;padding:32px;max-width:760px;margin:0 auto;">
   <h1 style="margin-bottom:8px;">Google Calendar & Meet Connected</h1>

@@ -82,7 +82,7 @@ export const BrandWordmark: React.FC<BrandWordmarkProps> = ({
         type="button"
         onClick={onClick}
         data-testid="brand-wordmark"
-        aria-label="Teacher Ivan — Inicio"
+        aria-label="Teacher Ivan Inicio"
         className={`inline-flex items-center select-none cursor-pointer bg-transparent border-0 p-0 min-h-[44px] ${className}`}
       >
         {content}

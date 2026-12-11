@@ -305,8 +305,8 @@ export const InlineLessonOralCoach: React.FC<InlineLessonOralCoachProps> = ({
                     ? '¡Excelente producción oral!'
                     : 'Strong Spoken Performance!'
                   : isEs
-                  ? 'Buen intento — sigue afinando'
-                  : 'Good Attempt — Keep Refining'}
+                  ? 'Buen intento, sigue afinando'
+                  : 'Good attempt, keep refining'}
               </div>
             </div>
           </div>

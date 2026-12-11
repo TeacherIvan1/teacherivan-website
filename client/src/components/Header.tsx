@@ -573,7 +573,7 @@ export const Header: React.FC = () => {
                     className="w-full min-h-[44px] px-4 py-3 rounded-xl text-left font-montserrat font-bold text-sm text-[var(--text-primary)] hover:bg-[#E09B30]/10 hover:text-[#9A6515] dark:hover:text-[#E09B30] transition-colors flex items-center gap-3 cursor-pointer"
                   >
                     <span className="font-mono text-xs text-[#9A6515] dark:text-[#E09B30]">03</span>
-                    <span>{isEs ? 'Planes (300–850 BOB)' : 'Plans (300–850 BOB)'}</span>
+                    <span>{isEs ? 'Planes (300 a 850 BOB)' : 'Plans (300 to 850 BOB)'}</span>
                   </button>
 
                   <button
@@ -632,7 +632,7 @@ export const Header: React.FC = () => {
                     }`}
                   >
                     <Calendar size={18} />
-                    <span>{isEs ? 'Agendar Clase (14:00–20:00)' : 'Book Class (14:00–20:00)'}</span>
+                    <span>{isEs ? 'Agendar Clase (14:00 a 20:00)' : 'Book Class (14:00 to 20:00)'}</span>
                   </button>
 
                   {user?.role === 'admin' && (

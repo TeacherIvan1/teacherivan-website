@@ -155,7 +155,7 @@ export const Footer: React.FC = () => {
                   onClick={() => scrollToSection('chapter-3-plans', 'schedule')}
                   className="min-h-[44px] py-1.5 hover:text-[#FAFAFA] transition-colors cursor-pointer text-left inline-flex items-center"
                 >
-                  {isEs ? 'Planes (300–850 BOB)' : 'Plans (300–850 BOB)'}
+                  {isEs ? 'Planes (300 a 850 BOB)' : 'Plans (300 to 850 BOB)'}
                 </button>
               </li>
               {!isAuthenticated && (
@@ -270,7 +270,7 @@ export const Footer: React.FC = () => {
               </a>
               <div className="flex items-center gap-2 py-1">
                 <Clock size={14} className="text-[#E09B30] shrink-0" aria-hidden="true" />
-                <span>{isEs ? 'Lun–Vie • 14:00–20:00 BOT' : 'Mon–Fri • 14:00–20:00 BOT'}</span>
+                <span>{isEs ? 'Lun a Vie • 14:00 a 20:00 BOT' : 'Mon to Fri • 14:00 to 20:00 BOT'}</span>
               </div>
             </div>
 

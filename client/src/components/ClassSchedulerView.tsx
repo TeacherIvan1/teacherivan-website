@@ -57,13 +57,26 @@ import { useSprintStore } from '../modules/sprint/sprintStore';
 import { Badge, Button, Card } from '../design-system/astryx';
 
 export const VALID_HOURS = [
-  { start: '14:00', end: '15:00', label: '14:00 – 15:00' },
-  { start: '15:00', end: '16:00', label: '15:00 – 16:00' },
-  { start: '16:00', end: '17:00', label: '16:00 – 17:00' },
-  { start: '17:00', end: '18:00', label: '17:00 – 18:00' },
-  { start: '18:00', end: '19:00', label: '18:00 – 19:00' },
-  { start: '19:00', end: '20:00', label: '19:00 – 20:00' },
+  { start: '14:00', end: '15:00', label: '14:00 - 15:00' },
+  { start: '15:00', end: '16:00', label: '15:00 - 16:00' },
+  { start: '16:00', end: '17:00', label: '16:00 - 17:00' },
+  { start: '17:00', end: '18:00', label: '17:00 - 18:00' },
+  { start: '18:00', end: '19:00', label: '18:00 - 19:00' },
+  { start: '19:00', end: '20:00', label: '19:00 - 20:00' },
 ] as const;
+
+export const MIN_BOOKING_LEAD_TIME_HOURS = 4;
+export const MIN_BOOKING_LEAD_TIME_MS = MIN_BOOKING_LEAD_TIME_HOURS * 60 * 60 * 1000;
+
+export function getSlotStartTimestampMs(dateStr: string, startTime: string): number {
+  return Date.parse(`${dateStr}T${startTime}:00-04:00`);
+}
+
+export function isSlotTooSoon(dateStr: string, startTime: string, nowMs: number = Date.now()): boolean {
+  const slotStartMs = getSlotStartTimestampMs(dateStr, startTime);
+  if (!Number.isFinite(slotStartMs)) return true;
+  return slotStartMs - nowMs < MIN_BOOKING_LEAD_TIME_MS;
+}
 
 export interface Booking {
   id: string;
@@ -172,6 +185,12 @@ export const ClassSchedulerView: React.FC = () => {
   const [savingFocusBookingId, setSavingFocusBookingId] = useState<string | null>(null);
   const [reschedulingBooking, setReschedulingBooking] = useState<Booking | null>(null);
   const [copiedMeetId, setCopiedMeetId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const mondayDate = getMondayOfWeek(weekOffset);
   const mondayIso = formatIsoDate(mondayDate);
@@ -293,20 +312,20 @@ export const ClassSchedulerView: React.FC = () => {
   if (!isAuthenticated || !user) {
     return (
       <div className="py-8 sm:py-12 px-3 sm:px-4 max-w-4xl mx-auto w-full text-center space-y-4">
-        <div className="p-6 sm:p-8 rounded-3xl bg-[#12223a] border border-[#A7C7E7]/30 shadow-xl space-y-4">
-          <CalendarDays size={44} className="mx-auto text-[#E09B30]" />
-          <h2 className="font-montserrat font-extrabold text-xl sm:text-2xl text-[#FAFAFA]">
+        <div className="p-6 sm:p-8 rounded-3xl bg-[var(--bg-surface)] dark:bg-[#12223a] border border-[var(--border-hairline)] dark:border-[#A7C7E7]/30 shadow-xl space-y-4">
+          <CalendarDays size={44} className="mx-auto text-[#9A6515] dark:text-[#E09B30]" />
+          <h2 className="font-montserrat font-extrabold text-xl sm:text-2xl text-[var(--text-primary)] dark:text-[#FAFAFA]">
             {t.scheduling.title}
           </h2>
-          <p className="font-inter text-xs sm:text-sm text-[#A7C7E7] max-w-md mx-auto">
+          <p className="font-inter text-xs sm:text-sm text-[var(--text-secondary)] dark:text-[#A7C7E7] max-w-md mx-auto">
             {t.scheduling.subtitle}
           </p>
           <button
             type="button"
             onClick={() => openAuthModal('signup')}
-            className="px-6 py-3 rounded-full bg-[#E09B30] text-[#1A3153] font-montserrat font-bold text-xs uppercase tracking-wider hover:bg-[#c88624] hover:text-[#FAFAFA] transition-all cursor-pointer shadow-lg"
+            className="px-6 py-3 rounded-full bg-[#E09B30] text-[#091326] font-montserrat font-bold text-xs uppercase tracking-wider hover:bg-[#ECAA41] transition-all cursor-pointer shadow-lg"
           >
-            {isEs ? 'Registrarse Gratis para Agendar' : 'Sign Up Free to Book Class'}
+            {isEs ? 'Regístrate gratis para agendar' : 'Sign Up Free to Book Class'}
           </button>
         </div>
       </div>
@@ -349,15 +368,24 @@ export const ClassSchedulerView: React.FC = () => {
     setActionError(null);
     setActionSuccess(null);
 
+    if (isSlotTooSoon(dateStr, startTime)) {
+      setActionError(
+        isEs
+          ? 'Solo puedes reservar una clase con al menos 4 horas de anticipación.'
+          : 'You can only book a class at least 4 hours before it starts.'
+      );
+      return;
+    }
+
     // If Free Plan or Essential, prompt student to activate/upgrade plan via WhatsApp
     if (maxWeeklyClasses === 0 || userPlan === 'free' || userPlan === 'essential') {
       const upgradeMsg = userPlan === 'essential'
         ? (isEs
-            ? 'El Plan Essential es 100% autónomo (Laboratorio de Voz 24/7 y Recursos Ilimitados), pero no incluye clases en vivo 1 a 1. ¡Escríbele a Teacher Ivan por WhatsApp para hacer upgrade a Pro (3 clases/sem) o Executive (5 clases/sem)!'
-            : 'The Essential Plan is 100% autonomous (24/7 Voice Lab and Unlimited Resources), but does not include 1-on-1 live classes. Message Teacher Ivan on WhatsApp to upgrade to Pro (3 classes/wk) or Executive (5 classes/wk)!')
+            ? 'Tu Plan Essential incluye práctica libre 24/7 en el Laboratorio de Voz y el Mapa Interactivo, pero no incluye clases en vivo 1 a 1. Escríbele a Teacher Ivan por WhatsApp para cambiar al Plan Pro (3 clases por semana) o Executive (5 clases por semana).'
+            : 'The Essential Plan includes 24/7 Voice Lab and Interactive Map access, without 1-on-1 live classes. Message Teacher Ivan on WhatsApp to switch to Pro (3 classes/wk) or Executive (5 classes/wk).')
         : (isEs
-            ? 'El Plan Gratuito incluye 5 sesiones diarias en el Laboratorio de Voz, pero no incluye clases en vivo 1 a 1. ¡Escríbele a Teacher Ivan por WhatsApp para activar tu plan Pro (3 clases/sem) o Executive (5 clases/sem)!'
-            : 'The Free Plan includes 5 daily Voice Lab sessions, but does not include 1-on-1 live classes. Message Teacher Ivan on WhatsApp to activate your Pro (3 classes/wk) or Executive (5 classes/wk) plan!');
+            ? 'Tu cuenta gratuita incluye 5 sesiones diarias en el Laboratorio de Voz, pero no incluye clases en vivo 1 a 1. Escríbele a Teacher Ivan por WhatsApp para activar tu plan Pro (3 clases por semana) o Executive (5 clases por semana).'
+            : 'Your free account includes 5 daily Voice Lab sessions, without 1-on-1 live classes. Message Teacher Ivan on WhatsApp to activate your Pro (3 classes/wk) or Executive (5 classes/wk) plan.');
       setActionError(isStoreApp
         ? (isEs ? 'Tu plan actual no incluye clases individuales.' : 'Your current plan does not include one-on-one classes.')
         : upgradeMsg);
@@ -433,6 +461,15 @@ export const ClassSchedulerView: React.FC = () => {
   ) => {
     setActionError(null);
     setActionSuccess(null);
+
+    if (isSlotTooSoon(newDateStr, newStartTime)) {
+      setActionError(
+        isEs
+          ? 'Solo puedes reprogramar una clase con al menos 4 horas de anticipación.'
+          : 'You can only reschedule a class at least 4 hours before it starts.'
+      );
+      return;
+    }
 
     const endHour = VALID_HOURS.find((h) => h.start === newStartTime)?.end || targetBooking.endTime;
     const optimisticUpdated: Booking = {
@@ -705,7 +742,7 @@ export const ClassSchedulerView: React.FC = () => {
         <div className="shrink-0 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <h1 className="font-montserrat font-extrabold text-lg text-[var(--text-primary)] tracking-tight leading-tight">
-              {isEs ? 'Agendar Clase 1-a-1' : 'Book 1-on-1 Class'}
+              {isEs ? 'Agendar clase 1 a 1' : 'Book 1-on-1 class'}
             </h1>
             <span
               id="mobile-scheduler-quota-pill"
@@ -717,7 +754,7 @@ export const ClassSchedulerView: React.FC = () => {
 
           <div className="flex items-center justify-between gap-1.5">
             <span className="font-inter text-[11px] font-medium text-[#4A5568] dark:text-[#A7C7E7] whitespace-nowrap">
-              {isEs ? 'Lun–Vie • 14:00–20:00 BOT' : 'Mon–Fri • 14:00–20:00 BOT'}
+              {isEs ? 'Lun a vie, 14:00 a 20:00 BOT' : 'Mon to Fri, 14:00 to 20:00 BOT'}
             </span>
 
             {/* Compact Segmented Week Switch + Refresh */}
@@ -811,6 +848,9 @@ export const ClassSchedulerView: React.FC = () => {
                   existingBooking.studentEmail.toLowerCase().trim() === normUserEmail)
             );
             const isBookedByOther = Boolean(existingBooking && !isMySlot);
+            const slotStartMs = getSlotStartTimestampMs(selectedMobileDay.dateStr, hour.start);
+            const isPastSlot = Number.isFinite(slotStartMs) && slotStartMs <= nowMs;
+            const isLeadTimeLocked = !isMySlot && !isBookedByOther && isSlotTooSoon(selectedMobileDay.dateStr, hour.start, nowMs);
 
             if (isMySlot && existingBooking) {
               return (
@@ -826,7 +866,7 @@ export const ClassSchedulerView: React.FC = () => {
                   </span>
                   <span className="text-[10px] font-montserrat font-bold uppercase tracking-wider flex items-center gap-1">
                     <UserCheck size={11} aria-hidden="true" />
-                    <span>{isEs ? 'Reservada ✓' : 'Booked ✓'}</span>
+                    <span>{isEs ? 'Reservada' : 'Booked'}</span>
                   </span>
                 </button>
               );
@@ -837,7 +877,7 @@ export const ClassSchedulerView: React.FC = () => {
                 <div
                   key={`mobile-${selectedMobileDay.dateStr}-${hour.start}`}
                   id={`mobile-slot-${selectedMobileDay.dateStr}-${hour.start.replace(':', '')}`}
-                  className="min-h-[56px] p-2.5 rounded-xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)] opacity-50 flex flex-col items-center justify-center gap-0.5 select-none"
+                  className="min-h-[56px] p-2.5 rounded-xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)] opacity-55 flex flex-col items-center justify-center gap-0.5 select-none"
                 >
                   <span className="font-montserrat font-bold text-sm text-[var(--text-secondary)] leading-none">
                     {hour.start} BOT
@@ -846,6 +886,37 @@ export const ClassSchedulerView: React.FC = () => {
                     {t.scheduling.bookedSlot}
                   </span>
                 </div>
+              );
+            }
+
+            if (isLeadTimeLocked) {
+              return (
+                <button
+                  key={`mobile-${selectedMobileDay.dateStr}-${hour.start}`}
+                  id={`mobile-slot-${selectedMobileDay.dateStr}-${hour.start.replace(':', '')}`}
+                  type="button"
+                  disabled
+                  aria-disabled="true"
+                  title={
+                    isEs
+                      ? 'Se requiere reservar con al menos 4 horas de anticipación.'
+                      : 'Booking requires at least 4 hours advance notice.'
+                  }
+                  className="min-h-[56px] p-2.5 rounded-xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)] opacity-55 flex flex-col items-center justify-center gap-0.5 cursor-not-allowed select-none"
+                >
+                  <span className="font-montserrat font-bold text-sm text-[var(--text-secondary)] leading-none">
+                    {hour.start} BOT
+                  </span>
+                  <span className="text-[10px] font-montserrat font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                    {isPastSlot
+                      ? isEs
+                        ? 'Pasado'
+                        : 'Past'
+                      : isEs
+                      ? 'Cerrado (<4 h)'
+                      : 'Closed (<4h)'}
+                  </span>
+                </button>
               );
             }
 
@@ -996,7 +1067,7 @@ export const ClassSchedulerView: React.FC = () => {
           ) : (
             <span className="font-inter text-xs text-[var(--text-secondary)] flex items-center gap-2">
               <Clock size={14} className="text-[#9A6515] dark:text-[#E09B30] shrink-0" aria-hidden="true" />
-              <span>{isEs ? 'Toca un horario para reservar' : 'Tap a time slot to reserve'}</span>
+              <span>{isEs ? 'Reserva con al menos 4 h de anticipación' : 'Book at least 4h in advance'}</span>
             </span>
           )}
         </div>
@@ -1011,7 +1082,7 @@ export const ClassSchedulerView: React.FC = () => {
         <div className="space-y-2">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E09B30]/20 border border-[#E09B30] text-[#9A6515] dark:text-[#E09B30] text-[11px] font-montserrat font-bold uppercase tracking-wider">
             <Sparkles size={13} />
-            <span>{isEs ? 'COACHING SINCRÓNICO 1-A-1' : '1-ON-1 BICHRONOUS COACHING'}</span>
+            <span>{isEs ? 'Clases en vivo 1 a 1' : 'Live 1-on-1 classes'}</span>
           </div>
           <h1 className="font-montserrat font-extrabold text-xl sm:text-3xl text-[var(--text-primary)] dark:text-[#FAFAFA] tracking-tight">
             {t.scheduling.title}
@@ -1025,11 +1096,14 @@ export const ClassSchedulerView: React.FC = () => {
               <span>{t.scheduling.boliviaTimeNotice}</span>
             </span>
             <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--bg-sunken)] dark:bg-[#1A3153] border border-[var(--border-hairline)] dark:border-[#A7C7E7]/30 text-[var(--text-secondary)] dark:text-[#A7C7E7]">
-              <ShieldCheck size={13} className="text-[#E09B30]" />
+              <ShieldCheck size={13} className="text-[#9A6515] dark:text-[#E09B30]" />
               <span className="font-bold text-[var(--text-primary)] dark:text-[#FAFAFA]">{getPlanBadgeLabel()}</span>
             </span>
             <span className="text-[11px] text-[var(--text-secondary)] dark:text-[#A7C7E7]">
               {myBookings.length} / {maxWeeklyClasses} {isEs ? 'clases agendadas' : 'classes booked'}
+            </span>
+            <span className="text-[11px] text-[var(--text-secondary)] dark:text-[#A7C7E7]">
+              {isEs ? 'Reserva con al menos 4 horas de anticipación' : 'Book at least 4 hours in advance'}
             </span>
           </div>
         </div>
@@ -1096,11 +1170,11 @@ export const ClassSchedulerView: React.FC = () => {
             <p className="text-xs text-[#A7C7E7] max-w-xl">
               {userPlan === 'essential'
                 ? (isEs
-                    ? 'Tu Plan Essential incluye acceso 24/7 ilimitado al Laboratorio de Voz IA y Estudio de Recursos. Para sumar clases en vivo 1 a 1 de 60 min con Teacher Ivan (3 clases/sem en Plan Pro o 5 clases/sem en Executive), haz upgrade vía WhatsApp.'
-                    : 'Your Essential Plan includes unlimited 24/7 Voice Lab access and Custom Resource Studio. To add 1-on-1 live 60-min classes with Teacher Ivan (3 classes/wk in Pro or 5 classes/wk in Executive), upgrade via WhatsApp.')
+                    ? 'Tu Plan Essential incluye acceso 24/7 al Laboratorio de Voz y al Mapa Interactivo. Para sumar clases en vivo de 60 min con Teacher Ivan (3 por semana en Pro o 5 en Executive), solicita el cambio por WhatsApp.'
+                    : 'Your Essential Plan includes 24/7 Voice Lab and Interactive Map access. To add 60-min live classes with Teacher Ivan (3/wk in Pro or 5/wk in Executive), request a plan switch on WhatsApp.')
                 : (isEs
-                    ? 'Tu cuenta gratuita incluye 5 sesiones diarias en el Laboratorio de Voz. Para reservar clases semanales 1 a 1 de 1 hora (14:00–20:00 Bolivia), activa tu plan Pro (3 clases/sem) o Executive (5 clases/sem) vía WhatsApp.'
-                    : 'Your free account includes 5 daily Voice Lab sessions. To book weekly 1-hour live classes (14:00–20:00 Bolivia), activate your Pro (3 classes/wk) or Executive (5 classes/wk) plan via WhatsApp.')}
+                    ? 'Tu cuenta gratuita incluye 5 sesiones diarias en el Laboratorio de Voz. Para reservar clases semanales de 1 hora (14:00 a 20:00 Bolivia), activa tu plan Pro (3 clases por semana) o Executive (5 clases por semana) por WhatsApp.'
+                    : 'Your free account includes 5 daily Voice Lab sessions. To book weekly 1-hour live classes (14:00 to 20:00 Bolivia), activate your Pro (3 classes/wk) or Executive (5 classes/wk) plan on WhatsApp.')}
             </p>
           </div>
           <a
@@ -1127,15 +1201,15 @@ export const ClassSchedulerView: React.FC = () => {
 
       {/* Notifications / Alerts */}
       {actionSuccess && (
-        <div className="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 text-xs flex items-center justify-between gap-3 animate-in fade-in">
+        <div className="p-4 rounded-2xl bg-emerald-500/10 dark:bg-emerald-500/15 border border-emerald-600/30 dark:border-emerald-400/40 text-emerald-800 dark:text-emerald-200 text-xs flex items-center justify-between gap-3 animate-in fade-in">
           <div className="flex items-center gap-2">
-            <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
+            <CheckCircle2 size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>{actionSuccess}</span>
           </div>
           <button
             type="button"
             onClick={() => setActionSuccess(null)}
-            className="text-xs hover:text-white cursor-pointer p-1"
+            className="text-xs hover:text-emerald-950 dark:hover:text-white cursor-pointer p-1"
             aria-label="Close"
           >
             <X size={14} />
@@ -1144,9 +1218,9 @@ export const ClassSchedulerView: React.FC = () => {
       )}
 
       {actionError && (
-        <div className="p-4 rounded-2xl bg-red-500/15 border border-red-400/40 text-red-200 text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 animate-in fade-in">
+        <div className="p-4 rounded-2xl bg-red-500/10 dark:bg-red-500/15 border border-red-600/30 dark:border-red-400/40 text-red-800 dark:text-red-200 text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 animate-in fade-in">
           <div className="flex items-center gap-2">
-            <AlertCircle size={16} className="text-red-400 shrink-0" />
+            <AlertCircle size={16} className="text-red-600 dark:text-red-400 shrink-0" />
             <span>{actionError}</span>
           </div>
           <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
@@ -1155,7 +1229,7 @@ export const ClassSchedulerView: React.FC = () => {
                 href="https://wa.me/59172878330?text=Hola%20Teacher%20Ivan!%20Quiero%20activar%20mi%20plan%20de%20clases%20de%20ingl%C3%A9s."
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-3 py-1 rounded-full bg-[#10b981] text-white font-montserrat font-bold text-[11px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
+                className="px-3 py-1 rounded-full bg-[#10b981] text-[#091326] font-montserrat font-bold text-[11px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
               >
                 <MessageCircle size={12} />
                 <span>WhatsApp</span>
@@ -1164,7 +1238,7 @@ export const ClassSchedulerView: React.FC = () => {
             <button
               type="button"
               onClick={() => setActionError(null)}
-              className="text-xs hover:text-white cursor-pointer p-1"
+              className="text-xs hover:text-red-950 dark:hover:text-white cursor-pointer p-1"
               aria-label="Close"
             >
               <X size={14} />
@@ -1197,7 +1271,7 @@ export const ClassSchedulerView: React.FC = () => {
             </span>
           </div>
           <p className="font-montserrat font-bold text-sm text-[var(--text-primary)]">
-            {liveStage.sectionTitle} — {liveStage.unitTitle}
+            {liveStage.sectionTitle}: {liveStage.unitTitle}
           </p>
           <p className="font-inter text-xs text-[var(--text-secondary)]">
             <strong className="text-[var(--text-primary)]">
@@ -1244,10 +1318,10 @@ export const ClassSchedulerView: React.FC = () => {
                   </div>
                   <p className="font-montserrat font-extrabold text-base sm:text-lg text-[#FAFAFA] flex items-center gap-2">
                     <Clock size={18} className="text-[#E09B30]" />
-                    <span>{booking.startTime} – {booking.endTime} (Bolivia Time)</span>
+                    <span>{booking.startTime} a {booking.endTime} (Hora Bolivia)</span>
                   </p>
                   <p className="text-xs text-[#A7C7E7]">
-                    Goal: <span className="text-[#FAFAFA] font-semibold">{booking.learningGoal}</span>
+                    {isEs ? 'Objetivo:' : 'Goal:'} <span className="text-[#FAFAFA] font-semibold">{booking.learningGoal}</span>
                   </p>
                   {(() => {
                     const verifiedMeetUrl = getVerifiedMeetUrl(booking);
@@ -1446,8 +1520,8 @@ export const ClassSchedulerView: React.FC = () => {
           ))}
         </div>
       ) : (
-        <div className="p-4 rounded-2xl bg-[#12223a] border border-[#A7C7E7]/25 text-xs text-[#A7C7E7] flex items-center gap-2.5">
-          <Clock size={16} className="text-[#E09B30] shrink-0" />
+        <div className="p-4 rounded-2xl bg-[var(--bg-surface)] dark:bg-[#12223a] border border-[var(--border-hairline)] dark:border-[#A7C7E7]/25 text-xs text-[var(--text-secondary)] dark:text-[#A7C7E7] flex items-center gap-2.5">
+          <Clock size={16} className="text-[#9A6515] dark:text-[#E09B30] shrink-0" />
           <span>{t.scheduling.noBookingYet}</span>
         </div>
       )}
@@ -1508,6 +1582,9 @@ export const ClassSchedulerView: React.FC = () => {
                         existingBooking.studentEmail.toLowerCase().trim() === normUserEmail)
                   );
                   const isBookedByOther = Boolean(existingBooking && !isMySlot);
+                  const slotStartMs = getSlotStartTimestampMs(day.dateStr, hour.start);
+                  const isPastSlot = Number.isFinite(slotStartMs) && slotStartMs <= nowMs;
+                  const isLeadTimeLocked = !isMySlot && !isBookedByOther && isSlotTooSoon(day.dateStr, hour.start, nowMs);
 
                   if (isMySlot) {
                     return (
@@ -1542,6 +1619,38 @@ export const ClassSchedulerView: React.FC = () => {
                           {t.scheduling.bookedSlot}
                         </div>
                       </div>
+                    );
+                  }
+
+                  if (isLeadTimeLocked) {
+                    return (
+                      <button
+                        key={`${day.dateStr}-${hour.start}`}
+                        id={`slot-${day.dateStr}-${hour.start.replace(':', '')}`}
+                        type="button"
+                        disabled
+                        aria-disabled="true"
+                        className="p-3.5 rounded-2xl bg-[var(--bg-sunken)]/70 dark:bg-[#1A3153]/45 border border-[var(--border-hairline)] dark:border-[#A7C7E7]/15 text-[var(--text-secondary)]/65 dark:text-[#A7C7E7]/50 flex flex-col justify-between cursor-not-allowed select-none text-left"
+                        title={
+                          isEs
+                            ? 'Solo puedes reservar con al menos 4 horas de anticipación.'
+                            : 'Bookings require at least 4 hours advance notice.'
+                        }
+                      >
+                        <div className="text-xs font-montserrat font-semibold flex items-center justify-between w-full">
+                          <span>{hour.label}</span>
+                          <Clock size={12} className="opacity-50" />
+                        </div>
+                        <div className="text-[10px] uppercase font-bold tracking-wider mt-2">
+                          {isPastSlot
+                            ? isEs
+                              ? 'Pasado'
+                              : 'Past'
+                            : isEs
+                            ? 'Cerrado (<4 h)'
+                            : 'Closed (<4h)'}
+                        </div>
+                      </button>
                     );
                   }
 

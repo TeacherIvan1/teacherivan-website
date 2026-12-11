@@ -155,7 +155,7 @@ export const TutorAvatarStage: React.FC<TutorAvatarStageProps> = ({ className = 
             state={isSpeaking ? 'speaking' : isProcessing ? 'thinking' : isListening ? 'listening' : 'idle'}
             audioLevel={isSpeaking ? Math.max(0.4, micLevel / 50) : Math.min(1, micLevel / 60)}
             className="w-full h-full"
-            alt={persona === 'emma' ? 'Emma — Fluffy Tabby Kitten Tutor' : 'Teacher Ivan — Golden Retriever Puppy Tutor'}
+            alt={persona === 'emma' ? 'Emma, Fluffy Tabby Kitten Tutor' : 'Teacher Ivan, Golden Retriever Puppy Tutor'}
           />
         </div>
 

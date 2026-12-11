@@ -258,7 +258,7 @@ export const TutorControls: React.FC = () => {
               </div>
               {isDeveloperMode && lastCloseCode !== null && (
                 <div style={{ marginTop: 4, fontSize: '0.76rem', color: '#fecaca', opacity: 0.9 }}>
-                  {t.tutorConsole.wsCode} <code>{lastCloseCode}</code> {lastCloseReason ? `— Reason: ${lastCloseReason}` : ''}
+                  {t.tutorConsole.wsCode} <code>{lastCloseCode}</code> {lastCloseReason ? `(${lastCloseReason})` : ''}
                 </div>
               )}
             </div>

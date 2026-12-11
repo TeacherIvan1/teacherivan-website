@@ -274,8 +274,8 @@ export const PortalLanding: React.FC = () => {
         ? '¿Cómo funciona el Método Bicrónico frente a clases tradicionales de inglés?'
         : 'How does the Bicronic Method differ from traditional passive English classes?',
       a: isEs
-        ? 'Mientras las academias tradicionales dedican gran parte de la clase a teoría pasiva, el Método Bicrónico une dos motores: práctica de voz 24/7 con Teacher Ivan y Emma junto a Mi Ruta y Recursos & Juegos, más sesiones privadas 1-a-1 en vivo de 60 minutos donde hablas más del 75% del tiempo.'
-        : 'While traditional academies spend most of the hour on passive lectures, the Bicronic Method unites two engines: 24/7 voice practice with Teacher Ivan and Emma alongside My Path and Resources & Games, plus private 60-minute live 1-on-1 classes where you speak over 75% of the session.',
+        ? 'Mientras las academias tradicionales dedican gran parte de la clase a teoría pasiva, el Método Bicrónico une dos partes: práctica de voz 24/7 con Teacher Ivan y Emma en el Mapa Interactivo de 8 semanas, más sesiones privadas 1-a-1 en vivo de 60 minutos donde hablas más del 75% del tiempo.'
+        : 'Traditional academies spend most of the hour on passive lectures. The Bicronic Method pairs 24/7 voice practice with Teacher Ivan and Emma on the 8-week Interactive Map with private 60-minute live 1-on-1 classes where you speak over 75% of the session.',
       ctaLabel: isEs ? 'Ver cómo funciona el Método Bicrónico ↑' : 'See how the Bicronic Method works ↑',
       ctaType: 'section',
       targetId: 'chapter-1-bicronic',
@@ -285,8 +285,8 @@ export const PortalLanding: React.FC = () => {
         ? '¿Sirve para entrevistas de trabajo en inglés, becas internacionales o IELTS?'
         : 'Does it prepare me for English job interviews, international scholarships, or IELTS?',
       a: isEs
-        ? 'Sí. Puedes practicar escenarios reales de entrevistas técnicas, postulaciones a becas y IELTS Speaking en el Laboratorio de Voz 24/7, generar guías y vocabulario a medida en Recursos & Juegos y realizar simulacros en vivo con Teacher Ivan en los planes Pro y Executive.'
-        : 'Yes. You can rehearse real job interviews, scholarship panels, and IELTS Speaking prompts in the 24/7 Voice Lab, generate custom study sheets in Resources & Games, and run live mock interviews with Teacher Ivan on the Pro and Executive plans.',
+        ? 'Sí. Puedes practicar entrevistas técnicas, postulaciones a becas y IELTS Speaking en el Laboratorio de Voz 24/7, seguir las lecciones por objetivo en el Mapa Interactivo y hacer simulacros en vivo con Teacher Ivan en los planes Pro y Executive.'
+        : 'Yes. You can rehearse job interviews, scholarship panels, and IELTS Speaking prompts in the 24/7 Voice Lab, follow goal-tailored lessons in the Interactive Map, and run live mock interviews with Teacher Ivan on the Pro and Executive plans.',
       ctaLabel: isEs ? 'Explorar oportunidades reales ↑' : 'Explore real-world outcomes ↑',
       ctaType: 'section',
       targetId: 'section-2-stories',
@@ -296,8 +296,8 @@ export const PortalLanding: React.FC = () => {
         ? '¿Qué incluye cada plan mensual (300 / 580 / 850 BOB o $45 / $85 / $125 USD)?'
         : 'What does each monthly plan include ($45 / $85 / $125 USD or 300 / 580 / 850 BOB)?',
       a: isEs
-        ? 'Essential (300 BOB/mes o $45 USD) ofrece acceso ilimitado 24/7 al Laboratorio de Voz, Mi Ruta y Recursos & Juegos (0 clases en vivo). Pro (580 BOB/mes o $85 USD) suma 3 clases 1-a-1 por semana. Executive (850 BOB/mes o $125 USD) incluye 5 clases 1-a-1 semanales de lunes a viernes.'
-        : 'Essential ($45 USD/mo or 300 BOB) unlocks unlimited 24/7 Voice Lab, My Path, and Resources & Games (0 live classes). Pro ($85 USD/mo or 580 BOB) adds 3 live 1-on-1 classes per week. Executive ($125 USD/mo or 850 BOB) includes 5 live 1-on-1 classes weekly Monday to Friday.',
+        ? 'Essential (300 BOB/mes o $45 USD) ofrece acceso ilimitado 24/7 al Laboratorio de Voz y al Mapa Interactivo de 8 semanas (0 clases en vivo). Pro (580 BOB/mes o $85 USD) suma 3 clases 1-a-1 por semana. Executive (850 BOB/mes o $125 USD) incluye 5 clases 1-a-1 semanales de lunes a viernes.'
+        : 'Essential ($45 USD/mo or 300 BOB) includes unlimited 24/7 Voice Lab and the 8-week Interactive Map (0 live classes). Pro ($85 USD/mo or 580 BOB) adds 3 live 1-on-1 classes per week. Executive ($125 USD/mo or 850 BOB) includes 5 live 1-on-1 classes weekly Monday to Friday.',
       ctaLabel: isEs ? 'Comparar planes y precios ↑' : 'Compare plans & tuition ↑',
       ctaType: 'section',
       targetId: 'chapter-3-plans',
@@ -318,18 +318,18 @@ export const PortalLanding: React.FC = () => {
         : 'How does the free 90-second Spoken Diagnostic work?',
       a: isEs
         ? 'Haz clic en "Probar Simulador Gratis (90s)", activa tu micrófono y conversa en inglés con Teacher Ivan o Emma durante 90 segundos sin tarjeta ni registro previo. Recibes al instante tu nivel estimado MCER (A1 a C1) y 3 mejoras naturales.'
-        : 'Click "Test Voice Lab Free (90s)", enable your microphone, and speak in English with Teacher Ivan or Emma for 90 seconds—no credit card or signup required. You immediately receive your estimated CEFR level (A1 to C1) and 3 natural improvements.',
+        : 'Click "Test Voice Lab Free (90s)", enable your microphone, and speak in English with Teacher Ivan or Emma for 90 seconds, with no credit card or signup required. You immediately receive your estimated CEFR level (A1 to C1) and 3 natural improvements.',
       ctaLabel: isEs ? 'Iniciar prueba gratuita ahora →' : 'Start free test now →',
       ctaType: 'voice-test',
     },
     {
       q: isEs
-        ? '¿Qué son Mi Ruta y Recursos & Juegos, y cuánto tiempo requieren al día?'
-        : 'What are My Path and Resources & Games, and how much daily time do they take?',
+        ? '¿Qué es el Mapa Interactivo y cuánto tiempo requiere al día?'
+        : 'What is the Interactive Map, and how much daily time does it take?',
       a: isEs
-        ? 'Mi Ruta organiza tu práctica semanal en micro-hábitos guiados de 10 minutos al día (lectura, estructuras, producción oral y redacción funcional). Recursos & Juegos genera guías de estudio, vocabulario y mini-juegos adaptados a tu meta para mantener tu inglés activo entre clases.'
-        : 'My Path structures your week into guided 10-minute daily micro-habits (reading, grammar patterns, spoken practice, and functional writing). Resources & Games generates tailored study sheets, vocabulary, and interactive micro-games to keep your English active between classes.',
-      ctaLabel: isEs ? 'Crear cuenta gratis para ver Mi Ruta →' : 'Create free account to unlock My Path →',
+        ? 'El Mapa Interactivo organiza cada objetivo en 8 semanas de lunes a viernes, con lecciones prácticas de 10 a 15 minutos al día para lectura, estructuras, voz y conversación.'
+        : 'The Interactive Map breaks each objective into 8 weeks from Monday to Friday, with 10 to 15 minute daily lessons covering reading, grammar patterns, and spoken practice.',
+      ctaLabel: isEs ? 'Crear cuenta gratis para ver el Mapa →' : 'Create free account to unlock the Map →',
       ctaType: 'signup',
     },
   ];
@@ -394,7 +394,7 @@ export const PortalLanding: React.FC = () => {
           <div className="py-4 flex flex-col gap-1.5 flex-1">
             {[
               { id: 'chapter-2-voicelab', es: 'Simulador de Voz 24/7', en: '24/7 Voice Simulator' },
-              { id: 'chapter-3-plans', es: 'Planes (300–850 BOB)', en: 'Plans (300–850 BOB)' },
+              { id: 'chapter-3-plans', es: 'Planes (300 a 850 BOB)', en: 'Plans (300 to 850 BOB)' },
               { id: 'chapter-1-bicronic', es: 'Método Bicrónico', en: 'Bicronic Method' },
               { id: 'section-2-stories', es: 'Oportunidades Reales', en: 'Real Opportunities' },
               { id: 'chapter-4-faq', es: 'Preguntas Frecuentes', en: 'FAQ' },
@@ -775,8 +775,8 @@ export const PortalLanding: React.FC = () => {
                 <h2 className="font-montserrat font-bold text-base">
                   {mobileSheet === 'plans'
                     ? isEs
-                      ? 'Planes (300–850 BOB)'
-                      : 'Plans (300–850 BOB)'
+                      ? 'Planes (300 a 850 BOB)'
+                      : 'Plans (300 to 850 BOB)'
                     : isEs
                     ? 'Método Bicrónico y Oportunidades'
                     : 'Bicronic Method & Opportunities'}
@@ -810,8 +810,8 @@ export const PortalLanding: React.FC = () => {
                       </span>
                       <p className={`text-sm mt-1 ${isDark ? 'text-[#A7C7E7]' : 'text-[#334155]'}`}>
                         {isEs
-                          ? 'Practica conversación hablada 24/7 con Teacher Ivan y Emma, micro-sprints de 10 min en Mi Ruta y Recursos & Juegos.'
-                          : 'Practice spoken conversation 24/7 with Teacher Ivan & Emma, 10-min daily sprints in My Path, and Resources & Games.'}
+                          ? 'Practica conversación hablada 24/7 con Teacher Ivan y Emma y sigue lecciones diarias de 10 a 15 minutos en el Mapa Interactivo.'
+                          : 'Practice spoken conversation 24/7 with Teacher Ivan and Emma and follow 10 to 15 minute daily lessons on the Interactive Map.'}
                       </p>
                     </div>
                     <div
@@ -824,8 +824,8 @@ export const PortalLanding: React.FC = () => {
                       </span>
                       <p className={`text-sm mt-1 ${isDark ? 'text-[#A7C7E7]' : 'text-[#334155]'}`}>
                         {isEs
-                          ? 'Sesiones privadas en vivo con Teacher Ivan (Lun–Vie 14:00–20:00 BOT) con corrección natural al instante.'
-                          : 'Private live sessions with Teacher Ivan (Mon–Fri 14:00–20:00 BOT) with instant natural corrections.'}
+                          ? 'Sesiones privadas en vivo con Teacher Ivan (lunes a viernes, 14:00 a 20:00 BOT) con corrección natural al instante.'
+                          : 'Private live sessions with Teacher Ivan (Monday to Friday, 14:00 to 20:00 BOT) with instant natural corrections.'}
                       </p>
                     </div>
                   </div>
@@ -1253,7 +1253,7 @@ export const PortalLanding: React.FC = () => {
                     isDark ? 'text-[#E09B30]' : 'text-[#9A6515]'
                   }`}
                 >
-                  —— {isEs ? 'EL MÉTODO BICRÓNICO' : 'THE BICRONIC METHOD'}
+                  {isEs ? 'EL MÉTODO BICRÓNICO' : 'THE BICRONIC METHOD'}
                 </div>
                 <h2
                   id="bicronic-section-heading"
@@ -1267,8 +1267,8 @@ export const PortalLanding: React.FC = () => {
                 </h2>
                 <p className={`font-inter text-base leading-relaxed ${isDark ? 'text-[#A7C7E7]' : 'text-[#334155]'}`}>
                   {isEs
-                    ? 'En una academia tradicional escuchas teoría el 80% del tiempo y luego te bloqueas al hablar. El Método Bicrónico combina práctica hablada 24/7 con Teacher Ivan y Emma, micro-hábitos de 10 minutos en Mi Ruta + Recursos & Juegos, y mentoría privada 1-a-1 donde tú hablas más del 75% de cada sesión.'
-                    : 'In traditional academies you listen to lectures 80% of the hour and still freeze in real conversations. The Bicronic Method combines 24/7 voice practice with Teacher Ivan and Emma, 10-minute daily sprints in My Path + Resources & Games, and private 1-on-1 coaching where you speak over 75% of every class.'}
+                    ? 'En una academia tradicional escuchas teoría el 80% del tiempo y luego te bloqueas al hablar. El Método Bicrónico combina práctica hablada 24/7 con Teacher Ivan y Emma, lecciones guiadas en el Mapa Interactivo de 8 semanas y mentoría privada 1-a-1 donde tú hablas más del 75% de cada sesión.'
+                    : 'In traditional academies you listen to lectures 80% of the hour and still freeze in real conversations. The Bicronic Method combines 24/7 voice practice with Teacher Ivan and Emma, guided lessons on the 8-week Interactive Map, and private 1-on-1 coaching where you speak over 75% of every class.'}
                 </p>
               </div>
 
@@ -1281,7 +1281,7 @@ export const PortalLanding: React.FC = () => {
                     : 'bg-[#EEF3F8] text-[#1A3153] border-[#1A3153]/25 hover:bg-[#1A3153] hover:text-[#FAFAFA]'
                 }`}
               >
-                <span>{isEs ? 'Ver Planes (300–850 BOB)' : 'Compare Plans ($45–$125)'}</span>
+                <span>{isEs ? 'Ver Planes (300 a 850 BOB)' : 'Compare Plans ($45 to $125)'}</span>
                 <ArrowRight size={14} aria-hidden="true" />
               </button>
             </div>
@@ -1310,12 +1310,12 @@ export const PortalLanding: React.FC = () => {
                     <span>{isEs ? 'MOTOR 01 • INMERSIÓN 24/7' : 'ENGINE 01 • 24/7 IMMERSION'}</span>
                   </div>
                   <h3 className={`font-montserrat font-bold text-2xl ${isDark ? 'text-[#FAFAFA]' : 'text-[#1A3153]'}`}>
-                    {isEs ? 'Voz 24/7 + Mi Ruta + Recursos & Juegos' : '24/7 Voice Lab + My Path + Resources & Games'}
+                    {isEs ? 'Voz 24/7 + Mapa Interactivo' : '24/7 Voice Lab + Interactive Map'}
                   </h3>
                   <p className={`font-inter text-base leading-relaxed ${isDark ? 'text-[#A7C7E7]' : 'text-[#334155]'}`}>
                     {isEs
-                      ? 'Practica conversación hablada a cualquier hora con Teacher Ivan y Emma, completa micro-sprints de 10 minutos en Mi Ruta y refuerza vocabulario con guías y mini-juegos a medida.'
-                      : 'Practice spoken conversation anytime with Teacher Ivan and Emma, complete 10-minute daily sprints in My Path, and reinforce vocabulary with tailored worksheets and interactive mini-games.'}
+                      ? 'Practica conversación hablada a cualquier hora con Teacher Ivan y Emma y completa lecciones diarias de 10 a 15 minutos en tu Mapa Interactivo de 8 semanas.'
+                      : 'Practice spoken conversation anytime with Teacher Ivan and Emma, and complete 10 to 15 minute daily lessons on your 8-week Interactive Map.'}
                   </p>
                 </div>
                 <div className={`pt-4 border-t flex items-baseline justify-between gap-2 ${isDark ? 'border-[#A7C7E7]/20' : 'border-[#1A3153]/15'}`}>
@@ -1349,8 +1349,8 @@ export const PortalLanding: React.FC = () => {
                   </h3>
                   <p className={`font-inter text-base leading-relaxed ${isDark ? 'text-[#A7C7E7]' : 'text-[#334155]'}`}>
                     {isEs
-                      ? 'Sesiones privadas de 60 minutos (Lun–Vie 14:00–20:00 BOT) donde hablas más del 75% de la clase con corrección natural al instante.'
-                      : 'Private 60-minute sessions (Mon–Fri 14:00–20:00 BOT) where you speak over 75% of the class with instant natural corrections.'}
+                      ? 'Sesiones privadas de 60 minutos (Lun a Vie, 14:00 a 20:00 BOT) donde hablas más del 75% de la clase con corrección natural al instante.'
+                      : 'Private 60-minute sessions (Mon to Fri, 14:00 to 20:00 BOT) where you speak over 75% of the class with instant natural corrections.'}
                   </p>
                 </div>
                 <div className={`pt-4 border-t flex items-baseline justify-between gap-2 ${isDark ? 'border-[#A7C7E7]/20' : 'border-[#1A3153]/15'}`}>
@@ -1358,7 +1358,7 @@ export const PortalLanding: React.FC = () => {
                     &gt;75% {isEs ? 'Habla Activa' : 'Active Talk'}
                   </span>
                   <span className={`font-montserrat font-bold text-xs uppercase tracking-wider ${isDark ? 'text-[#A7C7E7]' : 'text-[#334155]'}`}>
-                    {isEs ? 'Lun–Vie 14:00–20:00' : 'Mon–Fri 14:00–20:00'}
+                    {isEs ? 'Lun a Vie 14:00 a 20:00' : 'Mon to Fri 14:00 to 20:00'}
                   </span>
                 </div>
               </div>
@@ -1393,8 +1393,8 @@ export const PortalLanding: React.FC = () => {
                   </h2>
                   <p className={`font-inter text-base ${isDark ? 'text-[#A7C7E7]' : 'text-[#334155]'}`}>
                     {isEs
-                      ? 'Habla con naturalidad con Teacher Ivan o Emma sin registro ni tarjeta y recibe al instante tu nivel MCER (A1–C1) y 3 mejoras naturales.'
-                      : 'Speak naturally with Teacher Ivan or Emma—no signup or credit card required—and receive your instant CEFR band (A1–C1) and 3 natural improvements.'}
+                      ? 'Habla con naturalidad con Teacher Ivan o Emma sin registro ni tarjeta y recibe al instante tu nivel MCER (A1 a C1) y 3 mejoras naturales.'
+                      : 'Speak naturally with Teacher Ivan or Emma with no signup or credit card required, and receive your instant CEFR band (A1 to C1) and 3 natural improvements.'}
                   </p>
                 </div>
 
@@ -1407,7 +1407,7 @@ export const PortalLanding: React.FC = () => {
                 >
                   <div className="space-y-1">
                     <span className={`text-sm font-montserrat font-bold uppercase tracking-wider block ${isDark ? 'text-[#E09B30]' : 'text-[#9A6515]'}`}>
-                      {isEs ? '¿Quieres guardar tu progreso y tu ruta de 5 días?' : 'Want to save your progress and 5-day path?'}
+                      {isEs ? '¿Quieres guardar tu progreso y tu ruta de 8 semanas?' : 'Want to save your progress and 8-week path?'}
                     </span>
                     <p className={`text-sm font-inter ${isDark ? 'text-[#A7C7E7]' : 'text-[#334155]'}`}>
                       {isEs
@@ -1444,7 +1444,7 @@ export const PortalLanding: React.FC = () => {
           >
             <div className="text-center max-w-2xl mx-auto space-y-2">
               <div className={`text-xs font-montserrat font-bold tracking-[0.15em] uppercase ${isDark ? 'text-[#E09B30]' : 'text-[#9A6515]'}`}>
-                —— {isEs ? 'PREGUNTAS FRECUENTES' : 'FREQUENTLY ASKED'}
+                {isEs ? 'PREGUNTAS FRECUENTES' : 'FREQUENTLY ASKED'}
               </div>
               <h2 id="faq-section-heading" className={`font-montserrat font-bold text-3xl tracking-tight ${isDark ? 'text-[#FAFAFA]' : 'text-[#1A3153]'}`}>
                 {isEs ? 'Preguntas frecuentes.' : 'Straight answers.'}

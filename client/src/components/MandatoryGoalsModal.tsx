@@ -139,7 +139,7 @@ export const MandatoryGoalsModal: React.FC<GoalsModalProps> = ({
         data-lenis-prevent
         onWheel={(e) => e.stopPropagation()}
         onTouchMove={(e) => e.stopPropagation()}
-        className="relative w-full max-w-2xl bg-[#FAFAFA] text-[#1A3153] border-2 border-[#E09B30] rounded-3xl shadow-2xl overflow-y-auto overscroll-contain flex flex-col my-auto max-h-[88dvh]"
+        className="relative w-full max-w-2xl bg-[#FAFAFA] text-[#1A3153] dark:bg-[#132642] dark:text-[#FAFAFA] border-2 border-[#E09B30] rounded-3xl shadow-2xl overflow-y-auto overscroll-contain flex flex-col my-auto max-h-[88dvh]"
       >
         {/* Header Bar */}
         <div className="px-6 py-4 bg-gradient-to-r from-[#1A3153] to-[#12223a] text-[#FAFAFA] border-b border-[#A7C7E7]/30 flex items-center justify-between gap-3">
@@ -173,13 +173,13 @@ export const MandatoryGoalsModal: React.FC<GoalsModalProps> = ({
 
         {/* Form Body */}
         <div className="p-6 overflow-y-auto space-y-5">
-          <p className="font-inter text-xs text-[#4A5568] leading-relaxed">
+          <p className="font-inter text-xs text-[#4A5568] dark:text-[#A7C7E7] leading-relaxed">
             {t.mandatoryGoalsModal.subtitle}
           </p>
 
           {error && (
-            <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2.5">
-              <AlertCircle size={16} className="shrink-0 text-red-600" />
+            <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 dark:bg-red-950/50 dark:border-red-500/40 dark:text-red-200 text-xs flex items-center gap-2.5">
+              <AlertCircle size={16} className="shrink-0 text-red-600 dark:text-red-300" />
               <span>{error}</span>
             </div>
           )}
@@ -187,7 +187,7 @@ export const MandatoryGoalsModal: React.FC<GoalsModalProps> = ({
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* 1. CEFR Level Selector */}
             <div>
-              <label className="block text-xs font-montserrat font-bold uppercase tracking-wider text-[#1A3153] mb-2 flex items-center gap-1.5">
+              <label className="block text-xs font-montserrat font-bold uppercase tracking-wider text-[#1A3153] dark:text-[#FAFAFA] mb-2 flex items-center gap-1.5">
                 <Award size={14} className="text-[#E09B30]" />
                 <span>{t.mandatoryGoalsModal.levelLabel}</span>
               </label>
@@ -202,7 +202,7 @@ export const MandatoryGoalsModal: React.FC<GoalsModalProps> = ({
                       className={`py-2.5 px-3 rounded-xl border text-xs font-montserrat font-bold transition-all text-center cursor-pointer ${
                         isSelected
                           ? 'bg-[#1A3153] text-[#E09B30] border-[#E09B30] shadow-sm ring-1 ring-[#E09B30]'
-                          : 'bg-[#FAFAFA] text-[#1A3153] border-[#A7C7E7]/60 hover:bg-slate-100'
+                          : 'bg-[#FAFAFA] text-[#1A3153] border-[#A7C7E7]/60 hover:bg-slate-100 dark:bg-[#0d1829] dark:text-[#FAFAFA] dark:border-[#A7C7E7]/30 dark:hover:bg-[#1A3153]'
                       }`}
                     >
                       {lvl}
@@ -214,7 +214,7 @@ export const MandatoryGoalsModal: React.FC<GoalsModalProps> = ({
 
             {/* 2. Primary Learning Goal */}
             <div>
-              <label className="block text-xs font-montserrat font-bold uppercase tracking-wider text-[#1A3153] mb-2 flex items-center gap-1.5">
+              <label className="block text-xs font-montserrat font-bold uppercase tracking-wider text-[#1A3153] dark:text-[#FAFAFA] mb-2 flex items-center gap-1.5">
                 <Compass size={14} className="text-[#E09B30]" />
                 <span>{t.mandatoryGoalsModal.primaryGoalLabel}</span>
               </label>
@@ -229,7 +229,7 @@ export const MandatoryGoalsModal: React.FC<GoalsModalProps> = ({
                       className={`p-3 rounded-2xl border text-left text-xs font-montserrat font-bold transition-all flex items-center justify-between gap-2 cursor-pointer ${
                         isSelected
                           ? 'bg-[#1A3153] text-[#FAFAFA] border-[#E09B30] shadow-md ring-1 ring-[#E09B30]'
-                          : 'bg-[#FAFAFA] text-[#1A3153] border-[#A7C7E7]/60 hover:bg-slate-100'
+                          : 'bg-[#FAFAFA] text-[#1A3153] border-[#A7C7E7]/60 hover:bg-slate-100 dark:bg-[#0d1829] dark:text-[#FAFAFA] dark:border-[#A7C7E7]/30 dark:hover:bg-[#1A3153]'
                       }`}
                     >
                       <span>{translatePrimaryGoal(goal, lang)}</span>
@@ -242,7 +242,7 @@ export const MandatoryGoalsModal: React.FC<GoalsModalProps> = ({
 
             {/* 3. Priority Skill Focus */}
             <div>
-              <label className="block text-xs font-montserrat font-bold uppercase tracking-wider text-[#1A3153] mb-2 flex items-center gap-1.5">
+              <label className="block text-xs font-montserrat font-bold uppercase tracking-wider text-[#1A3153] dark:text-[#FAFAFA] mb-2 flex items-center gap-1.5">
                 <BookOpen size={14} className="text-[#E09B30]" />
                 <span>{t.mandatoryGoalsModal.focusSkillLabel}</span>
               </label>
@@ -257,7 +257,7 @@ export const MandatoryGoalsModal: React.FC<GoalsModalProps> = ({
                       className={`p-3 rounded-2xl border text-left text-xs font-montserrat font-bold transition-all flex items-center justify-between gap-2 cursor-pointer ${
                         isSelected
                           ? 'bg-[#1A3153] text-[#FAFAFA] border-[#E09B30] shadow-md ring-1 ring-[#E09B30]'
-                          : 'bg-[#FAFAFA] text-[#1A3153] border-[#A7C7E7]/60 hover:bg-slate-100'
+                          : 'bg-[#FAFAFA] text-[#1A3153] border-[#A7C7E7]/60 hover:bg-slate-100 dark:bg-[#0d1829] dark:text-[#FAFAFA] dark:border-[#A7C7E7]/30 dark:hover:bg-[#1A3153]'
                       }`}
                     >
                       <span>{translateFocusSkill(skill, lang)}</span>
@@ -270,7 +270,7 @@ export const MandatoryGoalsModal: React.FC<GoalsModalProps> = ({
 
             {/* 4. Specific Personal Goal (Required Input) */}
             <div>
-              <label className="block text-xs font-montserrat font-bold uppercase tracking-wider text-[#1A3153] mb-1.5 flex items-center gap-1.5">
+              <label className="block text-xs font-montserrat font-bold uppercase tracking-wider text-[#1A3153] dark:text-[#FAFAFA] mb-1.5 flex items-center gap-1.5">
                 <Sparkles size={14} className="text-[#E09B30]" />
                 <span>{t.mandatoryGoalsModal.personalObjectiveLabel}</span>
                 <span className="text-[#E09B30]">*</span>
@@ -282,7 +282,7 @@ export const MandatoryGoalsModal: React.FC<GoalsModalProps> = ({
                 value={personalObjective}
                 onChange={(e) => setPersonalObjective(e.target.value)}
                 placeholder={t.mandatoryGoalsModal.personalObjectivePlaceholder}
-                className="w-full p-3 rounded-2xl border border-[#A7C7E7] bg-[#FAFAFA] text-[#1A3153] text-xs font-inter focus:outline-none focus:border-[#E09B30] focus:ring-1 focus:ring-[#E09B30] leading-relaxed"
+                className="w-full p-3 rounded-2xl border border-[#A7C7E7] bg-[#FAFAFA] text-[#1A3153] dark:bg-[#0d1829] dark:text-[#FAFAFA] dark:border-[#A7C7E7]/30 dark:placeholder:text-[#A7C7E7]/60 text-xs font-inter focus:outline-none focus:border-[#E09B30] focus:ring-1 focus:ring-[#E09B30] leading-relaxed"
               />
             </div>
 

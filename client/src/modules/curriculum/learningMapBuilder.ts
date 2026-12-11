@@ -165,8 +165,8 @@ export function buildClientLearningMap(params: {
     const activities: LearningMapActivity[] = [
       {
         id: `wk-${wk.week}-sprint`,
-        titleEn: wk.week === 1 ? 'Interactive Map Core Unit (Nodes 1–4)' : `Week ${wk.week} Interactive Map Progression`,
-        titleEs: wk.week === 1 ? 'Unidad Base del Mapa (Nodos 1–4)' : `Progresión en Mapa Semana ${wk.week}`,
+        titleEn: wk.week === 1 ? 'Interactive Map Core Unit (Nodes 1 to 4)' : `Week ${wk.week} Interactive Map Progression`,
+        titleEs: wk.week === 1 ? 'Unidad Base del Mapa (Nodos 1 a 4)' : `Progresión en Mapa Semana ${wk.week}`,
         kind: 'sprint_day',
         actionView: 'map',
         dayIndex: Math.min(4, wk.week - 1),
@@ -187,7 +187,7 @@ export function buildClientLearningMap(params: {
         titleEs: `Guía y Práctica ${wk.cefrCode} en el Mapa`,
         kind: 'custom_lesson',
         actionView: 'map',
-        lessonTopic: `${goalEn} — ${wk.titleEn.replace(/^Week \d:\s*/i, '')}`,
+        lessonTopic: `${goalEn}: ${wk.titleEn.replace(/^Week \d:\s*/i, '')}`,
         cefrBand: wk.cefrEnd,
       },
     ];

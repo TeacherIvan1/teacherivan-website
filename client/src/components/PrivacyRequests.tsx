@@ -88,13 +88,13 @@ export function PrivacyRequests() {
       ref={dialog}
       aria-labelledby="privacy-request-title"
       onCancel={(event) => { event.preventDefault(); if (status !== 'sending') close(); }}
-      className="w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[#A7C7E7] bg-[#FAFAFA] p-5 font-inter text-[#1A3153] shadow-xl backdrop:bg-[#091326]/80"
+      className="w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[#A7C7E7] bg-[#FAFAFA] p-5 font-inter text-[#1A3153] shadow-xl backdrop:bg-[#091326]/80 dark:border-[#A7C7E7]/30 dark:bg-[#132642] dark:text-[#FAFAFA]"
     >
       <h2 id="privacy-request-title" className="font-montserrat text-xl font-bold">{title}</h2>
       {deletion && <p className="mt-3 text-sm">
         {isEs
           ? 'Puedes solicitar la eliminación permanente de tu cuenta de Teacher Ivan y los datos asociados, incluidos tu perfil, progreso y reservas. Revisaremos tu solicitud y te confirmaremos por correo. Solo conservaremos los datos exigidos por ley durante el plazo correspondiente.'
-          : 'You can request permanent deletion of your Teacher Ivan account and its data, including your profile, progress, and bookings. We’ll review your request and confirm by email. We’ll retain any legally required records for the applicable period.'}
+          : 'You can request permanent deletion of your Teacher Ivan account and its data, including your profile, progress, and bookings. We\'ll review your request and confirm by email. We\'ll retain any legally required records for the applicable period.'}
       </p>}
       {!isAuthenticated && !report && <p className="mt-3 text-sm">
         {isEs ? 'Inicia sesión para enviar la solicitud. Si ya no puedes acceder, escribe desde el correo de tu cuenta a ' : 'Sign in to send your request. If you no longer have access, email us from your account address at '}
@@ -110,19 +110,19 @@ export function PrivacyRequests() {
               maxLength={1000}
               rows={4}
               onChange={(event) => setNote(event.target.value)}
-              className="mt-2 w-full rounded-lg border border-[#A7C7E7] bg-white p-2 text-base"
+              className="mt-2 w-full rounded-lg border border-[#A7C7E7] bg-white p-2 text-base text-[#1A3153] dark:border-[#A7C7E7]/40 dark:bg-[#0d1829] dark:text-[#FAFAFA] dark:placeholder:text-[#A7C7E7]/60"
             />
             <span className="font-normal">{isEs ? 'Omite datos personales.' : 'Leave out personal information.'}</span>
           </label>
         )}
         {status === 'sent' && <p role="status" className="text-sm">{report
           ? (isEs ? 'Recibimos tu reporte. Gracias por avisarnos.' : 'We received your report. Thank you for flagging it.')
-          : (isEs ? 'Recibimos tu solicitud. Te responderemos por correo.' : 'We received your request. We’ll reply by email.')}</p>}
+          : (isEs ? 'Recibimos tu solicitud. Te responderemos por correo.' : 'We received your request. We\'ll reply by email.')}</p>}
         {status === 'error' && <p role="alert" className="text-sm">{isEs
           ? 'No pudimos enviar tu solicitud. Revisa tu conexión e inténtalo de nuevo.'
-          : 'We couldn’t send your request. Check your connection and try again.'}</p>}
+          : 'We couldn\'t send your request. Check your connection and try again.'}</p>}
         <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" disabled={status === 'sending'} onClick={close} className={`${button} border border-[#A7C7E7]`}>
+          <button type="button" disabled={status === 'sending'} onClick={close} className={`${button} border border-[#A7C7E7] text-[#1A3153] hover:bg-slate-100 dark:border-[#A7C7E7]/40 dark:text-[#FAFAFA] dark:hover:bg-[#1A3153]`}>
             {status === 'sent' ? (isEs ? 'Cerrar' : 'Close') : (isEs ? 'Cancelar' : 'Cancel')}
           </button>
           {!isAuthenticated && !report ? (

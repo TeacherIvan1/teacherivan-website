@@ -72,7 +72,7 @@ export const HeroSection: React.FC = () => {
             </span>
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#12223a] border border-[#A7C7E7]/30 text-[#A7C7E7] text-xs font-montserrat font-bold">
               <Zap size={13} />
-              <span>10–15m Daily Micro-Learning</span>
+              <span>10 to 15m Daily Practice</span>
             </span>
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#12223a] border border-[#10b981]/30 text-[#10b981] text-xs font-montserrat font-bold">
               <CheckCircle2 size={13} />

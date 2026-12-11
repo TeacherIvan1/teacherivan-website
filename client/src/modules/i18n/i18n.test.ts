@@ -170,8 +170,8 @@ describe('i18n Language Module', () => {
     assert.strictEqual(translations.es.asyncSprint.badgeZeroCommute, 'Sin Pérdida de Tiempo en Traslados');
     assert.strictEqual(translations.en.asyncSprint.showcaseBadge1, '5-Day Voice Sprint');
     assert.strictEqual(translations.es.asyncSprint.showcaseBadge1, 'Sprint de Voz de 5 Días');
-    assert.strictEqual(translations.en.asyncSprint.showcaseBadge2, 'Daily 10–15m Micro-Habit');
-    assert.strictEqual(translations.es.asyncSprint.showcaseBadge2, 'Micro-Hábito Diario 10–15m');
+    assert.strictEqual(translations.en.asyncSprint.showcaseBadge2, 'Daily 10 to 15m Habit');
+    assert.strictEqual(translations.es.asyncSprint.showcaseBadge2, 'Micro-Hábito Diario 10 a 15m');
     assert.ok(translations.en.asyncSprint.showcaseCaption.includes('Collaborative Asynchronous Sprints'));
     assert.ok(translations.es.asyncSprint.showcaseCaption.includes('Sprints Asíncronos Colaborativos'));
     assert.ok(translations.en.asyncSprint.day1Highlight);
@@ -387,6 +387,27 @@ describe('i18n Language Module', () => {
         assert.strictEqual(jargonRegex.test(value), false, `${locale} landingPage copy must not expose jargon: ${value}`);
       }
     }
+  });
+
+  it('contains zero em/en dashes, curly quotes, or raw engineering jargon in student dictionaries', () => {
+    const walkStrings = (obj: unknown, path = ''): void => {
+      if (typeof obj === 'string') {
+        assert.strictEqual(/[—–]/.test(obj), false, `Found em/en dash at ${path}: ${obj}`);
+        assert.strictEqual(/[“”‘’]/.test(obj), false, `Found curly quote at ${path}: ${obj}`);
+        return;
+      }
+      if (Array.isArray(obj)) {
+        obj.forEach((item, idx) => walkStrings(item, `${path}[${idx}]`));
+        return;
+      }
+      if (obj && typeof obj === 'object') {
+        for (const [k, v] of Object.entries(obj)) {
+          walkStrings(v, path ? `${path}.${k}` : k);
+        }
+      }
+    };
+    walkStrings(translations.en, 'en');
+    walkStrings(translations.es, 'es');
   });
 });
 

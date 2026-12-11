@@ -27,6 +27,23 @@ export interface BookingFocusLesson {
   source?: 'path' | 'custom';
 }
 
+export const MIN_BOOKING_LEAD_TIME_HOURS = 4;
+export const MIN_BOOKING_LEAD_TIME_MS = MIN_BOOKING_LEAD_TIME_HOURS * 60 * 60 * 1000;
+
+export function getSlotStartTimestampMs(dateStr: string, startTime: string): number {
+  return Date.parse(`${dateStr}T${startTime}:00-04:00`);
+}
+
+export function isSlotWithinLeadTime(
+  dateStr: string,
+  startTime: string,
+  nowMs: number = Date.now()
+): boolean {
+  const slotStartMs = getSlotStartTimestampMs(dateStr, startTime);
+  if (!Number.isFinite(slotStartMs)) return true;
+  return slotStartMs - nowMs < MIN_BOOKING_LEAD_TIME_MS;
+}
+
 export const VALID_SLOTS: { start: BookingStartTime; end: BookingEndTime }[] = [
   { start: '14:00', end: '15:00' },
   { start: '15:00', end: '16:00' },
@@ -319,6 +336,7 @@ export class BookingStore {
     meetEventId?: string;
     calendarEventId?: string;
     meetProvider?: MeetProvider;
+    nowMs?: number;
   }): Booking {
     // 1. Verify Day of Week (Monday to Friday only)
     const dayOfWeek = this.getDayOfWeek(data.date);
@@ -330,6 +348,11 @@ export class BookingStore {
     const slot = VALID_SLOTS.find((s) => s.start === data.startTime);
     if (!slot) {
       throw new Error('Invalid class time slot. Available hours are 14:00 to 20:00.');
+    }
+
+    // 2b. Require at least 4 hours advance notice before the class start time
+    if (isSlotWithinLeadTime(data.date, slot.start, data.nowMs)) {
+      throw new Error('Classes must be booked at least 4 hours before the start time.');
     }
 
     // 3. Prevent Double Booking of the exact slot by another student
@@ -371,11 +394,11 @@ export class BookingStore {
     if (allowedWeekly === 0) {
       if (plan === 'essential') {
         throw new Error(
-          'El Plan Essential (300 BOB) es 100% autónomo (Laboratorio de Voz 24/7 y Recursos Ilimitados). Para agendar clases en vivo 1 a 1, actualiza al Plan Pro (580 BOB — 3 clases/sem) o Executive (850 BOB — 5 clases/sem).'
+          'El Plan Essential (300 BOB) es 100% autónomo (Laboratorio de Voz 24/7 y Mapa Interactivo). Para agendar clases en vivo 1 a 1, actualiza al Plan Pro (580 BOB, 3 clases por semana) o Executive (850 BOB, 5 clases por semana).'
         );
       }
       throw new Error(
-        'El plan Gratuito no incluye clases en vivo 1 a 1. Por favor activa el Plan Pro (580 BOB — 3 clases/sem) o Executive (850 BOB — 5 clases/sem) por WhatsApp para agendar.'
+        'El plan Gratuito no incluye clases en vivo 1 a 1. Activa el Plan Pro (580 BOB, 3 clases por semana) o Executive (850 BOB, 5 clases por semana) por WhatsApp para agendar.'
       );
     }
 
@@ -509,6 +532,7 @@ export class BookingStore {
       meetEventId?: string;
       calendarEventId?: string;
       meetProvider?: MeetProvider;
+      nowMs?: number;
     }
   ): Booking {
     const existing = this.bookings.get(id);
@@ -524,6 +548,10 @@ export class BookingStore {
     const slot = VALID_SLOTS.find((s) => s.start === updates.startTime);
     if (!slot) {
       throw new Error('Invalid class time slot. Available hours are 14:00 to 20:00.');
+    }
+
+    if (isSlotWithinLeadTime(updates.date, slot.start, updates.nowMs)) {
+      throw new Error('Classes must be booked at least 4 hours before the start time.');
     }
 
     for (const b of this.bookings.values()) {

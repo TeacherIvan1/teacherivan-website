@@ -67,7 +67,7 @@ export async function sendPasswordResetEmail(
 ): Promise<EmailDeliveryResult> {
   const { to, fullName, resetUrl, expiresMinutes } = payload;
   const recipientName = (fullName || '').trim() || 'Student';
-  const subject = 'Recupera tu contraseña | Reset your password — Teacher Ivan';
+  const subject = 'Recupera tu contraseña | Reset your password | Teacher Ivan';
 
   const html = `
     <div style="font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 560px; margin: 0 auto; background: #FAFAFA; border: 1px solid #CBD5E1; border-radius: 16px; overflow: hidden;">

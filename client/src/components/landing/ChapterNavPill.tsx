@@ -64,26 +64,26 @@ export const ChapterNavPill: React.FC<ChapterNavPillProps> = ({ onStartVoiceTest
     {
       id: 'model',
       targetId: 'chapter-1-bicronic',
-      labelEn: 'Ch. 1 — The Model',
-      labelEs: 'Ch. 1 — El Modelo',
+      labelEn: 'Ch. 1: The Model',
+      labelEs: 'Cap. 1: El Modelo',
     },
     {
       id: 'lab',
       targetId: 'chapter-2-voicelab',
-      labelEn: 'Ch. 2 — Voice Lab',
-      labelEs: 'Ch. 2 — Laboratorio de Voz',
+      labelEn: 'Ch. 2: Voice Lab',
+      labelEs: 'Cap. 2: Laboratorio de Voz',
     },
     {
       id: 'plans',
       targetId: 'chapter-3-plans',
-      labelEn: 'Ch. 3 — The Plans',
-      labelEs: 'Ch. 3 — Los Planes',
+      labelEn: 'Ch. 3: The Plans',
+      labelEs: 'Cap. 3: Los Planes',
     },
     {
       id: 'faq',
       targetId: 'chapter-4-faq',
-      labelEn: 'Ch. 4 — Questions',
-      labelEs: 'Ch. 4 — Preguntas',
+      labelEn: 'Ch. 4: Questions',
+      labelEs: 'Cap. 4: Preguntas',
     },
   ];
 
@@ -139,10 +139,10 @@ export const ChapterNavPill: React.FC<ChapterNavPillProps> = ({ onStartVoiceTest
           >
             <Mic size={14} className="text-[#1A3153]" />
             <span className="hidden md:inline">
-              {isEs ? 'Probar Nivel con IA' : 'Start 90s Voice Test'}
+              {isEs ? 'Probar Nivel de Voz' : 'Start 90s Voice Test'}
             </span>
             <span className="md:hidden">
-              {isEs ? 'Probar IA' : 'Voice Test'}
+              {isEs ? 'Probar Voz' : 'Voice Test'}
             </span>
             <ArrowRight size={13} className="text-[#1A3153]" />
           </button>

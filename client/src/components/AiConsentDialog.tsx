@@ -17,7 +17,7 @@ export function AiConsentDialog() {
       ref={dialog}
       aria-labelledby="ai-consent-title"
       onCancel={(event) => { event.preventDefault(); decide(false); }}
-      className="w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[#A7C7E7] bg-[#FAFAFA] p-5 font-inter text-[#1A3153] shadow-xl backdrop:bg-[#091326]/80"
+      className="w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[#A7C7E7] bg-[#FAFAFA] p-5 font-inter text-[#1A3153] shadow-xl backdrop:bg-[#091326]/80 dark:border-[#A7C7E7]/30 dark:bg-[#132642] dark:text-[#FAFAFA]"
     >
       <h2 id="ai-consent-title" className="font-montserrat text-xl font-bold">
         {isEs ? 'Tu voz y tus ejercicios con IA' : 'Your voice and exercises with AI'}
@@ -33,7 +33,7 @@ export function AiConsentDialog() {
           : 'You can keep using the map and schedule. Close this app session or turn off AI access in Privacy to withdraw permission.'}
       </p>
       <div className="mt-5 flex flex-wrap justify-end gap-2">
-        <button type="button" autoFocus onClick={() => decide(false)} className="min-h-11 rounded-xl border border-[#A7C7E7] px-3 font-semibold">
+        <button type="button" autoFocus onClick={() => decide(false)} className="min-h-11 rounded-xl border border-[#A7C7E7] px-3 font-semibold text-[#1A3153] hover:bg-slate-100 dark:border-[#A7C7E7]/40 dark:text-[#FAFAFA] dark:hover:bg-[#1A3153]">
           {isEs ? 'Ahora no' : 'Not now'}
         </button>
         <button type="button" onClick={() => decide(true)} className="min-h-11 rounded-xl bg-[#E09B30] px-3 font-semibold text-[#091326]">

@@ -247,7 +247,7 @@ export const AdminPushNotificationPanel: React.FC = () => {
                 <option value="">{isEs ? '-- Elige un estudiante --' : '-- Choose a student --'}</option>
                 {students.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.fullName} ({s.email}) — {(s.plan || 'free').toUpperCase()}
+                    {s.fullName} ({s.email}): {(s.plan || 'free').toUpperCase()}
                   </option>
                 ))}
               </select>

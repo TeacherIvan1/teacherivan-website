@@ -52,7 +52,7 @@ export const PricingSection: React.FC = () => {
                 isDark ? 'text-[#E09B30]' : 'text-[#9A6515]'
               }`}
             >
-              —— {isEs ? 'INVERSIÓN TRANSPARENTE' : 'TRANSPARENT TUITION'}
+              {isEs ? 'INVERSIÓN TRANSPARENTE' : 'TRANSPARENT TUITION'}
             </div>
             <h2
               id="pricing-section-heading"
@@ -71,8 +71,8 @@ export const PricingSection: React.FC = () => {
               }`}
             >
               {isEs
-                ? 'Planes mensuales claros en BOB (300 / 580 / 850) o USD ($45 / $85 / $125). Cancela cuando quieras. Clases en vivo Lun–Vie (14:00–20:00 BOT).'
-                : 'Clear monthly plans in USD ($45 / $85 / $125) or BOB (300 / 580 / 850). Cancel anytime. Live classes Mon–Fri (14:00–20:00 BOT).'}
+                ? 'Planes mensuales claros en BOB (300 / 580 / 850) o USD ($45 / $85 / $125). Cancela cuando quieras. Clases en vivo de lunes a viernes (14:00 a 20:00 BOT).'
+                : 'Clear monthly plans in USD ($45 / $85 / $125) or BOB (300 / 580 / 850). Cancel anytime. Live classes Monday to Friday (14:00 to 20:00 BOT).'}
             </p>
           </div>
 
@@ -207,7 +207,7 @@ export const PricingSection: React.FC = () => {
                 <li className="flex items-start gap-2.5">
                   <Check size={17} className="text-[#9A6515] shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
-                    <strong className="text-[#1A3153]">{isEs ? 'Mapa Interactivo Completo' : 'Full Interactive Learning Map'}</strong> ({isEs ? 'A1–C1 por objetivo' : 'A1–C1 goal paths'})
+                    <strong className="text-[#1A3153]">{isEs ? 'Mapa Interactivo Completo' : 'Full Interactive Learning Map'}</strong> ({isEs ? 'A1 a C1 por objetivo' : 'A1 to C1 goal paths'})
                   </span>
                 </li>
               </ul>
@@ -268,7 +268,7 @@ export const PricingSection: React.FC = () => {
                 <li className="flex items-start gap-2.5">
                   <Check size={17} className="text-[#E09B30] shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
-                    <strong>3 {isEs ? 'clases 1-a-1 / semana' : '1-on-1 classes / week'}</strong> (Lun–Vie 14:00–20:00 BOT)
+                    <strong>3 {isEs ? 'clases 1-a-1 / semana' : '1-on-1 classes / week'}</strong> ({isEs ? 'Lun a Vie, 14:00 a 20:00 BOT' : 'Mon to Fri, 14:00 to 20:00 BOT'})
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
@@ -321,7 +321,7 @@ export const PricingSection: React.FC = () => {
                 <p className="text-sm sm:text-base text-[#334155] mt-1 font-inter leading-relaxed">
                   {isEs
                     ? 'Inmersión diaria de lunes a viernes para entrevistas y liderazgo global.'
-                    : 'Daily Mon–Fri immersion for international interviews and leadership.'}
+                    : 'Daily Monday to Friday immersion for international interviews and leadership.'}
                 </p>
               </div>
 
@@ -338,7 +338,7 @@ export const PricingSection: React.FC = () => {
                 <li className="flex items-start gap-2.5">
                   <Check size={17} className="text-[#9A6515] shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
-                    <strong className="text-[#1A3153]">5 {isEs ? 'clases 1-a-1 / semana' : '1-on-1 classes / week'}</strong> ({isEs ? 'Diario Lun–Vie' : 'Daily Mon–Fri'})
+                    <strong className="text-[#1A3153]">5 {isEs ? 'clases 1-a-1 / semana' : '1-on-1 classes / week'}</strong> ({isEs ? 'Diario de Lun a Vie' : 'Daily Mon to Fri'})
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
@@ -386,8 +386,8 @@ export const PricingSection: React.FC = () => {
             <ShieldCheck size={18} className="text-[#10B981] shrink-0" aria-hidden="true" />
             <span>
               {isEs
-                ? 'Garantía de más del 75% de habla activa por sesión (Lun–Vie 14:00–20:00 BOT).'
-                : 'Guaranteed >75% active student speaking time per session (Mon–Fri 14:00–20:00 BOT).'}
+                ? 'Garantía de más del 75% de habla activa por sesión (Lun a Vie, 14:00 a 20:00 BOT).'
+                : 'Guaranteed >75% active student speaking time per session (Mon to Fri, 14:00 to 20:00 BOT).'}
             </span>
           </div>
           <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2">

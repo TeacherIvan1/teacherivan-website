@@ -141,8 +141,8 @@ export const LegalModal: React.FC = () => {
               </h3>
               <p>
                 {isEs
-                  ? 'teacherivan.com brinda acceso educativo al Laboratorio de Voz IA 24/7 con Teacher Ivan y Emma, el Mapa Interactivo A1–C1 con rutas personalizadas según tu objetivo de estudio, y clases 1-a-1 en vivo mediante reserva previa.'
-                  : 'teacherivan.com provides educational access to the 24/7 AI Voice Lab with Teacher Ivan and Emma, the goal-tailored Interactive Map (CEFR A1–C1), and scheduled 1-on-1 live coaching.'}
+                  ? 'teacherivan.com brinda acceso educativo al Laboratorio de Voz IA 24/7 con Teacher Ivan y Emma, el Mapa Interactivo (A1 a C1) con rutas personalizadas según tu objetivo de estudio, y clases 1-a-1 en vivo mediante reserva previa.'
+                  : 'teacherivan.com provides educational access to the 24/7 AI Voice Lab with Teacher Ivan and Emma, the goal-tailored Interactive Map (CEFR A1 to C1), and scheduled 1-on-1 live coaching.'}
               </p>
             </div>
 
@@ -160,20 +160,20 @@ export const LegalModal: React.FC = () => {
                 <li>
                   <strong>{isStoreApp ? 'Essential:' : 'Essential (300 BOB / $45 USD):'}</strong>{' '}
                   {isEs
-                    ? 'Acceso 24/7 ilimitado al Laboratorio de Voz y al Mapa Interactivo con rutas personalizadas A1–C1 (0 clases 1-a-1 en vivo).'
-                    : 'Unlimited 24/7 access to Voice Lab and the goal-tailored Interactive Map A1–C1 (0 live 1-on-1 classes).'}
+                    ? 'Acceso 24/7 ilimitado al Laboratorio de Voz y al Mapa Interactivo con rutas personalizadas (A1 a C1, 0 clases 1-a-1 en vivo).'
+                    : 'Unlimited 24/7 access to Voice Lab and the goal-tailored Interactive Map (A1 to C1, 0 live 1-on-1 classes).'}
                 </li>
                 <li>
                   <strong>{isStoreApp ? 'Pro:' : 'Pro (580 BOB / $85 USD):'}</strong>{' '}
                   {isEs
-                    ? 'Todo lo incluido en Essential más 3 clases 1-a-1 en vivo por semana (Lun–Vie, 14:00–20:00 BOT).'
-                    : 'Everything in Essential plus 3 live 1-on-1 classes per week (Mon–Fri, 14:00–20:00 BOT).'}
+                    ? 'Todo lo incluido en Essential más 3 clases 1-a-1 en vivo por semana (lunes a viernes, 14:00 a 20:00 BOT).'
+                    : 'Everything in Essential plus 3 live 1-on-1 classes per week (Monday to Friday, 14:00 to 20:00 BOT).'}
                 </li>
                 <li>
                   <strong>{isStoreApp ? 'Executive:' : 'Executive (850 BOB / $125 USD):'}</strong>{' '}
                   {isEs
-                    ? 'Todo lo incluido en Essential más 5 clases 1-a-1 en vivo por semana (Lun–Vie, 14:00–20:00 BOT).'
-                    : 'Everything in Essential plus 5 live 1-on-1 classes per week (Mon–Fri, 14:00–20:00 BOT).'}
+                    ? 'Todo lo incluido en Essential más 5 clases 1-a-1 en vivo por semana (lunes a viernes, 14:00 a 20:00 BOT).'
+                    : 'Everything in Essential plus 5 live 1-on-1 classes per week (Monday to Friday, 14:00 to 20:00 BOT).'}
                 </li>
               </ul>
             </div>
@@ -184,8 +184,8 @@ export const LegalModal: React.FC = () => {
               </h3>
               <p>
                 {isEs
-                  ? 'Las clases 1-a-1 se agendan según disponibilidad de lunes a viernes (14:00–20:00 hora de Bolivia). Si necesitas reprogramar, puedes cancelar tu reserva en el calendario del portal o coordinar directamente por WhatsApp (+591 72878330) con anticipación. Los materiales y fichas generadas son para uso personal de estudio y no deben revenderse ni usarse para automatizar abuso del servicio.'
-                  : '1-on-1 classes are booked subject to Monday–Friday availability (14:00–20:00 Bolivia Time). You can reschedule or cancel via the portal calendar or coordinate directly on WhatsApp (+591 72878330) in advance. Generated lessons and printable worksheets are licensed for personal study only and must not be resold or abused with automated scraping.'}
+                  ? 'Las clases 1-a-1 se agendan con al menos 4 horas de anticipación, según disponibilidad de lunes a viernes (14:00 a 20:00, hora de Bolivia). Si necesitas reprogramar, puedes cancelar o mover tu reserva en el calendario del portal con al menos 4 horas de margen, o coordinar por WhatsApp (+591 72878330). Los materiales son para uso personal de estudio.'
+                  : '1-on-1 classes must be booked at least 4 hours before start time, subject to Monday to Friday availability (14:00 to 20:00 Bolivia Time). You can reschedule or cancel via the portal calendar at least 4 hours ahead, or coordinate on WhatsApp (+591 72878330). Generated materials are for personal study only.'}
               </p>
             </div>
           </div>
@@ -217,7 +217,7 @@ export const LegalModal: React.FC = () => {
                   <strong>{isEs ? 'Procesamiento de Voz en Tiempo Real:' : 'Real-Time Voice Processing:'}</strong>{' '}
                   {isEs
                     ? 'Con tu permiso explícito, Deepgram puede recibir el audio para transcribirlo y el texto de las respuestas para darles voz. Google Gemini recibe las transcripciones y el texto de ejercicios u objetivos para generar respuestas, actividades y reportes. En algunas prácticas Google también procesa el audio directamente. Los servicios gratuitos de Google pueden usar el contenido para mejorar sus productos y someterlo a revisión humana. Evita compartir información personal o sensible. Teacher Ivan no guarda grabaciones de audio.'
-                    : 'With your explicit permission, Deepgram may receive audio for transcription and reply text to generate speech. Google Gemini receives transcripts and exercise text or goals to generate replies, activities, and reports. For some activities, Google also processes the audio directly. Google’s unpaid services may use content to improve products and make it available for human review. Avoid sharing personal or sensitive information. Teacher Ivan does not store audio recordings.'}
+                    : 'With your explicit permission, Deepgram may receive audio for transcription and reply text to generate speech. Google Gemini receives transcripts and exercise text or goals to generate replies, activities, and reports. For some activities, Google also processes the audio directly. Google\'s unpaid services may use content to improve products and make it available for human review. Avoid sharing personal or sensitive information. Teacher Ivan does not store audio recordings.'}
                 </li>
               </ul>
             </div>
@@ -240,7 +240,7 @@ export const LegalModal: React.FC = () => {
               <p>
                 {isEs
                   ? 'Puedes solicitar acceso, corrección o eliminación de tu cuenta y datos académicos aquí. Te confirmaremos por correo cuando completemos la solicitud. Conservamos los datos de la cuenta mientras esté activa y los registros exigidos por ley durante el plazo aplicable.'
-                  : 'You can request access, correction, or deletion of your account and academic records here. We’ll confirm by email when we complete your request. We keep account data while the account is active and retain legally required records for the applicable period.'}
+                  : 'You can request access, correction, or deletion of your account and academic records here. We\'ll confirm by email when we complete your request. We keep account data while the account is active and retain legally required records for the applicable period.'}
               </p>
             </div>
             <div className="flex flex-wrap gap-x-4">
@@ -275,8 +275,8 @@ export const LegalModal: React.FC = () => {
               </h3>
               <p>
                 {isEs
-                  ? 'Usamos una cookie de sesión llamada “ti_session” que dura hasta 7 días. Si tu navegador bloquea esa cookie, podemos mantener la sesión en la pestaña durante hasta 12 horas. También guardamos en tu dispositivo las preferencias de idioma, apariencia, voz y cookies, el progreso de lecciones y el estado de lectura de las notificaciones.'
-                  : 'We use a session cookie called “ti_session” that lasts up to 7 days. If your browser blocks that cookie, we can keep you signed in to the tab for up to 12 hours. We also store your language, appearance, voice and cookie preferences, lesson progress, and notification read status on your device.'}
+                  ? 'Usamos una cookie de sesión llamada "ti_session" que dura hasta 7 días. Si tu navegador bloquea esa cookie, podemos mantener la sesión en la pestaña durante hasta 12 horas. También guardamos en tu dispositivo las preferencias de idioma, apariencia, voz y cookies, el progreso de lecciones y el estado de lectura de las notificaciones.'
+                  : 'We use a session cookie called "ti_session" that lasts up to 7 days. If your browser blocks that cookie, we can keep you signed in to the tab for up to 12 hours. We also store your language, appearance, voice and cookie preferences, lesson progress, and notification read status on your device.'}
               </p>
             </div>
 

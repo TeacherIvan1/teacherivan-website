@@ -32,17 +32,17 @@ router.post('/admin/notifications/push', requireAdmin, (req: AuthenticatedReques
 
     if (!title || typeof title !== 'string' || title.trim().length < 2 || title.trim().length > 120) {
       return res.status(400).json({
-        error: 'Notification title is required (2–120 characters).',
-        errorEs: 'El título de la notificación es obligatorio (2–120 caracteres).',
-        errorEn: 'Notification title is required (2–120 characters).',
+        error: 'Notification title is required (2 to 120 characters).',
+        errorEs: 'El título de la notificación es obligatorio (2 a 120 caracteres).',
+        errorEn: 'Notification title is required (2 to 120 characters).',
       });
     }
 
     if (!body || typeof body !== 'string' || body.trim().length < 2 || body.trim().length > 500) {
       return res.status(400).json({
-        error: 'Notification message body is required (2–500 characters).',
-        errorEs: 'El mensaje de la notificación es obligatorio (2–500 caracteres).',
-        errorEn: 'Notification message body is required (2–500 characters).',
+        error: 'Notification message body is required (2 to 500 characters).',
+        errorEs: 'El mensaje de la notificación es obligatorio (2 a 500 caracteres).',
+        errorEn: 'Notification message body is required (2 to 500 characters).',
       });
     }
 

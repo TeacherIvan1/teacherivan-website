@@ -7,7 +7,7 @@ export const LatencyMetricsPanel: React.FC = () => {
   const lastTurnStages = useConversationStore((s) => s.lastTurnStages);
 
   const formatMs = (val: number | null): string => {
-    if (val === null || val === undefined) return '—';
+    if (val === null || val === undefined) return '-';
     return `${val} ms`;
   };
 

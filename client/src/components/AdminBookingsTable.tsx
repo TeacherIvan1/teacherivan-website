@@ -384,7 +384,7 @@ export const AdminBookingsTable: React.FC = () => {
                   <TableCell className="py-3 px-3">
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#E09B30]/20 text-[#E09B30] font-mono text-[11px] font-bold">
                       <Clock size={11} />
-                      <span>{b.startTime}–{b.endTime}</span>
+                      <span>{b.startTime} to {b.endTime}</span>
                     </span>
                     {(() => {
                       const verifiedUrl = getVerifiedMeetUrl(b);

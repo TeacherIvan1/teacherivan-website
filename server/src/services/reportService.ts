@@ -79,7 +79,7 @@ export function matchRecommendedPlan(
       priceBob: '300 BOB/mes',
       priceUsd: '$45 USD/mo',
       reason:
-        'Tu nivel actual se beneficia de consolidar vocabulario y estructuras con el Laboratorio de Voz IA 24/7 de forma 100% autónoma y generación ilimitada de recursos a medida.',
+        'Tu nivel actual se beneficia de consolidar vocabulario y fluidez hablando en el Laboratorio de Voz 24/7 y avanzando paso a paso en el Mapa Interactivo de 8 semanas.',
       whatsappMessage: `Hola Teacher Ivan! Completé mi diagnóstico de inglés hablado con puntaje de ${overallScore}/100 (Nivel ${cefrLevel}). Me gustaría inscribirme al Programa Essential (300 BOB / $45 USD).`,
     };
   }
@@ -91,7 +91,7 @@ export function matchRecommendedPlan(
       priceBob: '850 BOB/mes',
       priceUsd: '$125 USD/mo',
       reason:
-        'Posees un dominio avanzado del idioma. El programa Executive te brinda 5 clases 1-a-1 semanales (Lun–Vie), ensayos de presentaciones de alto impacto, simulaciones de entrevistas en USD y revisión de correos reales.',
+        'Tienes un dominio avanzado del idioma. El programa Executive te brinda 5 clases 1-a-1 semanales (lunes a viernes), ensayos de presentaciones, simulaciones de entrevistas en USD y revisión de correos reales.',
       whatsappMessage: `Hola Teacher Ivan! Completé mi diagnóstico de inglés hablado con puntaje de ${overallScore}/100 (Nivel ${cefrLevel}). Me gustaría postular al Programa Executive (850 BOB / $125 USD).`,
     };
   }
@@ -99,11 +99,11 @@ export function matchRecommendedPlan(
   // Flagship / recommended for B1-B2 intermediate
   return {
     id: 'pro',
-    name: 'Programa Pro (3 Clases/Sem — Más Elegido)',
+    name: 'Programa Pro (3 Clases/Sem, Más Elegido)',
     priceBob: '580 BOB/mes',
     priceUsd: '$85 USD/mo',
     reason:
-      'Tu nivel intermedio es ideal para el Programa Pro: 3 clases 1-a-1 en vivo por semana (>75% STT), Laboratorio de Voz 24/7 ilimitado, micro-aprendizaje diario y reportes analíticos semanales.',
+      'Tu nivel intermedio es ideal para el Programa Pro: 3 clases 1-a-1 en vivo por semana (más del 75% del tiempo hablando), Laboratorio de Voz 24/7 ilimitado, Mapa Interactivo de 8 semanas y reportes semanales.',
     whatsappMessage: `Hola Teacher Ivan! Completé mi diagnóstico de inglés hablado con puntaje de ${overallScore}/100 (Nivel ${cefrLevel}). Me gustaría inscribirme al Programa Pro (580 BOB / $85 USD).`,
   };
 }

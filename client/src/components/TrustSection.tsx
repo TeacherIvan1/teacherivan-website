@@ -100,7 +100,7 @@ export const TrustSection: React.FC = () => {
               <blockquote className="p-4 rounded-xl bg-[#1A3153]/60 border border-[#E09B30]/40 text-xs sm:text-sm text-[#A7C7E7] italic">
                 {t.trustSection.philosophy}
                 <footer className="mt-1 text-[11px] font-montserrat font-bold text-[#E09B30] not-italic">
-                  — {t.trustSection.philosophyAuthor}
+                  {t.trustSection.philosophyAuthor}
                 </footer>
               </blockquote>
             </div>
@@ -128,7 +128,7 @@ export const TrustSection: React.FC = () => {
                 <div>
                   <Quote size={20} className="text-[#E09B30] mb-3 opacity-60" />
                   <p className="font-inter text-xs sm:text-sm text-[#A7C7E7] leading-relaxed mb-6">
-                    “{item.quote}”
+                    "{item.quote}"
                   </p>
                 </div>
                 <div className="pt-4 border-t border-[#A7C7E7]/15">

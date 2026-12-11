@@ -281,7 +281,7 @@ describe('Workstream 1 & 4 Upgrade: Resilient Auth Token Extraction & Booking Fo
         studentName: 'Carlos Rojas',
         studentEmail: 'carlos.rojas@teacherivan.local',
         studentCountry: 'Bolivia',
-        date: '2026-12-07', // Monday
+        date: '2099-01-05', // Monday (always >4h in the future)
         startTime: '15:00',
         learningGoal: 'Career Fluency',
         maxWeeklyClasses: 3,

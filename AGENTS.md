@@ -70,6 +70,7 @@ Shared engineering guide and coordination rules for all AI coding agents (**Anti
 - **Typography**: `Montserrat` (`font-heading`/`font-display`) for headings and uppercase CEFR badges (`tracking-[0.15em]`); `Inter` (`font-body`/`font-sans`) for body and controls.
 - **Components & Accessibility**: Prefer `client/src/design-system/astryx/` primitives, 4px/8px Tailwind spacing, `1px` crisp borders, `>= 44px` mobile touch targets, WCAG AA/AAA contrast, `:focus-visible` rings, `prefers-reduced-motion` support, and zero horizontal overflow (`scrollWidth <= clientWidth`) at `360px–390px`.
 - **Copy Discipline**: Zero system emojis in header/UI chrome; use neutral pan-LATAM Spanish *tuteo* (never *voseo*); never expose engineering jargon (`LLM`, `VAD`, `WebSocket`, `PCM`, `AudioWorklet`) in student-facing copy.
+- **Humanizer Writing Standard (Permanent)**: Every UI copy, article, news item, description, heading, or text written or edited in this workspace MUST follow [`.agent/skills/humanizer/SKILL.md`](.agent/skills/humanizer/SKILL.md) and [`.agents/rules/humanizer-writing.md`](.agents/rules/humanizer-writing.md) (no empty not-X-but-Y contrasts, no forced triads, no em/en dashes as universal connectors, no inflated promotional prose, no dramatic one-line closers; natural Spanish with straight quotes and varied sentence length, preserving all real facts verbatim).
 
 ---
 

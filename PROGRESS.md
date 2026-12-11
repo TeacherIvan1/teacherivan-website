@@ -262,3 +262,21 @@ Shared handoff log for **Antigravity** and **OpenAI Codex**.
   - `npm test -w server` (`43/43` passed), `npm test` (`118/118` passed), `npm run voice:load-test -w server` (`30` users, `503` cap on 31st, `1500/1500` PCM frames, `260.9 MB` RSS, `0` residual sessions)
   - `npm run build`, `npm run mobile:build-web`, `npm run security:scan`, `npm run release:preflight` (`0` failures), `npm run mobile:compliance` (`CLEAR: critical=0`): all passed.
 - **Next**: Verify live Render deploy `/api/health` and rebuild/verify signed Android `.aab` (`build_number=2`).
+
+### 2026-12-11 12:36 — Humanizer Copy Polish, Natural Spanish/English Refinement, Day/Night UI Audit & 4-Hour Booking Lead-Time Rule (Antigravity)
+- **Changes**:
+  - **4-Hour Minimum Booking Advance Notice (`server` & `client`)**:
+    - Added `MIN_BOOKING_LEAD_TIME_HOURS = 4`, `MIN_BOOKING_LEAD_TIME_MS`, `getSlotStartTimestampMs()`, and `isSlotWithinLeadTime()` in `server/src/services/bookingStore.ts`, rejecting `createBooking()` and `rescheduleBooking()` within 4 hours of start time.
+    - Added HTTP `400` (`code: 'BOOKING_LEAD_TIME_REQUIRED'`) checks in `POST /api/bookings` and `PUT / PATCH` reschedule handlers in `server/src/routes/bookings.ts`.
+    - Exported `MIN_BOOKING_LEAD_TIME_HOURS`, `getSlotStartTimestampMs`, and `isSlotTooSoon` in `client/src/components/ClassSchedulerView.tsx`, with a 60s clock ticker, disabled `<4h` and past slots (`Cerrado (<4 h)` / `Closed (<4h)`), and upfront guards in `handleBookSlot` / `handleRescheduleToSlot`. Updated `server/src/services/bookingStore.test.ts` (added 4h boundary/reschedule tests) and `server/src/services/upgradeFeatures.test.ts` (pinned future test date `'2099-01-05'`).
+  - **Humanizer Copy & Natural Spanish / English Translations**:
+    - Refined `client/src/modules/i18n/translations.ts` (`en` and `es` dictionaries) and `client/src/modules/i18n/i18n.test.ts`: neutral LATAM *tuteo*, removed AI hype/academic jargon and stale `Mi Ruta / Recursos & Juegos` references, replaced `maria@example.com` with `maria@correo.com`, fixed grammar slips, and stripped all em/en dashes and curly quotes (verified `0` hits across `translations.ts`, `client/src/components/`, and `client/src/modules/curriculum/`).
+    - Cleaned UI copy and dashes across `landing/PortalLanding.tsx`, `landing/ChapterNavPill.tsx`, `landing/MotivationalShowcase.tsx`, `PricingSection.tsx`, `LegalModal.tsx` (documented 4-hour advance booking/reschedule window), `Footer.tsx`, `Header.tsx`, `TrustSection.tsx`, `PlanApprovedModal.tsx`, `InlineLessonOralCoach.tsx`, `AdminBookingsTable.tsx`, `AdminPushNotificationPanel.tsx`, `BrandWordmark.tsx`, `LatencyMetricsPanel.tsx`, `TutorAvatarStage.tsx`, `RiggedCharacter.tsx`, `TutorControls.tsx`, `DuolingoPathView.tsx`, `HeroSection.tsx`, `learningMapBuilder.ts`, and server user-facing messages in `routes/bookings.ts`, `routes/notifications.ts`, `services/emailService.ts`, `services/reminderEvaluator.ts`, and `services/reportService.ts`.
+  - **Day & Night Contrast Audit & Fixes**:
+    - Added full `dark:` surface, border, text, and alert variants across `client/src/components/StudentReportModal.tsx`, `MandatoryGoalsModal.tsx`, `AiConsentDialog.tsx`, `PrivacyRequests.tsx`, `MobileWelcome.tsx`, and `ClassSchedulerView.tsx`.
+- **Verification**:
+  - `npx tsc -p server/tsconfig.json --noEmit` & `npx tsc -p client/tsconfig.json --noEmit`: passed
+  - `npm test -w server`: `43/43` passed (`10` suites); `npm test` (`client`): `119/119` passed (`27` suites)
+  - `npm run build`, `npm run mobile:build-web`, `npm run db:verify-backup`, `npm run security:scan`, `npm run release:preflight` (`0` failures), `npm run mobile:compliance` (`CLEAR`, `0` critical): all passed
+  - Playwright check against `vite preview` (`desktop 1280x800` & `mobile 390x844`, Day `ES` & Night `EN`, LegalModal): `0` page errors, `overflowX: false`, `hasEmDash: false`, `hasStaleTabs: false`.
+- **Next**: Confirm whether to commit, push to `origin main`, and trigger signed Android `.aab` build (`build_number=3`).

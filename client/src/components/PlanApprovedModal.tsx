@@ -47,8 +47,8 @@ export const PlanApprovedModal: React.FC = () => {
       return [
         {
           icon: <Calendar className="text-[#E09B30] shrink-0" size={18} />,
-          en: '5 Live 1-on-1 Classes/Week (Mon–Fri 14:00–20:00)',
-          es: '5 Clases en Vivo 1-a-1 por Semana (Lun–Vie 14:00–20:00)',
+          en: '5 Live 1-on-1 Classes/Week (Mon to Fri, 14:00 to 20:00)',
+          es: '5 Clases en Vivo 1-a-1 por Semana (Lun a Vie, 14:00 a 20:00)',
         },
         {
           icon: <Headphones className="text-[#E09B30] shrink-0" size={18} />,
@@ -67,8 +67,8 @@ export const PlanApprovedModal: React.FC = () => {
       return [
         {
           icon: <Calendar className="text-[#E09B30] shrink-0" size={18} />,
-          en: '3 Live 1-on-1 Classes/Week (Mon–Fri 14:00–20:00)',
-          es: '3 Clases en Vivo 1-a-1 por Semana (Lun–Vie 14:00–20:00)',
+          en: '3 Live 1-on-1 Classes/Week (Mon to Fri, 14:00 to 20:00)',
+          es: '3 Clases en Vivo 1-a-1 por Semana (Lun a Vie, 14:00 a 20:00)',
         },
         {
           icon: <Headphones className="text-[#E09B30] shrink-0" size={18} />,
@@ -77,8 +77,8 @@ export const PlanApprovedModal: React.FC = () => {
         },
         {
           icon: <BookOpen className="text-[#E09B30] shrink-0" size={18} />,
-          en: 'Unlimited Custom Resource Studio & Pedagogical Progress Reports',
-          es: 'Estudio Ilimitado de Recursos Personalizados y Reporte Pedagógico',
+          en: 'Full 8-Week Interactive Map & Spoken Progress Reports',
+          es: 'Mapa Interactivo de 8 Semanas y Reportes de Progreso',
         },
       ];
     }
@@ -92,12 +92,12 @@ export const PlanApprovedModal: React.FC = () => {
       },
       {
         icon: <BookOpen className="text-[#E09B30] shrink-0" size={18} />,
-        en: 'Unlimited Custom Resource Generator & Low-Ink Worksheets',
-        es: 'Generador Ilimitado de Recursos y Fichas Descargables',
+        en: '8-Week Goal-Tailored Interactive Map & Guided Lessons',
+        es: 'Mapa Interactivo de 8 Semanas y Lecciones por Objetivo',
       },
       {
         icon: <Award className="text-[#E09B30] shrink-0" size={18} />,
-        en: 'Personalized 5-Day Micro-Learning Route & Interactive Skill Drills',
+        en: 'Mon to Fri Daily Lessons & Instant Spoken Feedback',
         es: 'Ruta Personalizada de 5 Días y Desafíos Interactivos',
       },
     ];
