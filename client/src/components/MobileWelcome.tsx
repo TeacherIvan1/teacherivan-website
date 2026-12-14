@@ -10,7 +10,7 @@ export function MobileWelcome() {
   const { openLegalModal } = useCookieConsent();
 
   return (
-    <section className="mx-auto flex w-full max-w-md flex-col gap-5 bg-[var(--bg-canvas)] p-6 pt-[max(2rem,env(safe-area-inset-top))] text-[var(--text-primary)]">
+    <section className="mx-auto flex w-full max-w-md flex-col gap-5 bg-[var(--bg-canvas)] px-6 pt-6 pb-[calc(1.5rem+var(--ti-safe-bottom))] text-[var(--text-primary)]">
       <button type="button" lang={isEs ? 'en' : 'es'} onClick={() => setLang(isEs ? 'en' : 'es')}
         className="min-h-11 self-end rounded-xl border border-[#A7C7E7] px-4 font-semibold text-[var(--text-primary)] hover:bg-[#EEF3F8] dark:border-[#A7C7E7]/40 dark:hover:bg-[#132642]">
         {isEs ? 'English' : 'Español'}

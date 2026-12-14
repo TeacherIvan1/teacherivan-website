@@ -612,7 +612,7 @@ export const StudentAuthModal: React.FC = () => {
       data-lenis-prevent
       onWheel={(e) => e.stopPropagation()}
       onTouchMove={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[#091326]/80 backdrop-blur-md overflow-hidden overscroll-contain animate-in fade-in duration-200"
+      className="fixed inset-0 z-[100] flex items-start sm:items-center justify-center ti-modal-backdrop-safe bg-[#091326]/80 backdrop-blur-md overflow-y-auto overscroll-contain animate-in fade-in duration-200"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
@@ -627,7 +627,7 @@ export const StudentAuthModal: React.FC = () => {
         data-lenis-prevent
         onWheel={(e) => e.stopPropagation()}
         onTouchMove={(e) => e.stopPropagation()}
-        className="relative w-full max-w-md max-h-[88dvh] overflow-y-auto overscroll-contain rounded-[var(--radius-container)] p-5 sm:p-6 pb-6 sm:pb-8 box-border bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-hairline)] shadow-2xl flex flex-col my-auto transition-colors duration-200"
+        className="relative w-full max-w-md max-h-full overflow-y-auto overscroll-contain rounded-[var(--radius-container)] p-5 sm:p-6 pb-6 sm:pb-8 box-border bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-hairline)] shadow-2xl flex flex-col my-auto transition-colors duration-200"
       >
         {/* Top Header Bar */}
         <div className="flex items-center justify-between pb-3 border-b border-[var(--border-hairline)] text-[var(--text-primary)]">

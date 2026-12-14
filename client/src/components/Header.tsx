@@ -127,7 +127,7 @@ export const Header: React.FC = () => {
         {/* ===================================================================== */}
         {/* MOBILE & TABLET HEADER (< 1024px): Fixed 52px height & 0px overflow   */}
         {/* ===================================================================== */}
-        <div className="lg:hidden w-full h-[52px] px-3 flex items-center justify-between gap-2 overflow-hidden">
+        <div className="lg:hidden w-full h-[52px] px-2 flex items-center justify-between gap-1 overflow-hidden">
           {/* Left: BrandWordmark (Teacher in Montserrat + Ivan in Mr Dafoe) */}
           <BrandWordmark
             isMobile={true}
@@ -142,7 +142,7 @@ export const Header: React.FC = () => {
           />
 
           {/* Right: Notification Center + Controls */}
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0">
             {isAuthenticated && <NotificationBellButton variant="mobile" />}
 
             {/* 1. Theme Toggle */}
@@ -477,7 +477,7 @@ export const Header: React.FC = () => {
           <div
             id="mobile-navigation-drawer"
             data-lenis-prevent
-            className="fixed top-0 right-0 w-[84vw] max-w-sm h-full bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl z-50 p-6 flex flex-col justify-between border-l border-[var(--border-hairline)] overflow-y-auto overscroll-contain lg:hidden animate-in slide-in-from-right duration-250"
+            className="fixed top-0 right-0 w-[84vw] max-w-sm h-full bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl z-50 px-6 pt-[calc(1.25rem+var(--ti-safe-top))] pb-[calc(1.5rem+var(--ti-safe-bottom))] flex flex-col justify-between border-l border-[var(--border-hairline)] overflow-y-auto overscroll-contain lg:hidden animate-in slide-in-from-right duration-250"
             role="dialog"
             aria-modal="true"
             aria-label="Navigation Drawer"

@@ -22,7 +22,7 @@ export const BrandWordmark: React.FC<BrandWordmarkProps> = ({
   className = '',
   surface = 'dark',
 }) => {
-  const iconSize = isMobile ? 28 : 32;
+  const iconSize = isMobile ? 24 : 32;
   const teacherColor = surface === 'light' ? '#1A3153' : '#FAFAFA';
   const ivanColor = surface === 'light' ? '#9A6515' : '#E09B30';
 
@@ -37,7 +37,7 @@ export const BrandWordmark: React.FC<BrandWordmarkProps> = ({
         style={{
           width: iconSize,
           height: iconSize,
-          marginRight: isMobile ? 8 : 10,
+          marginRight: isMobile ? 6 : 10,
           objectFit: 'contain',
           flexShrink: 0,
         }}
@@ -53,10 +53,10 @@ export const BrandWordmark: React.FC<BrandWordmarkProps> = ({
           style={{
             fontFamily: "'Montserrat', 'Inter', sans-serif",
             fontWeight: 600,
-            fontSize: isMobile ? 16 : 22,
+            fontSize: isMobile ? 14 : 22,
             letterSpacing: '-0.02em',
             color: teacherColor,
-            marginRight: isMobile ? 5 : 6,
+            marginRight: isMobile ? 4 : 6,
           }}
         >
           Teacher
@@ -65,7 +65,7 @@ export const BrandWordmark: React.FC<BrandWordmarkProps> = ({
           style={{
             fontFamily: "'Mr Dafoe', cursive",
             fontWeight: 400,
-            fontSize: isMobile ? 25 : 34,
+            fontSize: isMobile ? 22 : 34,
             color: ivanColor,
             lineHeight: 1,
           }}
@@ -83,7 +83,7 @@ export const BrandWordmark: React.FC<BrandWordmarkProps> = ({
         onClick={onClick}
         data-testid="brand-wordmark"
         aria-label="Teacher Ivan Inicio"
-        className={`inline-flex items-center select-none cursor-pointer bg-transparent border-0 p-0 min-h-[44px] ${className}`}
+        className={`inline-flex items-center select-none cursor-pointer bg-transparent border-0 p-0 min-h-[44px] min-w-0 shrink ${className}`}
       >
         {content}
       </button>

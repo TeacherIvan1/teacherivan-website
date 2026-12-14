@@ -242,7 +242,7 @@ export const MobileVoiceCockpit: React.FC<MobileVoiceCockpitProps> = ({ onBack }
     <div
       id="mobile-voice-cockpit"
       data-testid="mobile-voice-cockpit"
-      className={`h-full w-full flex flex-col justify-between overflow-hidden px-4 pt-2 pb-[max(12px,env(safe-area-inset-bottom))] ${
+      className={`h-full w-full flex flex-col justify-between overflow-y-auto overscroll-contain px-4 pt-2 pb-3 ${
         isDark ? 'bg-[#091326] text-[#FAFAFA]' : 'bg-[#FAFAFA] text-[#1A3153]'
       }`}
     >
@@ -343,8 +343,8 @@ export const MobileVoiceCockpit: React.FC<MobileVoiceCockpitProps> = ({ onBack }
             aria-hidden="true"
             className="absolute rounded-full pointer-events-none transition-transform duration-150"
             style={{
-              width: 'clamp(210px, 35dvh, 282px)',
-              height: 'clamp(210px, 35dvh, 282px)',
+              width: 'clamp(124px, 26dvh, 256px)',
+              height: 'clamp(124px, 26dvh, 256px)',
               transform: `scale(${haloScale.toFixed(3)})`,
               background: isTutorSpeaking
                 ? 'radial-gradient(circle, rgba(224,155,48,0.34) 0%, rgba(224,155,48,0) 70%)'
@@ -364,8 +364,8 @@ export const MobileVoiceCockpit: React.FC<MobileVoiceCockpitProps> = ({ onBack }
                 : 'border-[#1A3153]/20'
             } ${isDark ? 'bg-[#0F203D]' : 'bg-[#E9F2FB]'}`}
             style={{
-              width: 'clamp(200px, 34dvh, 270px)',
-              height: 'clamp(200px, 34dvh, 270px)',
+              width: 'clamp(116px, 24dvh, 240px)',
+              height: 'clamp(116px, 24dvh, 240px)',
             }}
           >
             <ChibiAvatar
@@ -507,7 +507,7 @@ export const MobileVoiceCockpit: React.FC<MobileVoiceCockpitProps> = ({ onBack }
           }}
         >
           <div
-            className={`w-full max-w-md max-h-[72dvh] rounded-t-3xl p-5 flex flex-col gap-4 overflow-y-auto overscroll-contain shadow-2xl ${
+            className={`w-full max-w-md max-h-[min(78dvh,calc(100%-var(--ti-safe-top)-1rem))] rounded-t-3xl p-5 ti-sheet-bottom-safe flex flex-col gap-4 overflow-y-auto overscroll-contain shadow-2xl ${
               isDark
                 ? 'bg-[#132642] text-[#FAFAFA] border-t border-[#A7C7E7]/25'
                 : 'bg-[#FFFFFF] text-[#1A3153] border-t border-[#1A3153]/18'

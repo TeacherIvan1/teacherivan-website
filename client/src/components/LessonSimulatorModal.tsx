@@ -190,8 +190,12 @@ export const LessonSimulatorModal: React.FC = () => {
 
     if (currentExercise.type === 'multiple_choice') {
       if (!selectedChoice) return;
-      const isCorrect = selectedChoice === currentExercise.correctAnswer;
-      recordOutcome(isCorrect, currentExercise.correctAnswer);
+      const expectedAns =
+        isEs && currentExercise.correctAnswerEs
+          ? currentExercise.correctAnswerEs
+          : currentExercise.correctAnswer;
+      const isCorrect = selectedChoice === expectedAns;
+      recordOutcome(isCorrect, expectedAns);
       return;
     }
 
@@ -306,7 +310,7 @@ export const LessonSimulatorModal: React.FC = () => {
       className="fixed inset-0 z-[140] bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col animate-in fade-in duration-150"
     >
       {/* Top Progress Bar Header */}
-      <header className="shrink-0 px-4 sm:px-8 py-3 bg-[var(--bg-surface)] border-b border-[var(--border-hairline)]">
+      <header className="shrink-0 px-4 sm:px-8 pb-3 ti-fullscreen-header-safe bg-[var(--bg-surface)] border-b border-[var(--border-hairline)]">
         <div className="max-w-3xl mx-auto flex flex-wrap items-center gap-3">
           <button
             id="close-lesson-simulator-btn"
@@ -384,7 +388,7 @@ export const LessonSimulatorModal: React.FC = () => {
       </header>
 
       {/* Main Interactive Exercise Stage */}
-      <main className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-6 sm:py-10">
+      <main className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-6 sm:py-10 pb-[calc(2rem+var(--ti-safe-bottom))]">
         <div className="max-w-2xl mx-auto">
           {isCompleted ? (
             <div
@@ -541,15 +545,67 @@ export const LessonSimulatorModal: React.FC = () => {
                 </div>
               </div>
 
+              {/* Unit Situation, Oral Goal & Brief Dialogue Context Card */}
+              {(activeLesson.situationEn || activeLesson.miniDialogue?.length) && (activeLesson.lessonNumber === 1 || activeLesson.lessonNumber === 5 || currentIndex === 0) && (
+                <div
+                  id="lesson-context-dialogue-card"
+                  className="p-3.5 rounded-2xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)] space-y-2 text-xs"
+                >
+                  {(isEs ? activeLesson.situationEs : activeLesson.situationEn) && (
+                    <div className="font-inter text-[var(--text-primary)] leading-snug">
+                      <span className="font-montserrat font-extrabold uppercase tracking-wider text-[10px] text-[#9A6515] dark:text-[#E09B30] mr-1.5">
+                        {isEs ? 'Situación:' : 'Situation:'}
+                      </span>
+                      <span>{isEs ? activeLesson.situationEs : activeLesson.situationEn}</span>
+                    </div>
+                  )}
+                  {(isEs ? activeLesson.oralObjectiveEs : activeLesson.oralObjectiveEn) && (
+                    <div className="font-inter text-[var(--text-secondary)] leading-snug">
+                      <span className="font-montserrat font-extrabold uppercase tracking-wider text-[10px] text-[#9A6515] dark:text-[#E09B30] mr-1.5">
+                        {isEs ? 'Objetivo oral:' : 'Oral goal:'}
+                      </span>
+                      <span>{isEs ? activeLesson.oralObjectiveEs : activeLesson.oralObjectiveEn}</span>
+                    </div>
+                  )}
+                  {activeLesson.miniDialogue && activeLesson.miniDialogue.length > 0 && (
+                    <div className="pt-1.5 border-t border-[var(--border-hairline)] space-y-1.5">
+                      <div className="text-[10px] font-montserrat font-bold uppercase tracking-wider text-[#9A6515] dark:text-[#E09B30]">
+                        {isEs ? 'Diálogo breve en inglés' : 'Brief model dialogue'}
+                      </div>
+                      {activeLesson.miniDialogue.map((turn, tIdx) => (
+                        <div key={tIdx} className="flex items-center justify-between gap-2">
+                          <div className="font-inter text-xs text-[var(--text-primary)] min-w-0">
+                            <span className="font-montserrat font-bold text-[10px] uppercase tracking-wider text-[var(--text-secondary)] mr-1.5">
+                              {turn.speaker === 'tutor' ? activeVoiceName : isEs ? 'Tú' : 'You'}:
+                            </span>
+                            <span>{turn.textEn}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => speakWithActivePersona(turn.textEn, false)}
+                            aria-label={`Listen line ${tIdx + 1}`}
+                            className="w-8 h-8 rounded-full bg-[#1A3153] text-[#E09B30] hover:bg-[#E09B30] hover:text-[#091326] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                          >
+                            <Volume2 size={13} aria-hidden="true" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* FORMAT 1: MULTIPLE CHOICE */}
-              {currentExercise.type === 'multiple_choice' && currentExercise.options && (
+              {currentExercise.type === 'multiple_choice' && (isEs && currentExercise.optionsEs ? currentExercise.optionsEs : currentExercise.options) && (
                 <div className="space-y-2.5">
-                  {currentExercise.options.map((opt, idx) => {
+                  {(isEs && currentExercise.optionsEs ? currentExercise.optionsEs : currentExercise.options)!.map((opt, idx) => {
+                    const expectedAns =
+                      isEs && currentExercise.correctAnswerEs
+                        ? currentExercise.correctAnswerEs
+                        : currentExercise.correctAnswer;
                     const isPicked = selectedChoice === opt;
-                    const showCorrect =
-                      Boolean(feedback) && opt === currentExercise.correctAnswer;
-                    const showWrong =
-                      Boolean(feedback) && isPicked && opt !== currentExercise.correctAnswer;
+                    const showCorrect = Boolean(feedback) && opt === expectedAns;
+                    const showWrong = Boolean(feedback) && isPicked && opt !== expectedAns;
 
                     return (
                       <button
@@ -719,7 +775,7 @@ export const LessonSimulatorModal: React.FC = () => {
       {/* Bottom Action & Feedback Footer */}
       {!isCompleted && currentExercise && (
         <footer
-          className={`shrink-0 px-4 sm:px-8 py-4 border-t transition-colors ${
+          className={`shrink-0 px-4 sm:px-8 pt-4 ti-fullscreen-footer-safe border-t transition-colors ${
             feedback
               ? feedback.isCorrect
                 ? 'bg-emerald-950 text-[#FAFAFA] border-emerald-500/50'

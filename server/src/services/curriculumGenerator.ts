@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import type { LearningGoals, StudentPlan } from './userStore.js';
 import { sanitizeInput, wrapStudentInput, SYSTEM_GUARDRAILS } from '../utils/promptGuard.js';
+import { isAlreadyPoliteGrammaticalRequest } from './reportService.js';
 import {
   type CefrBand,
   type WeeklyRoadmapMilestone,
@@ -1586,8 +1587,8 @@ const INTERFERENCE_RULES: InterferencePatternRule[] = [
   {
     regex: /\bi am agree\b/i,
     improved: () => 'I agree',
-    explanationEs: '"Agree" es un verbo en inglés, por lo que no lleva "am" delante.',
-    explanationEn: '"Agree" functions directly as a verb, so omit "am".',
+    explanationEs: 'Cambia "I am agree" por "I agree": en inglés, "agree" ya es un verbo, así que no necesitas "am".',
+    explanationEn: 'Change "I am agree" to "I agree": "agree" is already a verb in English, so omit "am".',
   },
   {
     regex: /\bexplain me\b/i,
@@ -1934,6 +1935,7 @@ export interface OralEvaluationRequest {
 }
 
 export interface OralUpgradeItem {
+  kind?: 'error' | 'style';
   original: string;
   improved: string;
   explanation: string;
@@ -1971,21 +1973,10 @@ export function getDeterministicOralEvaluation(
     targetVocab
   );
 
-  const naturalUpgrades = detectInterferencePatterns(cleanTranscript, isEs);
-
-  // Also suggest incorporating missed target phrase via concrete model upgrade if available
-  if (naturalUpgrades.length === 0 && targetVocabMissed.length > 0 && req.modelAnswer) {
-    naturalUpgrades.push({
-      original:
-        cleanTranscript.length > 90
-          ? `${cleanTranscript.slice(0, 88).trim()}...`
-          : cleanTranscript,
-      improved: req.modelAnswer.trim(),
-      explanation: isEs
-        ? `Integra la expresión clave "${targetVocabMissed[0]}" para responder con mayor fluidez natural.`
-        : `Weave in "${targetVocabMissed[0]}" so your spoken response sounds even more natural.`,
-    });
-  }
+  const naturalUpgrades = detectInterferencePatterns(cleanTranscript, isEs).map((item) => ({
+    ...item,
+    kind: 'error' as const,
+  }));
 
   const vocabRatio = targetVocab.length > 0 ? targetVocabUsed.length / targetVocab.length : 0.7;
   const clarity = Math.min(
@@ -2149,14 +2140,18 @@ Return STRICT JSON ONLY (no markdown fences):
   "strengths": ["specific strength 1", "specific strength 2"],
   "naturalUpgrades": [
     {
-      "original": "phrase the student said (or close snippet)",
-      "improved": "more natural native-sounding English upgrade fitting this lesson",
-      "explanation": "brief explanation in ${isEs ? 'neutral Spanish (tuteo)' : 'English'}"
+      "kind": "error",
+      "original": "exact snippet spoken by the student",
+      "improved": "corrected or more natural English phrase",
+      "explanation": "in 1 brief sentence in ${isEs ? 'neutral Spanish (tuteo)' : 'English'}: state what to change, why, and how to say it"
     }
   ],
   "nextStepTip": "1 concise, actionable tip for the next spoken attempt"
 }
-Provide up to 3 high-value upgrades.`;
+Rules:
+- Never invent mistakes: if the student response is grammatical and polite (such as "Yes, please, but could you bring it after eight?"), return "naturalUpgrades": [].
+- Never confuse an optional style variant ("kind": "style") with a grammar error ("kind": "error"). Only include "naturalUpgrades" items grounded verbatim in the student transcript.
+Provide up to 3 high-value items (or [] when the answer is already clear and natural).`;
 
   for (const model of CANDIDATE_MODELS) {
     try {
@@ -2189,6 +2184,7 @@ Provide up to 3 high-value upgrades.`;
         const assessedBand = normalizeCefrBand(
           typeof parsed.cefrAssessment === 'string' ? parsed.cefrAssessment : band
         );
+        const normTranscript = cleanTranscript.toLowerCase();
         const naturalUpgrades: OralUpgradeItem[] = Array.isArray(parsed.naturalUpgrades)
           ? parsed.naturalUpgrades
               .filter(
@@ -2197,10 +2193,14 @@ Provide up to 3 high-value upgrades.`;
                   typeof u.original === 'string' &&
                   typeof u.improved === 'string' &&
                   u.original.trim() &&
-                  u.improved.trim()
+                  u.improved.trim() &&
+                  u.original.trim().toLowerCase() !== u.improved.trim().toLowerCase() &&
+                  normTranscript.includes(u.original.trim().toLowerCase()) &&
+                  !isAlreadyPoliteGrammaticalRequest(u.original.trim())
               )
               .slice(0, 3)
               .map((u: any) => ({
+                kind: u.kind === 'style' ? 'style' : 'error',
                 original: u.original.trim(),
                 improved: u.improved.trim(),
                 explanation: typeof u.explanation === 'string' ? u.explanation.trim() : '',

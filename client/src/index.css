@@ -84,6 +84,12 @@
   --radius-slab:       28px;
   --radius-pill:       999px;
 
+  /* === Android / iOS / WebView Safe-Area Tokens (no double-spacing with Capacitor SystemBars) === */
+  --ti-safe-top:       var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --ti-safe-right:     var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  --ti-safe-bottom:    var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --ti-safe-left:      var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+
   /* === Measured Motionmaxxing Easing Curves === */
   --ease-soft-land:    cubic-bezier(0.16, 1, 0.3, 1);   /* Decelerating arrivals & scroll reveals */
   --ease-snap-settle:  cubic-bezier(0.22, 1, 0.36, 1);  /* Tactile hover, docking & card settles */
@@ -184,6 +190,35 @@ html, body, #root {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
+}
+
+.ti-app-shell-safe {
+  padding-top: var(--ti-safe-top);
+  padding-left: var(--ti-safe-left);
+  padding-right: var(--ti-safe-right);
+}
+
+.ti-bottom-bar-safe {
+  padding-bottom: calc(0.375rem + var(--ti-safe-bottom));
+}
+
+.ti-modal-backdrop-safe {
+  padding-top: calc(1rem + var(--ti-safe-top));
+  padding-bottom: calc(1rem + var(--ti-safe-bottom));
+  padding-left: calc(1rem + var(--ti-safe-left));
+  padding-right: calc(1rem + var(--ti-safe-right));
+}
+
+.ti-sheet-bottom-safe {
+  padding-bottom: calc(1.25rem + var(--ti-safe-bottom));
+}
+
+.ti-fullscreen-header-safe {
+  padding-top: calc(0.75rem + var(--ti-safe-top));
+}
+
+.ti-fullscreen-footer-safe {
+  padding-bottom: calc(1rem + var(--ti-safe-bottom));
 }
 
 /* ==============================================================================

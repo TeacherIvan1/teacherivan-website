@@ -169,7 +169,7 @@ export const StudentReportModal: React.FC = () => {
   return (
     <div
       id="student-report-modal-backdrop"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1A3153]/80 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center ti-modal-backdrop-safe bg-[#1A3153]/80 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200"
       role="dialog"
       aria-modal="true"
       aria-labelledby="student-report-title"
@@ -184,7 +184,7 @@ export const StudentReportModal: React.FC = () => {
         data-lenis-prevent
         onWheel={(e) => e.stopPropagation()}
         onTouchMove={(e) => e.stopPropagation()}
-        className="relative w-full max-w-2xl max-h-[88dvh] overflow-y-auto overscroll-contain rounded-[var(--radius-container)] p-4 sm:p-5 box-border bg-[#FAFAFA] text-[#1A3153] dark:bg-[#132642] dark:text-[#FAFAFA] border border-[#A7C7E7] dark:border-[#A7C7E7]/30 shadow-2xl flex flex-col my-auto"
+        className="relative w-full max-w-2xl max-h-full overflow-y-auto overscroll-contain rounded-[var(--radius-container)] p-4 sm:p-5 box-border bg-[#FAFAFA] text-[#1A3153] dark:bg-[#132642] dark:text-[#FAFAFA] border border-[#A7C7E7] dark:border-[#A7C7E7]/30 shadow-2xl flex flex-col my-auto"
       >
         {/* Top Header Bar */}
         <div className="flex items-center justify-between px-4 sm:px-6 py-4 bg-gradient-to-r from-[#1A3153] to-[#12223a] text-[#FAFAFA] border-b border-[#A7C7E7]/30">

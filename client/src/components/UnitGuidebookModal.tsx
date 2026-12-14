@@ -70,7 +70,7 @@ export const UnitGuidebookModal: React.FC<UnitGuidebookModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="unit-guidebook-title"
-      className="fixed inset-0 z-[135] flex items-center justify-center p-4 bg-[#091326]/80 backdrop-blur-sm animate-in fade-in duration-150"
+      className="fixed inset-0 z-[135] flex items-center justify-center ti-modal-backdrop-safe bg-[#091326]/80 backdrop-blur-sm animate-in fade-in duration-150"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           personaVoicePlayer.stop();
@@ -81,7 +81,9 @@ export const UnitGuidebookModal: React.FC<UnitGuidebookModalProps> = ({
       <div
         id="unit-guidebook-modal-card"
         data-lenis-prevent
-        className="w-full max-w-xl max-h-[88dvh] overflow-y-auto overscroll-contain rounded-3xl bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-hairline)] shadow-2xl flex flex-col"
+        onWheel={(e) => e.stopPropagation()}
+        onTouchMove={(e) => e.stopPropagation()}
+        className="w-full max-w-xl max-h-full overflow-y-auto overscroll-contain rounded-3xl bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-hairline)] shadow-2xl flex flex-col"
       >
         {/* Header */}
         <div className="px-6 py-4 bg-[#1A3153] text-[#FAFAFA] border-b border-[#A7C7E7]/25 flex flex-wrap items-center justify-between gap-3">
@@ -131,15 +133,65 @@ export const UnitGuidebookModal: React.FC<UnitGuidebookModalProps> = ({
             </div>
           )}
 
-          {/* Can-Do Pill */}
-          <div className="p-3.5 rounded-2xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)] text-xs font-inter text-[var(--text-secondary)]">
-            <span className="font-montserrat font-bold text-[#9A6515] dark:text-[#E09B30] uppercase tracking-wider mr-1.5">
-              CEFR {unit.cefrCode}:
-            </span>
-            <span className="text-[var(--text-primary)]">
-              {isEs ? unit.canDoEs : unit.canDoEn}
-            </span>
+          {/* Can-Do & Concrete Situation / Brief Dialogue */}
+          <div className="p-3.5 rounded-2xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)] text-xs font-inter text-[var(--text-secondary)] space-y-1.5">
+            <div>
+              <span className="font-montserrat font-bold text-[#9A6515] dark:text-[#E09B30] uppercase tracking-wider mr-1.5">
+                CEFR {unit.cefrCode}:
+              </span>
+              <span className="text-[var(--text-primary)]">
+                {isEs ? unit.canDoEs : unit.canDoEn}
+              </span>
+            </div>
+            {(isEs ? unit.situationEs : unit.situationEn) && (
+              <div>
+                <span className="font-montserrat font-bold text-[#9A6515] dark:text-[#E09B30] uppercase tracking-wider mr-1.5">
+                  {isEs ? 'Situación:' : 'Situation:'}
+                </span>
+                <span className="text-[var(--text-primary)]">
+                  {isEs ? unit.situationEs : unit.situationEn}
+                </span>
+              </div>
+            )}
+            {(isEs ? unit.oralObjectiveEs : unit.oralObjectiveEn) && (
+              <div>
+                <span className="font-montserrat font-bold text-[#9A6515] dark:text-[#E09B30] uppercase tracking-wider mr-1.5">
+                  {isEs ? 'Objetivo oral:' : 'Oral goal:'}
+                </span>
+                <span className="text-[var(--text-primary)]">
+                  {isEs ? unit.oralObjectiveEs : unit.oralObjectiveEn}
+                </span>
+              </div>
+            )}
           </div>
+
+          {unit.miniDialogue && unit.miniDialogue.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="font-montserrat font-bold text-xs uppercase tracking-[0.15em] text-[#9A6515] dark:text-[#E09B30]">
+                {isEs ? 'Diálogo Breve Modelo' : 'Model Dialogue'}
+              </h3>
+              <div className="space-y-1.5 p-3.5 rounded-2xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)]">
+                {unit.miniDialogue.map((turn, idx) => (
+                  <div key={idx} className="flex items-center justify-between gap-2 text-xs">
+                    <div className="font-inter text-[var(--text-primary)] min-w-0">
+                      <span className="font-montserrat font-bold uppercase text-[10px] tracking-wider text-[var(--text-secondary)] mr-1.5">
+                        {turn.speaker === 'tutor' ? activeVoiceName : isEs ? 'Tú' : 'You'}:
+                      </span>
+                      <span>{turn.textEn}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => pronounce(turn.textEn)}
+                      aria-label={`Pronounce dialogue line ${idx + 1} with ${activeVoiceName}`}
+                      className="w-9 h-9 rounded-xl bg-[#1A3153] text-[#E09B30] hover:bg-[#E09B30] hover:text-[#091326] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    >
+                      <Volume2 size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Key Phrases */}
           <div className="space-y-2.5">

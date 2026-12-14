@@ -350,6 +350,10 @@ describe('New Curriculum Scenarios (Daily Routine & Scholarship Interview)', () 
       fluencyPrompt.includes('Hi! Welcome to the hotel. Do you have a reservation?'),
       'Must include front-desk opening guide',
     );
+    assert.ok(
+      fluencyPrompt.includes('Yes, please, but could you bring it after eight?'),
+      'Hotel prompt must respect specific time constraints without over-correcting',
+    );
     assert.ok(fluencyPrompt.length <= 4800, `Prompt length (${fluencyPrompt.length}) must fit Deepgram cap (4800)`);
 
     const coachingPrompt = buildSystemInstruction({
@@ -365,6 +369,10 @@ describe('New Curriculum Scenarios (Daily Routine & Scholarship Interview)', () 
     assert.ok(
       coachingPrompt.includes('Never invent mistakes'),
       'Active Correction mode must forbid inventing mistakes',
+    );
+    assert.ok(
+      coachingPrompt.includes('Never confuse a style or politeness option with a grammar mistake'),
+      'Active Correction mode must separate style choices from errors',
     );
   });
 });

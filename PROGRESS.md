@@ -280,3 +280,90 @@ Shared handoff log for **Antigravity** and **OpenAI Codex**.
   - `npm run build`, `npm run mobile:build-web`, `npm run db:verify-backup`, `npm run security:scan`, `npm run release:preflight` (`0` failures), `npm run mobile:compliance` (`CLEAR`, `0` critical): all passed
   - Playwright check against `vite preview` (`desktop 1280x800` & `mobile 390x844`, Day `ES` & Night `EN`, LegalModal): `0` page errors, `overflowX: false`, `hasEmDash: false`, `hasStaleTabs: false`.
 - **Next**: Confirm whether to commit, push to `origin main`, and trigger signed Android `.aab` build (`build_number=3`).
+
+### 2026-12-11 17:25 (-04:00) — Voice Turn Tolerance, Learner-Language Feedback, Single-Use Retry & Guest Quota Accuracy (Antigravity)
+- **Changes**:
+  - **Pause-Tolerant Turn Detection & Last-Answer Preservation**:
+    - Created `server/src/services/voiceTurnEndpoint.ts` (`DEFAULT_STT_ENDPOINTING_MS = 1500`, `DEFAULT_UTTERANCE_END_MS = 1500`, `INCOMPLETE_CLAUSE_GRACE_MS = 650`, `isFillerOrNoiseOnly`, `looksLikeIncompleteClause`, `VoiceTurnAccumulator`) and integrated it into `server/src/services/deepgramVoiceService.ts` while preserving 2+ real-word barge-in interruptions.
+    - Updated `client/src/modules/live/geminiLiveClient.ts` (`GEMINI_LIVE_VAD_CONFIG`: `silenceDurationMs: 1500`, `END_SENSITIVITY_LOW`, `prefixPaddingMs: 200`, `START_OF_ACTIVITY_INTERRUPTS`) and `client/public/worklets/pcm-processor.js` (`dtxHoldoverMs = 2600`).
+    - Updated `client/src/modules/conversation/types.ts` and `client/src/modules/conversation/conversationStore.ts` (`TURN_END_WATCHDOG_MS = 2600`, `shouldDeferDiagnosticStop`, `finishDiagnosticGracefully`, `StartSessionOptions`, clearer mic-denied/drop guidance without erasing saved reports).
+  - **Guest & Free Quota Accuracy (`"Noviembre Gratis"` Removed)**:
+    - Created `server/src/services/guestQuotaStore.ts` (`MAX_GUEST_DAILY_ATTEMPTS = 5`, UTC midnight reset) and added `GET /api/token/quota` + guest quota checks on `server/src/routes/token.ts` (exempting `lesson_voice` tokens used by diagnostic retries and lesson audio).
+    - Created `client/src/modules/auth/quotaDisplay.ts` (`formatQuotaBadgeLabel`, `formatQuotaResetNote` with safe `loading`/`error`/singular/plural/exhausted states), added `fetchSessionQuota()` in `client/src/modules/auth/tokenService.ts`, removed `"Noviembre Gratis"` from `CompactVoiceSimulator.tsx` and `NovemberPromoBanner.tsx`, and added the 90s diagnostic wrap-up timer to `CompactVoiceSimulator.tsx` and `MobileVoiceCockpit.tsx`.
+  - **Learner-Language Feedback & Single-Use Diagnostic Retry**:
+    - Updated `server/src/services/reportService.ts` and `server/src/routes/report.ts` (`feedbackLanguage` default `'es'` / explicit `'en'`, `"Nivel MCER estimado"` / `"Estimated CEFR level"` + 90s sample caveat, `assessTranscriptReliability`, `filterGroundedErrors`, `buildPracticeFocus`, `evaluateDiagnosticRetry`, `POST /api/report/retry-feedback`).
+    - Updated `client/src/modules/audio/personaVoicePlayer.ts` (bilingual `feedback` read-aloud mode), `client/src/modules/report/types.ts`, `reportService.ts`, `reportStore.ts` (`retryByReportId`, synchronous double-tap lock), `translations.ts`, `StudentReportModal.tsx`, `client/src/utils/analytics.ts` (coarse consent-gated diagnostic events stripping transcript/audio fields), and created `client/src/components/DiagnosticRetryCard.tsx`.
+  - **Tests & Pilot Checklist**:
+    - Added `server/src/services/voiceTurnEndpoint.test.ts`, `server/src/services/guestQuotaStore.test.ts`, extended `server/src/services/reportService.test.ts`, created `client/src/modules/report/diagnosticRetryAndQuota.test.ts` (registered in `client/package.json`), and added `docs/voice-diagnostic-pilot-checklist.md`.
+- **Verification**:
+  - `npx tsc -p server/tsconfig.json --noEmit` & `npx tsc -p client/tsconfig.json --noEmit`: passed
+  - `npm test -w server`: `54/54` passed (`13` suites); `npm test` (`client`): `123/123` passed (`28` suites)
+  - `npm run build`, `npm run mobile:build-web`, and `npm run security:scan`: passed
+  - Narrow-viewport Playwright check (`390x844` on `vite preview` with mocked quota/report APIs): verified quota error/plural/singular/exhausted states, `"Nivel MCER estimado: B1"` & `"Estimated CEFR level: B1"`, preserved English examples, error recovery keeping original report visible, single-use retry completion, `0` page errors, `scrollWidth <= innerWidth` (`384/390`).
+- **Pending Physical-Device Checks**: Live 5-phone pilot usability test on Android/iOS cellular/room acoustics using `docs/voice-diagnostic-pilot-checklist.md`.
+
+### 2026-12-11 17:40 (-04:00) — Friendly Deepgram Aura-2 Voices & Bilingual Segmented Playback (Antigravity)
+- **Changes**:
+  - **Centralized Server Voice Configuration (`server/src/config/voiceModels.ts`)**:
+    - Mapped `teacher-ivan` (`en`: `aura-2-aries-en`, audition alt: `aura-2-arcas-en`, `es`: `aura-2-sirio-es`) and `emma` (`en`: `aura-2-vesta-en`, audition alt: `aura-2-helena-en`, `es`: `aura-2-estrella-es`), with `normalizeTutorPersona`, `normalizeSpokenLanguage`, and `resolveDeepgramTtsModels` (honoring env overrides without inferring feedback language from transcripts).
+    - Updated `server/.env.example` and `docs/deepgram-voice-lab.md`.
+  - **Server TTS Synthesis & Transport (`server/src/services/deepgramVoiceService.ts`, `server/src/routes/voice.ts`)**:
+    - Extracted `requestDeepgramTtsStream` reusing the existing Deepgram `/v1/speak` (24 kHz linear16) transport, concurrency semaphore, and `voiceBudget` reservation for both live role-play (`startDeepgramVoiceSession`) and discrete feedback segments (`synthesizeDeepgramSegment`). Kept STT `nova-3` and turn-endpointing timings (`1500ms`) unchanged.
+    - Added `POST /api/voice/speak` in `createVoiceRouter` (`optionalAuth`, `voiceSessionLimiter`, `X-AI-Consent: teacher-ivan-ai-v2`, `204` when `DEEPGRAM_API_KEY` is unset, ordered multi-segment synthesis, and `429`/`503` handling).
+  - **Client Segmented Bilingual Playback & UI (`client/src/modules/report/feedbackSpeech.ts`, `client/src/modules/audio/personaVoicePlayer.ts`, `StudentReportModal.tsx`, `DiagnosticRetryCard.tsx`)**:
+    - Built `buildFeedbackSpeechSegments`, `buildRetryFeedbackSpeechSegments`, and `resolveExplicitFeedbackLanguage` so Spanish feedback keeps English examples in English and honors explicit English feedback settings.
+    - Added `PersonaVoicePlayer.speakSegments` and Deepgram routing in `speak` with `204` fallback to Gemini Live, abort/interruption handling, and non-blocking text preservation when speech synthesis returns `503`/`429`.
+    - Wired segmented audio controls into `StudentReportModal.tsx` (`#listen-report-summary-btn`) and `DiagnosticRetryCard.tsx` (`#hear-retry-feedback-btn`), while keeping separate `{ language: 'en' }` replay controls for target phrases, follow-up questions, and model answers.
+  - **Synthetic Audition Script & Tests**:
+    - Added `server/scripts/audition-aura2-voices.mjs` (synthetic lines only) and regression suites `server/src/config/voiceModels.test.ts`, `server/src/routes/voiceSpeak.test.ts`, and `client/src/modules/report/feedbackSpeech.test.ts` (registered in `client/package.json`).
+- **Verification**:
+  - `npx tsc -p server/tsconfig.json --noEmit` & `npx tsc -p client/tsconfig.json --noEmit`: passed
+  - `npm test -w server`: `61/61` passed (`13` suites)
+  - `npm test` (`client`): `126/126` passed (`28` suites)
+  - `npm run build`, `npm run mobile:build-web`, and `npm run security:scan`: passed
+  - `node --import tsx server/scripts/audition-aura2-voices.mjs`: exited `0`, printed all 6 synthetic voice targets, and skipped live API synthesis because `DEEPGRAM_API_KEY` is not set locally.
+- **Pending Live Checks**: Run live Deepgram audition (`DEEPGRAM_API_KEY=... node --import tsx server/scripts/audition-aura2-voices.mjs --write`) to compare A1-A2 clarity, warmth, and pacing across primary vs. audition alternatives, and verify playback/interruption on physical desktop/mobile browsers.
+
+### 2026-12-11 17:55 (-04:00) | Codex | Fielding y Maxwell, gestión 2027
+
+La raíz corresponde a Teacher Ivan. En `O:\fielding-project`, `git status --short --branch`, `git branch -a`, `git worktree list`, `git diff --stat` y `git log -1 --oneline` (con `-c safe.directory=O:/fielding-project -C O:\fielding-project`) identificaron un único checkout en `04b6ce2`, coincidente con la referencia local de la rama que publica la demo en Pages. Hay recursos locales de marca y un formulario sin seguimiento. El código incluye Next.js, plantillas docentes, reglas SIGED, filiación y estado de demo en localStorage. Las rutas de semilla y currículo usan archivos bajo `public/seed`. Las otras dos copias encontradas son portales web de los colegios.
+
+Se solicitó la ruta del repositorio operativo o confirmación de que la copia anterior cumple esa función. Solo se actualizó esta bitácora. Implementación, arranque, compilación, pruebas de navegador, aislamiento y pruebas de Gemini quedan pendientes de esa identificación. No se ejecutó el importador de datos ni se contactaron servicios externos.
+
+### 2026-12-11 17:58 (-04:00) — Patient Conversation Partner & A2-B1 Hotel Check-In Pilot (Antigravity)
+- **Changes**:
+  - **Hotel Check-In Pilot Scenario (`client/src/modules/teaching/teachingStore.ts`, `translations.ts`, `TutorControls.tsx`)**:
+    - Added `HOTEL_CHECKIN_SCENARIO` (`hotel-checkin`, Travel & Hospitality A2-B1) focused on front-desk check-in and one simple room request (such as asking for an extra towel), with bilingual EN/ES metadata and a scenario selector chip.
+  - **Patient Conversation Partner Prompt (`client/src/modules/teaching/instructionBuilder.ts`, `server/src/services/deepgramVoiceService.ts`)**:
+    - Instructed the tutor to respond in 1 to 2 short sentences (3 max) at the learner's level, ask only one question per turn, prioritize meaning and acknowledge specific details before grammar, avoid repeating "Great job!", ask one short clarification if needed, offer a brief starter phrase when stuck without finishing sentences for the learner, save Fluency corrections for the end, and keep Active Correction recasts strictly after completed turns.
+    - Raised `MAX_VOICE_INSTRUCTION_CHARS` from `1800` to `4800` so Deepgram Voice Lab prompts retain all conversational and acoustic directives intact.
+  - **Success-First Feedback & Polite Option vs. Error Separation (`server/src/services/reportService.ts`, `client/src/modules/report/types.ts`, `feedbackSpeech.ts`, `DiagnosticRetryCard.tsx`)**:
+    - Extended `PracticeFocus['mode']` with `'polite_upgrade'`, added `politeUpgrade` to `reportResponseSchema` (`maxOutputTokens: 1500`), added `detectPoliteRequestUpgrade` and `separatePoliteUpgradesFromErrors`, and updated `buildPracticeFocus`, `generateLocalFallbackReport`, and `evaluateDiagnosticRetry` so grammatical requests like "Can you give me one more towel?" stay out of `topErrors`, celebrate what was communicated first, present "Could I have an extra towel, please?" in English as a polite option with Spanish-by-default explanations, and avoid inventing errors when transcripts are brief or error-free.
+  - **Tests & Live Gemini Text Pilot**:
+    - Added assertions in `client/src/modules/teaching/teaching.test.ts`, `i18n.test.ts`, `feedbackSpeech.test.ts`, created `server/src/services/hotelPilot.test.ts` (4 tests covering hesitant beginner pause + polite upgrade, filler buffering + zero invented mistakes, error-free hotel check-in, and error-vs-polite demotion), and created `server/scripts/pilot-hotel-checkin.mjs`.
+- **Verification**:
+  - `npx tsc -p server/tsconfig.json --noEmit` & `npx tsc -p client/tsconfig.json --noEmit`: passed
+  - `npm test -w server`: `65/65` passed (`14` suites); `npm test` (`client`): `127/127` passed (`28` suites)
+  - `npm run build`, `npm run mobile:build-web`, `npm run security:scan`: passed
+  - `node --import tsx server/scripts/pilot-hotel-checkin.mjs` (live `gemini-3.5-flash-lite` text pilot): passed (`greatJobRepeats=0`, `topErrors: []` across all 3 profiles, Spanish feedback by default; Profile 1 used `local-heuristic-fallback` after truncated Gemini JSON while Profiles 2 and 3 completed via `gemini-3.5-flash-lite`).
+- **Pending Spoken Listening Checks**: Live audio test on physical phone/desktop mics for real human pause cadence, barge-in interruption, and listening to Deepgram Aura-2 warmth/pacing once `DEEPGRAM_API_KEY` is configured.
+
+### 2026-12-14 17:45 (-04:00) — End-to-End Android Audit, Safe-Area Fix, Map Gesture Stability & A1-B1 Lesson Quality (Antigravity)
+- **Changes**:
+  - **Safe-Area Insets & Bottom Navigation Clearance (`client/src/index.css`, `App.tsx`, `MobileWelcome.tsx`, `MobileVoiceCockpit.tsx`, `LessonSimulatorModal.tsx`, `Header.tsx`, `BrandWordmark.tsx`, `ClassSchedulerView.tsx`, `NotificationCenter.tsx`, shared modals)**:
+    - Added unified CSS safe-area variables (`--ti-safe-top`, `--ti-safe-bottom`, `--ti-safe-left`, `--ti-safe-right`) using `var(--safe-area-inset-*, env(safe-area-inset-*, 0px))` so Android WebView < 140 (native `DecorView` padding) and WebView >= 140 (edge-to-edge CSS insets + IME resize) never double-pad.
+    - Fixed `#mobile-portal-bottom-tabs` (`min-h-[60px] h-auto pt-1.5 ti-bottom-bar-safe` replacing fixed `h-[60px]`), removed `h-[100dvh]` overflow from the authenticated `fixed inset-0` shell, tightened mobile `<BrandWordmark>` + `<Header>` spacing (`scrollWidth <= 360px`), removed inner bottom safe-area duplication in `MobileVoiceCockpit` (scaling halo/avatar for small `360x640` screens and adding `ti-sheet-bottom-safe` to sheets), added safe insets to `LessonSimulatorModal` header/main/footer and mobile drawers/modals, and made form modal cards `max-h-full` inside scrollable safe-padded backdrops for soft-keyboard clearance.
+  - **Interactive Map Scroll Stability & Drag-vs-Tap Guard (`client/src/App.tsx`, `DuolingoPathView.tsx`, `NotificationCenter.tsx`)**:
+    - Replaced `overflow-x-hidden` on `#duolingo-winding-path-canvas` and `overflow-hidden` on `#duolingo-section-header-bar` with `overflow-x-clip`, keeping `#view-map` (`overflow-y-auto overflow-x-clip overscroll-y-contain`) as the sole vertical scroll container.
+    - Converted `#goal-track-picker-drawer` into an anchored overlay dialog (`z-[135]`) with `useScrollLock`, backdrop/Escape close, and zero map layout shift.
+    - Added a `10px` pointer-movement threshold (`handleInteractivePointerDown` / `handleInteractivePointerMove` / `consumeDragFlag`) on lesson nodes and week/day tabs so slow, fast, or diagonal scroll drags never trigger accidental node opens, while deliberate taps work on the first tap. Added a click-away + scroll-lock backdrop behind `NotificationCenterHost`.
+  - **A1, A2 & B1 Curriculum Quality, Hotel Dialogue & Oral/Report Grounding (`pathTypes.ts`, `weekBlueprintCompiler.ts`, `dailyFluencyPath.ts`, `LessonSimulatorModal.tsx`, `UnitGuidebookModal.tsx`, `InlineLessonOralCoach.tsx`, `instructionBuilder.ts`, `reportService.ts`, `curriculumGenerator.ts`)**:
+    - Audited A1/A2/B1 sample units in `dailyFluencyPath.ts`, fixing CEFR mismatches (`have been living... since June`, `on a daily basis`, `wrap up work`/`whip up dinner`/`wind down`, `call it a night` removed from A1 Week 1), removing false grammar flags (`"Usually I drink tea before breakfast."`, `"Can we reschedule the call for next Monday at 3?"`, `never "The AC doesn't work right now"`), switching Week 3 Wednesday to `hotel-checkin`, and adding concrete situations, observable oral objectives, and playable model dialogues across the 8 intervened A1/A2/B1 units (plus `optionsEs`/`correctAnswerEs` bilingual MC support and conversational response matching in Lesson 5).
+    - Updated `instructionBuilder.ts`, `reportService.ts` (`isAlreadyPoliteGrammaticalRequest`), and `curriculumGenerator.ts` (`evaluateLessonOral` + `getDeterministicOralEvaluation`) so valid polite turns (`"Yes, please, but could you bring it after eight?"`) are never flagged as errors or misclassified as grammar mistakes, while real errors (`"I am agree"` -> `"I agree"`) explain concisely in Spanish by default what to change, why, and how to say it.
+- **Verification**:
+  - `npx tsc -p server/tsconfig.json --noEmit` & `npx tsc -p client/tsconfig.json --noEmit`: passed
+  - `npm test -w server`: `66/66` passed; `npm test`: `128/128` passed (`28` suites)
+  - `npm run build`, `npm run mobile:build-web`, `npm run security:scan`, `npm run release:preflight` (`0` failures), `npm run mobile:compliance` (`CLEAR`, `0` critical): all passed
+  - Automated Playwright checks on `client/dist-mobile` (`360x640`, `390x844`, `48px` 3-button / `24px` gesture / `0px` WebView<140 insets, `135%` font scale, `360x360` keyboard viewport, diagonal map drag, goal picker, lesson scroll preservation): all passed (`10/10` + `4/4`).
+  - `npx cap sync android` + local Gradle `assembleDebug bundleRelease` + `verify-mobile-artifact.py` (unsigned local verification build, `com.teacherivan.app`, API `36`, `0` native libraries, `version.json: 20261214213418-43bec03`): passed.
+- **Next / Blocker**: Confirm highest Play Console `versionCode` used to date and run signed build (`Android Release (.aab)` workflow or local `PLAY_UPLOAD_*` vars); physical Android phone QA pending (`0` devices on `adb devices`).

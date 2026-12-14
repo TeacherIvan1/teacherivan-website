@@ -6,8 +6,10 @@ import {
   detectPoliteRequestUpgrade,
   evaluateDiagnosticRetry,
   generateLocalFallbackReport,
+  isAlreadyPoliteGrammaticalRequest,
   separatePoliteUpgradesFromErrors,
 } from './reportService.js';
+import { getDeterministicOralEvaluation } from './curriculumGenerator.js';
 import { VoiceTurnAccumulator } from './voiceTurnEndpoint.js';
 
 const HOTEL_SCENARIO = {
@@ -217,5 +219,72 @@ describe('Hotel Check-In Pilot — Hesitant Beginner, Clarification, and Error-F
     });
     assert.strictEqual(focusWithNoRealErrors.mode, 'polite_upgrade');
     assert.ok(detectPoliteRequestUpgrade([{ role: 'user', content: 'Can you give me one more towel?' }], 'en', 'Hotel'));
+  });
+
+  it('treats "Yes, please, but could you bring it after eight?" as correct without false errors and explains "I am agree" concisely in Spanish', () => {
+    assert.strictEqual(
+      isAlreadyPoliteGrammaticalRequest('Yes, please, but could you bring it after eight?'),
+      true,
+    );
+    const hotelTurns = [
+      { role: 'assistant' as const, content: 'Of course. Would you like an extra towel?' },
+      { role: 'user' as const, content: 'Yes, please, but could you bring it after eight?' },
+      { role: 'assistant' as const, content: 'Sure, we will send one up after eight tonight.' },
+      { role: 'user' as const, content: 'Thank you, that works for my room schedule.' },
+    ];
+    const stats = calculateSessionStats(hotelTurns, 40);
+    const report = generateLocalFallbackReport(
+      {
+        turns: hotelTurns,
+        level: 'beginner',
+        correctionMode: 'coaching',
+        scenario: HOTEL_SCENARIO,
+        durationSeconds: 40,
+        feedbackLanguage: 'es',
+        isDiagnostic: false,
+      },
+      stats,
+    );
+    assert.deepStrictEqual(report.topErrors, []);
+    assert.strictEqual(report.practiceFocus.mode, 'practice_phrase');
+
+    const { realErrors, politeUpgrade } = separatePoliteUpgradesFromErrors(
+      [
+        {
+          original: 'Yes, please, but could you bring it after eight?',
+          corrected: 'Could I have it delivered after eight, please?',
+          explanation: 'Alternative wording',
+        },
+      ],
+      hotelTurns,
+      'es',
+      HOTEL_SCENARIO.title,
+    );
+    assert.deepStrictEqual(realErrors, []);
+    assert.strictEqual(politeUpgrade, undefined);
+
+    const oralClean = getDeterministicOralEvaluation({
+      transcript: 'Yes, please, but could you bring it after eight?',
+      lessonTitle: 'Hotel Check-In',
+      prompt: 'Ask for an extra towel after eight',
+      cefrLevel: 'A2',
+      targetVocabulary: ['under the name of', 'an extra towel'],
+      modelAnswer: 'Could you bring an extra towel after eight, please?',
+      lang: 'es',
+    });
+    assert.deepStrictEqual(oralClean.naturalUpgrades, []);
+
+    const oralAgree = getDeterministicOralEvaluation({
+      transcript: 'Yes, I am agree with that idea for Saturday.',
+      lessonTitle: 'Weekend Small Talk',
+      prompt: 'Reply naturally',
+      cefrLevel: 'A2',
+      targetVocabulary: ['sounds like a plan'],
+      lang: 'es',
+    });
+    assert.strictEqual(oralAgree.naturalUpgrades.length, 1);
+    assert.strictEqual(oralAgree.naturalUpgrades[0].kind, 'error');
+    assert.strictEqual(oralAgree.naturalUpgrades[0].improved, 'I agree');
+    assert.ok(oralAgree.naturalUpgrades[0].explanation.includes('"agree" ya es un verbo'));
   });
 });

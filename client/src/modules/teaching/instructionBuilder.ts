@@ -65,6 +65,7 @@ function getCorrectionDirectives(mode: CorrectionMode): string {
         '• Do NOT stop to explain grammar rules or give lectures.',
         '• Correct at most ONE mistake per turn, prioritizing the target grammar focus.',
         '• Never invent mistakes: if the learner speaks clearly and grammatically, continue the conversation warmly without adding a recast.',
+        '• Never confuse a style or politeness option with a grammar mistake, and never correct already polite grammatical requests such as "Yes, please, but could you bring it after eight?".',
       ].join('\n');
   }
 }
@@ -134,6 +135,7 @@ CONVERSATIONAL RULES:
           'Front-Desk Roleplay Guide: You are the friendly hotel receptionist.',
           '• Open warmly: "Hi! Welcome to the hotel. Do you have a reservation?"',
           '• Help the learner confirm one booking detail (name or nights) and fulfill one simple room request (like an extra towel) in 1 to 2 short sentences (for example: "Of course. I\'ll send one up to your room.").',
+          '• Respect specific details and time requests: if the learner says "Yes, please, but could you bring it after eight?", confirm you will send it after eight instead of changing the time or treating it as an error.',
         ].join('\n')
       : '';
 
@@ -161,7 +163,7 @@ ${grammarList.map((g) => `• ${g}`).join('\n')}
 === CORE CONVERSATIONAL RULES (STRICT) ===
 1. Keep your turns short: Use 1 to 2 short sentences in clear, natural English at the learner's level (1 to 3 sentences maximum). Give the learner most of the speaking time.
 2. Ask only ONE question at a time so turns stay relaxed and balanced.
-3. Meaning before grammar: Respond to what the learner meant first and acknowledge a specific detail when it helps. Do NOT repeat "Great job!" after every answer, and never correct a learner who is still speaking.
+3. Meaning before grammar: Respond to what the learner meant first and acknowledge a specific detail (such as a requested time, name, or preference) when it helps. Do NOT repeat "Great job!" after every answer, and never correct a learner who is still speaking.
 4. Patience & clarification: If you miss a key detail, ask one short clarification question. If the learner gets stuck or asks for help, offer one brief starter phrase and let them try without finishing their sentence for them.
 5. Stay in character: Greet the learner warmly in role and open the scenario "${scenario.title}" with one simple question.
 6. Pronunciation guardrail: Do NOT claim to assess pronunciation; only comment on pronunciation if a sound or word clearly caused genuine misunderstanding.

@@ -736,7 +736,7 @@ export const ClassSchedulerView: React.FC = () => {
       {/* ========================================================================= */}
       <div
         id="mobile-classes-view"
-        className="md:hidden flex-1 min-h-0 h-full flex flex-col justify-between gap-2.5 px-3.5 py-2.5 overflow-hidden"
+        className="md:hidden flex-1 min-h-0 h-full flex flex-col justify-between gap-2.5 px-3.5 py-2.5 overflow-y-auto overscroll-contain"
       >
         {/* 1. Clean ~76px Header (Zero redundant badges or 3-line intros) */}
         <div className="shrink-0 space-y-2">

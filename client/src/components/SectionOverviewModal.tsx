@@ -49,7 +49,7 @@ export const SectionOverviewModal: React.FC<SectionOverviewModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="section-overview-modal-title"
-      className="fixed inset-0 z-[135] flex items-center justify-center p-4 bg-[#091326]/80 backdrop-blur-sm animate-in fade-in duration-150"
+      className="fixed inset-0 z-[135] flex items-center justify-center ti-modal-backdrop-safe bg-[#091326]/80 backdrop-blur-sm animate-in fade-in duration-150"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -57,7 +57,7 @@ export const SectionOverviewModal: React.FC<SectionOverviewModalProps> = ({
       <div
         id="section-overview-modal-card"
         data-lenis-prevent
-        className="w-full max-w-4xl max-h-[88dvh] overflow-y-auto overscroll-contain rounded-3xl bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-hairline)] shadow-2xl flex flex-col"
+        className="w-full max-w-4xl max-h-full overflow-y-auto overscroll-contain rounded-3xl bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-hairline)] shadow-2xl flex flex-col"
       >
         {/* Top Bar */}
         <div className="px-6 py-4 bg-[#1A3153] text-[#FAFAFA] border-b border-[#A7C7E7]/25 flex items-center justify-between gap-3">

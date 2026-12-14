@@ -191,6 +191,48 @@ describe('8-Week × 5-Day Curriculum Architecture & Canonical Mascot Models', ()
     assert.equal(legacyCrossGoalHit?.id, 'ielts-prep-week-3-wed-n-5-simulation');
   });
 
+  it('delivers level-accurate A1/A2/B1 audited units with concrete situations, oral goals, brief dialogues, and no false errors', () => {
+    const fluency = buildPersonalizedPathSections({
+      targetLevel: 'A2',
+      primaryGoal: 'Daily Conversational Fluency',
+    });
+
+    const auditedUnits = [
+      { weekIdx: 0, dayIdx: 0 }, // W1 Mon (A1)
+      { weekIdx: 0, dayIdx: 1 }, // W1 Tue (A1)
+      { weekIdx: 0, dayIdx: 3 }, // W1 Thu (A1)
+      { weekIdx: 0, dayIdx: 4 }, // W1 Fri (A1)
+      { weekIdx: 1, dayIdx: 0 }, // W2 Mon (A2)
+      { weekIdx: 1, dayIdx: 3 }, // W2 Thu (A2)
+      { weekIdx: 2, dayIdx: 2 }, // W3 Wed (A2 Hotel)
+      { weekIdx: 3, dayIdx: 1 }, // W4 Tue (B1)
+    ];
+
+    for (const ref of auditedUnits) {
+      const unit = fluency[ref.weekIdx].units[ref.dayIdx];
+      assert.ok(unit.situationEs && unit.situationEs.length > 10, `${unit.id} missing situationEs`);
+      assert.ok(unit.oralObjectiveEs && unit.oralObjectiveEs.length > 10, `${unit.id} missing oralObjectiveEs`);
+      assert.ok(unit.miniDialogue && unit.miniDialogue.length >= 3, `${unit.id} missing brief dialogue`);
+      assert.ok(unit.nodes[0].situationEs && unit.nodes[4].miniDialogue?.length, `${unit.id} must propagate context to nodes`);
+      // Lesson 5 ex-4 uses conversational dialogue reuse pairs instead of raw IPA phonetic matching
+      assert.equal(
+        unit.nodes[4].exercises[3].pairs?.some((p) => p.right.startsWith('/')),
+        false,
+        `${unit.id} L5-ex4 should reuse conversational dialogue turns`
+      );
+    }
+
+    const hotelUnit = fluency[2].units[2];
+    assert.equal(hotelUnit.nodes[0].voiceScenarioPreset, 'hotel-checkin');
+    assert.ok(hotelUnit.miniDialogue?.some((t) => t.textEn.includes('after eight')));
+
+    const firstFourWeeksJson = JSON.stringify(fluency.slice(0, 4));
+    assert.equal(firstFourWeeksJson.includes('Usually I drink tea before breakfast.'), false);
+    assert.equal(firstFourWeeksJson.includes("never 'The AC doesn't work right now'"), false);
+    assert.equal(firstFourWeeksJson.includes('Can we reschedule the call for next Monday at 3?'), false);
+    assert.equal(firstFourWeeksJson.includes('have been living in La Paz since June'), false);
+  });
+
   it('standardizes canonical Golden Retriever Ivan & Tabby Kitten Emma mascot assets with zero stale human chibi paths', () => {
     assert.ok(getMascotAssetUrl('teacher-ivan').startsWith('/assets/teacher-ivan-rig.svg?v='));
     assert.ok(getMascotAssetUrl('emma').startsWith('/assets/emma-rig.svg?v='));

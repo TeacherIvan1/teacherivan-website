@@ -196,6 +196,11 @@ export function getGoalTrackMeta(goalKeyOrLabel?: string): GoalTrackMeta {
   return GOAL_TRACKS.find((t) => t.key === key) || GOAL_TRACKS[0];
 }
 
+export interface LessonDialogueTurn {
+  speaker: 'tutor' | 'learner';
+  textEn: string;
+}
+
 export interface PathExercise {
   id: string;
   type: PathExerciseType;
@@ -204,6 +209,8 @@ export interface PathExercise {
   audioText?: string;
   options?: string[];
   correctAnswer?: string;
+  optionsEs?: string[];
+  correctAnswerEs?: string;
   wordBank?: string[];
   correctWords?: string[];
   pairs?: Array<{ left: string; right: string }>;
@@ -255,6 +262,11 @@ export interface PathLessonNode {
   voiceScenarioPreset: string;
   targetVocabulary: string[];
   targetGrammar: string[];
+  situationEn?: string;
+  situationEs?: string;
+  oralObjectiveEn?: string;
+  oralObjectiveEs?: string;
+  miniDialogue?: LessonDialogueTurn[];
   exercises: PathExercise[];
   source: 'path';
 }
@@ -275,6 +287,11 @@ export interface PathUnit {
   titleEs: string;
   canDoEn: string;
   canDoEs: string;
+  situationEn?: string;
+  situationEs?: string;
+  oralObjectiveEn?: string;
+  oralObjectiveEs?: string;
+  miniDialogue?: LessonDialogueTurn[];
   character: 'teacher-ivan' | 'emma';
   guidebook: UnitGuidebook;
   nodes: PathLessonNode[];

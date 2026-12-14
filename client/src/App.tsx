@@ -187,10 +187,10 @@ export const App: React.FC = () => {
   return (
     <CookieConsentProvider>
       <div
-        className={`bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col font-inter transition-colors duration-200 ${isStoreApp ? 'pt-[env(safe-area-inset-top)]' : ''} ${
+        className={`bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col font-inter transition-colors duration-200 ti-app-shell-safe ${
           isAuthenticated
-            ? 'fixed inset-0 h-[100dvh] w-full overflow-hidden md:static md:inset-auto md:h-auto md:min-h-screen md:overflow-visible'
-            : 'min-h-screen'
+            ? 'fixed inset-0 w-full overflow-hidden md:static md:inset-auto md:h-auto md:min-h-screen md:overflow-visible'
+            : 'min-h-[100dvh]'
         }`}
       >
         {/* WCAG 2.4.1 Bypass Blocks: Visible-on-focus skip link */}
@@ -241,7 +241,7 @@ export const App: React.FC = () => {
               {activeView === 'map' ? (
                 <div
                   id="view-map"
-                  className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain md:overflow-visible animate-in fade-in duration-200"
+                  className="flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain md:overflow-visible animate-in fade-in duration-200"
                 >
                   <div className="max-w-5xl mx-auto w-full px-3 sm:px-6 py-4 sm:py-6">
                     <DuolingoPathView />
@@ -320,12 +320,12 @@ export const App: React.FC = () => {
           )}
         </main>
 
-        {/* Authenticated Mobile Bottom App Tab Bar (60px fixed flex footer, >= 44px touch targets) */}
+        {/* Authenticated Mobile Bottom App Tab Bar (flexible height >= 60px + safe bottom, >= 44px touch targets) */}
         {isAuthenticated && (
           <nav
             id="mobile-portal-bottom-tabs"
             aria-label={isEs ? 'Navegación del portal' : 'Portal Navigation'}
-            className="md:hidden shrink-0 z-40 h-[60px] pb-[env(safe-area-inset-bottom)] bg-[var(--bg-surface)] border-t border-[var(--border-hairline)] grid grid-cols-3 items-center px-2 shadow-lg"
+            className="md:hidden shrink-0 z-40 min-h-[60px] h-auto pt-1.5 ti-bottom-bar-safe bg-[var(--bg-surface)] border-t border-[var(--border-hairline)] grid grid-cols-3 items-center px-2 shadow-lg"
           >
             {(
               [

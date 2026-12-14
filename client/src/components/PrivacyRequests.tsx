@@ -88,7 +88,7 @@ export function PrivacyRequests() {
       ref={dialog}
       aria-labelledby="privacy-request-title"
       onCancel={(event) => { event.preventDefault(); if (status !== 'sending') close(); }}
-      className="w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[#A7C7E7] bg-[#FAFAFA] p-5 font-inter text-[#1A3153] shadow-xl backdrop:bg-[#091326]/80 dark:border-[#A7C7E7]/30 dark:bg-[#132642] dark:text-[#FAFAFA]"
+      className="w-[calc(100%-2rem)] max-w-md max-h-[calc(100dvh-2rem-var(--ti-safe-top)-var(--ti-safe-bottom))] overflow-y-auto overscroll-contain rounded-2xl border border-[#A7C7E7] bg-[#FAFAFA] p-5 font-inter text-[#1A3153] shadow-xl backdrop:bg-[#091326]/80 dark:border-[#A7C7E7]/30 dark:bg-[#132642] dark:text-[#FAFAFA]"
     >
       <h2 id="privacy-request-title" className="font-montserrat text-xl font-bold">{title}</h2>
       {deletion && <p className="mt-3 text-sm">

@@ -1,6 +1,7 @@
 import type { CefrBand } from './cefrTypes';
 import {
   WEEKDAY_SCHEDULE,
+  type LessonDialogueTurn,
   type PathExercise,
   type PathLessonNode,
   type PathSection,
@@ -49,6 +50,11 @@ export interface DailyUnitAuthorSpec {
     modelAnswer: string;
     targetPhrases: [string, string];
   };
+  situationEn?: string;
+  situationEs?: string;
+  oralObjectiveEn?: string;
+  oralObjectiveEs?: string;
+  miniDialogue?: LessonDialogueTurn[];
 }
 
 export interface WeeklySectionAuthorSpec {
@@ -86,6 +92,9 @@ export interface CompactDaySeed {
   rule2: [string, string, string, string, string, string, string, string];
   build: [string[], string, string, string];
   speak: [string, string, string, [string, string]];
+  situation?: [string, string];
+  oralObjective?: [string, string];
+  dialogue?: Array<['tutor' | 'learner', string]>;
 }
 
 export function makeDay(s: CompactDaySeed): DailyUnitAuthorSpec {
@@ -142,6 +151,11 @@ export function makeDay(s: CompactDaySeed): DailyUnitAuthorSpec {
       modelAnswer: s.speak[2],
       targetPhrases: s.speak[3],
     },
+    ...(s.situation ? { situationEn: s.situation[0], situationEs: s.situation[1] } : {}),
+    ...(s.oralObjective ? { oralObjectiveEn: s.oralObjective[0], oralObjectiveEs: s.oralObjective[1] } : {}),
+    ...(s.dialogue
+      ? { miniDialogue: s.dialogue.map(([speaker, textEn]) => ({ speaker, textEn })) }
+      : {}),
   };
 }
 
@@ -340,6 +354,18 @@ export function compileEightWeekGoalTrack(
             humanizeText(rawDaySpec.speakingPrompt.targetPhrases[1]),
           ],
         },
+        ...(rawDaySpec.situationEn ? { situationEn: humanizeText(rawDaySpec.situationEn) } : {}),
+        ...(rawDaySpec.situationEs ? { situationEs: humanizeText(rawDaySpec.situationEs) } : {}),
+        ...(rawDaySpec.oralObjectiveEn ? { oralObjectiveEn: humanizeText(rawDaySpec.oralObjectiveEn) } : {}),
+        ...(rawDaySpec.oralObjectiveEs ? { oralObjectiveEs: humanizeText(rawDaySpec.oralObjectiveEs) } : {}),
+        ...(rawDaySpec.miniDialogue && rawDaySpec.miniDialogue.length > 0
+          ? {
+              miniDialogue: rawDaySpec.miniDialogue.map((turn) => ({
+                speaker: turn.speaker,
+                textEn: humanizeText(turn.textEn),
+              })),
+            }
+          : {}),
       };
 
       const unitId = `${sectionId}-${weekdayMeta.slug}`;
@@ -359,11 +385,23 @@ export function compileEightWeekGoalTrack(
         siblingDay2.contrasts[0].tipEn,
         siblingDay2.contrasts[1].tipEn,
       ];
+      const sibTipsEs = [
+        siblingDay.contrasts[0].tipEs,
+        siblingDay.contrasts[1].tipEs,
+        siblingDay2.contrasts[0].tipEs,
+        siblingDay2.contrasts[1].tipEs,
+      ];
       const sibRuleTitlesEn = [
         siblingDay.contrasts[0].ruleTitleEn,
         siblingDay.contrasts[1].ruleTitleEn,
         siblingDay2.contrasts[0].ruleTitleEn,
         siblingDay2.contrasts[1].ruleTitleEn,
+      ];
+      const sibRuleTitlesEs = [
+        siblingDay.contrasts[0].ruleTitleEs,
+        siblingDay.contrasts[1].ruleTitleEs,
+        siblingDay2.contrasts[0].ruleTitleEs,
+        siblingDay2.contrasts[1].ruleTitleEs,
       ];
 
       const node1Id = `${goalKey}-${unitId}-n-1-foundation`;
@@ -428,8 +466,8 @@ export function compileEightWeekGoalTrack(
           options: buildDistinctOptions(p0.phrase, [p1.phrase, p2.phrase, p3.phrase], sibPhrases, `${node1Id}-p0`),
           correctAnswer: p0.phrase,
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
-          explanationEn: `'${sanitizeInnerQuotes(p0.phrase)}' fits right into everyday speech when you mean '${sanitizeInnerQuotes(p0.meaningEn)}'.`,
-          explanationEs: `'${sanitizeInnerQuotes(p0.phrase)}' funciona muy bien cuando quieres decir '${sanitizeInnerQuotes(p0.meaningEs)}'.`,
+          explanationEn: `'${sanitizeInnerQuotes(p0.phrase)}' means '${sanitizeInnerQuotes(p0.meaningEn)}' in everyday English.`,
+          explanationEs: `Usa '${sanitizeInnerQuotes(p0.phrase)}' cuando quieras decir '${sanitizeInnerQuotes(p0.meaningEs)}' al conversar.`,
         },
         {
           id: `${node1Id}-ex-4`,
@@ -440,8 +478,8 @@ export function compileEightWeekGoalTrack(
           options: buildDistinctOptions(p1.phrase, [p0.phrase, p2.phrase, p3.phrase], sibPhrases, `${node1Id}-p1`),
           correctAnswer: p1.phrase,
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
-          explanationEn: `'${sanitizeInnerQuotes(p1.phrase)}' carries the meaning '${sanitizeInnerQuotes(p1.meaningEn)}' cleanly.`,
-          explanationEs: `'${sanitizeInnerQuotes(p1.phrase)}' expresa '${sanitizeInnerQuotes(p1.meaningEs)}' con soltura.`,
+          explanationEn: `'${sanitizeInnerQuotes(p1.phrase)}' carries the meaning '${sanitizeInnerQuotes(p1.meaningEn)}' clearly.`,
+          explanationEs: `Dilo como '${sanitizeInnerQuotes(p1.phrase)}' para expresar '${sanitizeInnerQuotes(p1.meaningEs)}' de forma directa.`,
         },
         {
           id: `${node1Id}-ex-5`,
@@ -593,6 +631,8 @@ export function compileEightWeekGoalTrack(
           audioText: c0.natural,
           options: buildDistinctOptions(c0.tipEn, [c1.tipEn, ...sibTipsEn], [], `${node3Id}-tip0`),
           correctAnswer: c0.tipEn,
+          optionsEs: buildDistinctOptions(c0.tipEs, [c1.tipEs, ...sibTipsEs], [], `${node3Id}-tip0-es`),
+          correctAnswerEs: humanizeText(c0.tipEs),
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
           explanationEn: sanitizeInnerQuotes(c0.tipEn),
           explanationEs: sanitizeInnerQuotes(c0.tipEs),
@@ -605,6 +645,8 @@ export function compileEightWeekGoalTrack(
           audioText: c1.natural,
           options: buildDistinctOptions(c1.tipEn, [c0.tipEn, ...sibTipsEn], [], `${node3Id}-tip1`),
           correctAnswer: c1.tipEn,
+          optionsEs: buildDistinctOptions(c1.tipEs, [c0.tipEs, ...sibTipsEs], [], `${node3Id}-tip1-es`),
+          correctAnswerEs: humanizeText(c1.tipEs),
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
           explanationEn: sanitizeInnerQuotes(c1.tipEn),
           explanationEs: sanitizeInnerQuotes(c1.tipEs),
@@ -679,6 +721,13 @@ export function compileEightWeekGoalTrack(
             `${node4Id}-rt0`
           ),
           correctAnswer: c0.ruleTitleEn,
+          optionsEs: buildDistinctOptions(
+            c0.ruleTitleEs,
+            [c1.ruleTitleEs, ...sibRuleTitlesEs],
+            [],
+            `${node4Id}-rt0-es`
+          ),
+          correctAnswerEs: humanizeText(c0.ruleTitleEs),
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
           explanationEn: `${sanitizeInnerQuotes(c0.ruleTitleEn)}: '${sanitizeInnerQuotes(c0.natural)}'.`,
           explanationEs: `${sanitizeInnerQuotes(c0.ruleTitleEs)}: '${sanitizeInnerQuotes(c0.natural)}'.`,
@@ -698,7 +747,27 @@ export function compileEightWeekGoalTrack(
         },
       ];
 
-      // Lesson 5: 5 exercises (MC ruleTitle c1, MC p0->meaningEs, MC p3->meaningEs, matching phrases->IPA, speaking_recast)
+      // Build dialogue response pairs when concrete mini-dialogue exists; otherwise phrase sound guide
+      const dialogueResponsePairs: Array<{ left: string; right: string }> = [];
+      if (daySpec.miniDialogue && daySpec.miniDialogue.length >= 2) {
+        for (let i = 0; i < daySpec.miniDialogue.length - 1; i++) {
+          if (daySpec.miniDialogue[i].speaker === 'tutor' && daySpec.miniDialogue[i + 1].speaker === 'learner') {
+            dialogueResponsePairs.push({
+              left: daySpec.miniDialogue[i].textEn,
+              right: daySpec.miniDialogue[i + 1].textEn,
+            });
+          }
+        }
+        if (dialogueResponsePairs.length > 0 && dialogueResponsePairs.length < 3) {
+          dialogueResponsePairs.push({
+            left: daySpec.buildSentence.contextEn,
+            right: buildSentenceText,
+          });
+        }
+      }
+      const hasDialoguePairs = dialogueResponsePairs.length >= 2;
+
+      // Lesson 5: 5 exercises (MC ruleTitle c1, MC p0->meaningEs, MC p3->meaningEs, matching dialogue/IPA, speaking_recast)
       const lesson5Exercises: PathExercise[] = [
         {
           id: `${node5Id}-ex-1`,
@@ -713,6 +782,13 @@ export function compileEightWeekGoalTrack(
             `${node5Id}-rt1`
           ),
           correctAnswer: c1.ruleTitleEn,
+          optionsEs: buildDistinctOptions(
+            c1.ruleTitleEs,
+            [c0.ruleTitleEs, ...sibRuleTitlesEs],
+            [],
+            `${node5Id}-rt1-es`
+          ),
+          correctAnswerEs: humanizeText(c1.ruleTitleEs),
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
           explanationEn: `${sanitizeInnerQuotes(c1.ruleTitleEn)}: say '${sanitizeInnerQuotes(c1.natural)}'.`,
           explanationEs: `${sanitizeInnerQuotes(c1.ruleTitleEs)}: di '${sanitizeInnerQuotes(c1.natural)}'.`,
@@ -754,17 +830,27 @@ export function compileEightWeekGoalTrack(
         {
           id: `${node5Id}-ex-4`,
           type: 'matching_pairs',
-          promptEn: `Pronunciation warm-up: match each phrase from ${titleLowerEn} to its sound guide.`,
-          promptEs: `Calentamiento de pronunciación: une cada frase de ${titleLowerEs} con su guía sonora.`,
-          pairs: [
-            { left: p0.phrase, right: p0.phonetic },
-            { left: p1.phrase, right: p1.phonetic },
-            { left: p2.phrase, right: p2.phonetic },
-            { left: p3.phrase, right: p3.phonetic },
-          ],
+          promptEn: hasDialoguePairs
+            ? `Dialogue reuse: match each cue in ${titleLowerEn} with the best English reply.`
+            : `Pronunciation warm-up: match each phrase from ${titleLowerEn} to its sound guide.`,
+          promptEs: hasDialoguePairs
+            ? `Reutiliza el diálogo: conecta cada turno en ${titleLowerEs} con la respuesta adecuada en inglés.`
+            : `Calentamiento de pronunciación: une cada frase de ${titleLowerEs} con su guía sonora.`,
+          pairs: hasDialoguePairs
+            ? dialogueResponsePairs
+            : [
+                { left: p0.phrase, right: p0.phonetic },
+                { left: p1.phrase, right: p1.phonetic },
+                { left: p2.phrase, right: p2.phonetic },
+                { left: p3.phrase, right: p3.phonetic },
+              ],
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
-          explanationEn: 'Listening closely to stress patterns makes your spoken English easier to follow.',
-          explanationEs: 'Cuidar el acento de cada bloque hace que tu inglés suene claro al instante.',
+          explanationEn: hasDialoguePairs
+            ? 'Reusing full conversational turns before recording builds instant speaking confidence.'
+            : 'Listening closely to stress patterns makes your spoken English easier to follow.',
+          explanationEs: hasDialoguePairs
+            ? 'Practicar el intercambio completo antes de hablar te ayuda a responder con más soltura.'
+            : 'Cuidar el acento de cada bloque hace que tu inglés suene claro al instante.',
         },
         {
           id: `${node5Id}-ex-5`,
@@ -781,6 +867,14 @@ export function compileEightWeekGoalTrack(
 
       const targetVocab = daySpec.phrases.map((p) => p.phrase);
       const targetGrammar = [c0.ruleTitleEn, c1.ruleTitleEn];
+
+      const sharedUnitContext = {
+        ...(daySpec.situationEn ? { situationEn: daySpec.situationEn } : {}),
+        ...(daySpec.situationEs ? { situationEs: daySpec.situationEs } : {}),
+        ...(daySpec.oralObjectiveEn ? { oralObjectiveEn: daySpec.oralObjectiveEn } : {}),
+        ...(daySpec.oralObjectiveEs ? { oralObjectiveEs: daySpec.oralObjectiveEs } : {}),
+        ...(daySpec.miniDialogue ? { miniDialogue: daySpec.miniDialogue } : {}),
+      };
 
       const nodes: PathLessonNode[] = [
         {
@@ -808,6 +902,7 @@ export function compileEightWeekGoalTrack(
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
           targetVocabulary: targetVocab,
           targetGrammar,
+          ...sharedUnitContext,
           exercises: lesson1Exercises,
           source: 'path',
         },
@@ -836,6 +931,7 @@ export function compileEightWeekGoalTrack(
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
           targetVocabulary: targetVocab,
           targetGrammar,
+          ...sharedUnitContext,
           exercises: lesson2Exercises,
           source: 'path',
         },
@@ -864,6 +960,7 @@ export function compileEightWeekGoalTrack(
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
           targetVocabulary: targetVocab,
           targetGrammar,
+          ...sharedUnitContext,
           exercises: lesson3Exercises,
           source: 'path',
         },
@@ -892,6 +989,7 @@ export function compileEightWeekGoalTrack(
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
           targetVocabulary: targetVocab,
           targetGrammar,
+          ...sharedUnitContext,
           exercises: lesson4Exercises,
           source: 'path',
         },
@@ -920,6 +1018,7 @@ export function compileEightWeekGoalTrack(
           voiceScenarioPreset: daySpec.voiceScenarioPreset,
           targetVocabulary: targetVocab,
           targetGrammar,
+          ...sharedUnitContext,
           exercises: lesson5Exercises,
           source: 'path',
         },
@@ -941,6 +1040,7 @@ export function compileEightWeekGoalTrack(
         titleEs: daySpec.titleEs,
         canDoEn: daySpec.targetEn,
         canDoEs: daySpec.targetEs,
+        ...sharedUnitContext,
         character: daySpec.character,
         guidebook: {
           keyPhrases: daySpec.phrases,

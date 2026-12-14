@@ -124,7 +124,7 @@ export const MandatoryGoalsModal: React.FC<GoalsModalProps> = ({
   return (
     <div
       id="goals-modal-backdrop"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 md:p-6 bg-[#1A3153]/90 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center ti-modal-backdrop-safe bg-[#1A3153]/90 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200"
       role="dialog"
       aria-modal="true"
       aria-labelledby="mandatory-goals-title"
@@ -139,7 +139,7 @@ export const MandatoryGoalsModal: React.FC<GoalsModalProps> = ({
         data-lenis-prevent
         onWheel={(e) => e.stopPropagation()}
         onTouchMove={(e) => e.stopPropagation()}
-        className="relative w-full max-w-2xl bg-[#FAFAFA] text-[#1A3153] dark:bg-[#132642] dark:text-[#FAFAFA] border-2 border-[#E09B30] rounded-3xl shadow-2xl overflow-y-auto overscroll-contain flex flex-col my-auto max-h-[88dvh]"
+        className="relative w-full max-w-2xl bg-[#FAFAFA] text-[#1A3153] dark:bg-[#132642] dark:text-[#FAFAFA] border-2 border-[#E09B30] rounded-3xl shadow-2xl overflow-y-auto overscroll-contain flex flex-col my-auto max-h-full"
       >
         {/* Header Bar */}
         <div className="px-6 py-4 bg-gradient-to-r from-[#1A3153] to-[#12223a] text-[#FAFAFA] border-b border-[#A7C7E7]/30 flex items-center justify-between gap-3">

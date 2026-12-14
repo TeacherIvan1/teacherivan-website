@@ -16,6 +16,7 @@ import { useNotificationStore, type AppNotification } from '../modules/notificat
 import { getBrowserNotificationPermission } from '../modules/notifications/nativeNotification';
 import { useNavigationStore } from '../modules/navigation/navigationStore';
 import { useTranslation } from '../modules/i18n/languageStore';
+import { useScrollLock } from '../hooks/useScrollLock';
 
 export const NotificationBellButton: React.FC<{ variant?: 'mobile' | 'desktop' }> = ({
   variant = 'desktop',
@@ -81,6 +82,7 @@ export const NotificationCenterHost: React.FC = () => {
   } = useNotificationStore();
 
   const popoverRef = useRef<HTMLDivElement>(null);
+  useScrollLock(isCenterOpen);
 
   useEffect(() => {
     if (!isCenterOpen) return;
@@ -137,6 +139,12 @@ export const NotificationCenterHost: React.FC = () => {
   return createPortal(
     <>
       {isCenterOpen && (
+        <>
+        <div
+          aria-hidden="true"
+          onClick={() => setCenterOpen(false)}
+          className="fixed inset-0 z-[129] bg-[#091326]/20"
+        />
         <div
           ref={popoverRef}
           id="notification-center-popover"
@@ -144,7 +152,9 @@ export const NotificationCenterHost: React.FC = () => {
           aria-modal="false"
           aria-label={isEs ? 'Notificaciones y recordatorios' : 'Notifications & reminders'}
           data-lenis-prevent
-          className="fixed top-[58px] lg:top-[74px] right-3 lg:right-6 w-[calc(100vw-24px)] sm:w-96 max-h-[75dvh] rounded-2xl bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-hairline)] shadow-2xl z-[130] flex flex-col overflow-hidden animate-in fade-in duration-150"
+          onWheel={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          className="fixed top-[calc(58px+var(--ti-safe-top))] lg:top-[74px] right-3 lg:right-6 w-[calc(100vw-24px)] sm:w-96 max-h-[min(75dvh,calc(100dvh-74px-var(--ti-safe-top)-var(--ti-safe-bottom)))] rounded-2xl bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-hairline)] shadow-2xl z-[130] flex flex-col overflow-hidden animate-in fade-in duration-150"
         >
           {/* Header */}
           <div className="px-4 py-3 bg-[#1A3153] text-[#FAFAFA] border-b border-[#A7C7E7]/20 flex items-center justify-between gap-2">
@@ -357,6 +367,7 @@ export const NotificationCenterHost: React.FC = () => {
             )}
           </div>
         </div>
+        </>
       )}
 
       {/* Non-Intrusive Toast Banner ONLY for newly received Admin Push */}
@@ -364,7 +375,7 @@ export const NotificationCenterHost: React.FC = () => {
         <div
           id="admin-push-live-toast"
           role="status"
-          className="fixed bottom-20 md:bottom-6 right-4 z-[125] max-w-sm rounded-2xl bg-[#1A3153] text-[#FAFAFA] border-2 border-[#E09B30] p-4 shadow-2xl space-y-2 animate-in slide-in-from-bottom-4 duration-200"
+          className="fixed bottom-[calc(5.25rem+var(--ti-safe-bottom))] md:bottom-6 right-4 z-[125] max-w-sm rounded-2xl bg-[#1A3153] text-[#FAFAFA] border-2 border-[#E09B30] p-4 shadow-2xl space-y-2 animate-in slide-in-from-bottom-4 duration-200"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2">

@@ -43,6 +43,7 @@ export interface LessonOralEvaluationResult {
   summary: string;
   strengths: string[];
   naturalUpgrades: Array<{
+    kind?: 'error' | 'style';
     original: string;
     improved: string;
     explanation: string;
@@ -388,14 +389,25 @@ export const InlineLessonOralCoach: React.FC<InlineLessonOralCoachProps> = ({
               {isEs ? 'Opciones más naturales' : 'Natural Phrasing Upgrades'}
             </div>
             <div className="space-y-2">
-              {evaluation.naturalUpgrades.map((up, idx) => (
+              {evaluation.naturalUpgrades.map((up, idx) => {
+                const isStyleOption = up.kind === 'style';
+                return (
                 <div
                   key={idx}
                   className="p-3 rounded-2xl bg-[#091326]/80 border border-[#A7C7E7]/20 space-y-1"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="space-y-0.5 min-w-0">
-                      <div className="text-[11px] font-inter text-[#A7C7E7] line-through">
+                      <div className="text-[9px] font-montserrat font-extrabold uppercase tracking-wider text-[#A7C7E7]">
+                        {isStyleOption
+                          ? isEs
+                            ? 'Tu frase (correcta) • Opción más natural:'
+                            : 'Your phrase (clear) • Natural option:'
+                          : isEs
+                          ? 'Corrección:'
+                          : 'Correction:'}
+                      </div>
+                      <div className={`text-[11px] font-inter text-[#A7C7E7] ${isStyleOption ? '' : 'line-through'}`}>
                         {up.original}
                       </div>
                       <div className="text-xs sm:text-sm font-montserrat font-bold text-[#E09B30]">
@@ -417,7 +429,8 @@ export const InlineLessonOralCoach: React.FC<InlineLessonOralCoachProps> = ({
                     </p>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

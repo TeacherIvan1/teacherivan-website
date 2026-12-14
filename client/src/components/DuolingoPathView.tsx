@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   BookOpen,
@@ -21,7 +21,9 @@ import {
   Target,
   Video,
   Volume2,
+  X,
 } from 'lucide-react';
+import { useScrollLock } from '../hooks/useScrollLock';
 import { useAuthStore } from '../modules/auth/authStore';
 import { authFetch } from '../modules/auth/authHeaders';
 import { getApiUrl } from '../config/api';
@@ -100,6 +102,42 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
   const [isSavingGoal, setIsSavingGoal] = useState(false);
   const [pinSuccessMsg, setPinSuccessMsg] = useState<string | null>(null);
   const [, setBookingsSyncTick] = useState(0);
+
+  useScrollLock(isGoalPickerOpen);
+
+  useEffect(() => {
+    if (!isGoalPickerOpen) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsGoalPickerOpen(false);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [isGoalPickerOpen]);
+
+  // Prevent scroll/swipe gestures starting over a node or switcher button from triggering accidental clicks
+  const pointerStartRef = useRef<{ x: number; y: number; dragged: boolean }>({
+    x: 0,
+    y: 0,
+    dragged: false,
+  });
+
+  const handleInteractivePointerDown = (e: React.PointerEvent) => {
+    pointerStartRef.current = { x: e.clientX, y: e.clientY, dragged: false };
+  };
+
+  const handleInteractivePointerMove = (e: React.PointerEvent) => {
+    const start = pointerStartRef.current;
+    if (start.dragged) return;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) {
+      start.dragged = true;
+    }
+  };
+
+  const consumeDragFlag = (): boolean => {
+    const wasDragged = pointerStartRef.current.dragged;
+    pointerStartRef.current.dragged = false;
+    return wasDragged;
+  };
 
   useEffect(() => {
     const bump = () => setBookingsSyncTick((v) => v + 1);
@@ -338,7 +376,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
       {/* 1. GOAL TRACK HEADER + 8-WEEK STRIP + TUTOR VOICE SELECTOR */}
       <div
         id="duolingo-section-header-bar"
-        className="rounded-3xl bg-[#1A3153] text-[#FAFAFA] border-2 border-[#E09B30]/60 shadow-xl overflow-hidden"
+        className="rounded-3xl bg-[#1A3153] text-[#FAFAFA] border-2 border-[#E09B30]/60 shadow-xl overflow-x-clip"
       >
         {/* Top Row: Goal Track Switcher + 8-Week Overview + Ivan/Emma Voice Toggle */}
         <div className="px-4 sm:px-6 py-3 bg-[#091326] border-b border-[#A7C7E7]/20 flex flex-wrap items-center justify-between gap-2.5">
@@ -396,43 +434,66 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
           </div>
         </div>
 
-        {/* Collapsible Goal Track Picker */}
+        {/* Anchored Goal Track Picker Overlay (no layout shift / accidental map scroll) */}
         {isGoalPickerOpen && (
           <div
-            id="goal-track-picker-drawer"
-            className="px-4 sm:px-6 py-3.5 bg-[#0D1B30] border-b border-[#A7C7E7]/20 space-y-2.5 animate-in fade-in duration-150"
+            role="dialog"
+            aria-modal="true"
+            aria-label={isEs ? 'Elegir objetivo de estudio' : 'Choose study objective'}
+            className="fixed inset-0 z-[135] flex items-end sm:items-center justify-center sm:ti-modal-backdrop-safe bg-[#091326]/75 backdrop-blur-sm animate-in fade-in duration-150"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setIsGoalPickerOpen(false);
+            }}
           >
-            <div className="text-[11px] font-montserrat font-bold uppercase tracking-wider text-[#A7C7E7]">
-              {isEs
-                ? 'Elige tu objetivo (8 semanas x 5 unidades diarias Lun a Vie = 40 unidades):'
-                : 'Choose your study objective (8 weeks x 5 Mon to Fri units = 40 daily units):'}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {GOAL_TRACKS.map((track) => {
-                const isSelectedTrack = track.key === effectiveGoalKey;
-                return (
-                  <button
-                    key={track.key}
-                    id={`select-goal-track-${track.key}`}
-                    type="button"
-                    onClick={() => handleSelectGoalTrack(track.key)}
-                    className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-left text-xs font-montserrat font-bold transition-all cursor-pointer ${
-                      isSelectedTrack
-                        ? 'bg-[#E09B30] text-[#091326] border-[#E09B30] shadow-sm'
-                        : 'bg-[#1A3153] text-[#FAFAFA] border-[#A7C7E7]/30 hover:border-[#E09B30]'
-                    }`}
-                  >
-                    <div>{isEs ? track.shortLabelEs : track.shortLabelEn}</div>
-                    <div
-                      className={`text-[10px] font-inter font-normal ${
-                        isSelectedTrack ? 'text-[#091326]/85' : 'text-[#A7C7E7]'
+            <div
+              id="goal-track-picker-drawer"
+              data-lenis-prevent
+              onWheel={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+              className="w-full max-w-xl max-h-[min(82dvh,calc(100dvh-var(--ti-safe-top)-1rem))] overflow-y-auto overscroll-contain rounded-t-3xl sm:rounded-3xl bg-[#0D1B30] text-[#FAFAFA] border-t-2 sm:border-2 border-[#E09B30]/60 p-4 sm:p-6 ti-sheet-bottom-safe sm:pb-6 shadow-2xl space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#A7C7E7]/20">
+                <div className="text-xs font-montserrat font-extrabold uppercase tracking-wider text-[#E09B30]">
+                  {isEs
+                    ? 'Elige tu objetivo (8 semanas x 5 días)'
+                    : 'Choose your objective (8 weeks x 5 days)'}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsGoalPickerOpen(false)}
+                  aria-label={isEs ? 'Cerrar selector' : 'Close picker'}
+                  className="w-10 h-10 rounded-full bg-[#1A3153] hover:bg-[#E09B30] hover:text-[#091326] text-[#FAFAFA] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {GOAL_TRACKS.map((track) => {
+                  const isSelectedTrack = track.key === effectiveGoalKey;
+                  return (
+                    <button
+                      key={track.key}
+                      id={`select-goal-track-${track.key}`}
+                      type="button"
+                      onClick={() => handleSelectGoalTrack(track.key)}
+                      className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left text-xs font-montserrat font-bold transition-all cursor-pointer ${
+                        isSelectedTrack
+                          ? 'bg-[#E09B30] text-[#091326] border-[#E09B30] shadow-sm'
+                          : 'bg-[#1A3153] text-[#FAFAFA] border-[#A7C7E7]/30 hover:border-[#E09B30]'
                       }`}
                     >
-                      {isEs ? '8 Semanas • 40 Unidades Lun a Vie' : '8 Weeks • 40 Mon to Fri Units'}
-                    </div>
-                  </button>
-                );
-              })}
+                      <div>{isEs ? track.shortLabelEs : track.shortLabelEn}</div>
+                      <div
+                        className={`text-[10px] font-inter font-normal ${
+                          isSelectedTrack ? 'text-[#091326]/85' : 'text-[#A7C7E7]'
+                        }`}
+                      >
+                        {isEs ? '8 Semanas • 40 Unidades Lun a Vie' : '8 Weeks • 40 Mon to Fri Units'}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
@@ -457,7 +518,13 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                   type="button"
                   role="tab"
                   aria-selected={isWeekSelected}
-                  onClick={() => {
+                  onPointerDown={handleInteractivePointerDown}
+                  onPointerMove={handleInteractivePointerMove}
+                  onClick={(e) => {
+                    if (consumeDragFlag()) {
+                      e.preventDefault();
+                      return;
+                    }
                     const targetUnit =
                       sec.units.find((u) => u.nodes.some((n) => !completedSet.has(n.id))) ||
                       sec.units[0];
@@ -571,7 +638,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
       {viewMode === 'winding' ? (
         <div
           id="duolingo-winding-path-canvas"
-          className={`relative overflow-x-hidden rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-lg ${
+          className={`relative overflow-x-clip rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-lg ${
             compactMobileOnly ? 'p-4' : 'p-4 sm:p-8'
           }`}
         >
@@ -602,7 +669,13 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                     type="button"
                     role="tab"
                     aria-selected={isDayActive}
-                    onClick={() => {
+                    onPointerDown={handleInteractivePointerDown}
+                    onPointerMove={handleInteractivePointerMove}
+                    onClick={(e) => {
+                      if (consumeDragFlag()) {
+                        e.preventDefault();
+                        return;
+                      }
                       selectSection(activeSection.id, unit.id);
                       setSelectedNodeId(null);
                     }}
@@ -690,13 +763,13 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                   {index > 0 && (
                     <div
                       aria-hidden="true"
-                      className="w-0.5 h-6 -mt-6 mb-1 border-l-2 border-dashed border-[#A7C7E7]/50 [transform:translateX(calc(var(--node-offset)*0.3))] sm:[transform:translateX(calc(var(--node-offset)*0.5))]"
+                      className="w-0.5 h-6 -mt-6 mb-1 border-l-2 border-dashed border-[#A7C7E7]/50 [transform:translateX(calc(var(--node-offset)*0.25))] sm:[transform:translateX(calc(var(--node-offset)*0.5))]"
                       style={{ '--node-offset': `${offsetX}px` } as React.CSSProperties}
                     />
                   )}
 
                   <div
-                    className="relative flex flex-col items-center transition-transform duration-300 [transform:translateX(calc(var(--node-offset)*0.55))] sm:[transform:translateX(var(--node-offset))]"
+                    className="relative flex flex-col items-center transition-transform duration-300 [transform:translateX(calc(var(--node-offset)*0.45))] sm:[transform:translateX(var(--node-offset))]"
                     style={{ '--node-offset': `${offsetX}px` } as React.CSSProperties}
                   >
                     {isActive && (
@@ -708,9 +781,15 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                     <button
                       id={`path-node-btn-${node.id}`}
                       type="button"
-                      onClick={() =>
-                        setSelectedNodeId((curr) => (curr === node.id ? null : node.id))
-                      }
+                      onPointerDown={handleInteractivePointerDown}
+                      onPointerMove={handleInteractivePointerMove}
+                      onClick={(e) => {
+                        if (consumeDragFlag()) {
+                          e.preventDefault();
+                          return;
+                        }
+                        setSelectedNodeId((curr) => (curr === node.id ? null : node.id));
+                      }}
                       aria-label={isEs ? node.titleEs : node.titleEn}
                       aria-expanded={isSelected}
                       className={`relative w-[74px] h-[74px] rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer active:translate-y-1 focus:outline-none focus-visible:ring-4 focus-visible:ring-[#E09B30]/50 ${
@@ -724,7 +803,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
                       {renderNodeIcon(node, isCompleted)}
                     </button>
 
-                    <div className="mt-2.5 text-center max-w-[230px]">
+                    <div className="mt-2.5 text-center max-w-[min(220px,calc(100vw-4rem))]">
                       <div className="text-[10px] font-montserrat font-extrabold uppercase tracking-wider text-[#9A6515] dark:text-[#E09B30]">
                         {isEs ? roleBadge.es : roleBadge.en}
                       </div>
