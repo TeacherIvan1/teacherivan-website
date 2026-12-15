@@ -1,6 +1,6 @@
 import test, { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { QueuedAudioPlayer } from './queuedAudioPlayer';
+import { decodePcm16Base64, QueuedAudioPlayer } from './queuedAudioPlayer';
 
 interface MockSource {
   buffer: unknown;
@@ -244,6 +244,125 @@ describe('QueuedAudioPlayer Interruption & Queue Flush', () => {
     await new Promise((r) => setTimeout(r, 40));
     assert.strictEqual(playEvents, 2);
 
+    player.close();
+  });
+
+  it('carries odd-byte PCM remainders cleanly across chunk boundaries and resets remainder on interrupt()', async () => {
+    // 3 bytes: sample0 = 0x1000 (4096 -> ~0.125), trailing byte = 0x00
+    const chunk1 = Buffer.from([0x00, 0x10, 0x00]).toString('base64');
+    // 1 byte completing sample1 = 0x2000 (8192 -> ~0.25)
+    const chunk2 = Buffer.from([0x20]).toString('base64');
+
+    const first = decodePcm16Base64(chunk1, null);
+    assert.strictEqual(first.samples.length, 1);
+    assert.strictEqual(first.remainderByte, 0x00);
+
+    const second = decodePcm16Base64(chunk2, first.remainderByte);
+    assert.strictEqual(second.samples.length, 1);
+    assert.strictEqual(second.remainderByte, null);
+    assert.ok(Math.abs(second.samples[0] - 8192 / 32767) < 0.001);
+
+    // Player integration: odd byte triggers no drop; interrupt() discards stale remainder
+    const { context, sources } = createMockAudioContext();
+    const player = new QueuedAudioPlayer();
+    player.initialize(context);
+
+    await player.playChunk(Buffer.from([0x01]).toString('base64'), 1); // 1 byte held, 0 samples yet
+    assert.strictEqual(sources.length, 0);
+    await player.playChunk(Buffer.from([0x02]).toString('base64'), 1); // pairs with 0x01
+    assert.strictEqual(sources.length, 1);
+
+    await player.playChunk(Buffer.from([0x7f]).toString('base64'), 1); // held odd byte before interrupt
+    player.interrupt();
+    await player.playChunk(Buffer.from([0x00, 0x10]).toString('base64'), 2);
+    assert.strictEqual(sources.length, 2);
+    assert.strictEqual(player.getDiagnostics().oddBytesCarried, 2);
+    player.close();
+  });
+
+  it('preserves strict FIFO ordering during async AudioContext.resume() and adapts to mid-turn underruns', async () => {
+    let releaseResume!: () => void;
+    let resumeCount = 0;
+    const base = createMockAudioContext();
+    const ctx = base.context as unknown as {
+      state: string;
+      currentTime: number;
+      resume: () => Promise<void>;
+    };
+    ctx.state = 'suspended';
+    ctx.resume = () => {
+      resumeCount++;
+      if (resumeCount === 1) {
+        return new Promise<void>((resolve) => {
+          releaseResume = () => {
+            ctx.state = 'running';
+            resolve();
+          };
+        });
+      }
+      ctx.state = 'running';
+      return Promise.resolve();
+    };
+
+    const player = new QueuedAudioPlayer();
+    player.initialize(base.context);
+
+    // 48 samples = 2ms at 24kHz
+    const b1 = Buffer.alloc(96, 1).toString('base64');
+    const b2 = Buffer.alloc(96, 2).toString('base64');
+    const p1 = player.playChunk(b1, 1);
+    const p2 = player.playChunk(b2, 1);
+
+    await new Promise((r) => setTimeout(r, 10));
+    releaseResume();
+    const [ok1, ok2] = await Promise.all([p1, p2]);
+    assert.strictEqual(ok1, true);
+    assert.strictEqual(ok2, true);
+    assert.strictEqual(base.sources.length, 2);
+    assert.ok((base.sources[1].startTime ?? 0) > (base.sources[0].startTime ?? 0));
+
+    // Simulate a mid-turn network stall past scheduledEndTime -> increments adaptive underrun count
+    base.advanceTime(0.5);
+    await player.playChunk(b1, 1);
+    assert.strictEqual(player.getDiagnostics().underrunCount, 1);
+    assert.strictEqual(player.getIsPlaying(), true);
+
+    // Interrupt immediately stops playing synchronously with zero residual state
+    player.interrupt();
+    assert.strictEqual(player.getIsPlaying(), false);
+    assert.strictEqual(player.getQueueLength(), 0);
+    player.close();
+  });
+
+  it('uses smooth de-click linearRampToValueAtTime on real AudioParam contexts without breaking instant stop', async () => {
+    const ramps: Array<{ val: number; endTime: number }> = [];
+    const base = createMockAudioContext();
+    const mockGainFactory = () => ({
+      gain: {
+        value: 1.0,
+        cancelScheduledValues: () => {},
+        setValueAtTime: () => {},
+        linearRampToValueAtTime: (val: number, endTime: number) => {
+          ramps.push({ val, endTime });
+        },
+      },
+      connect: () => {},
+      disconnect: () => {},
+    });
+    (base.context as unknown as { createGain: unknown }).createGain = mockGainFactory;
+
+    const player = new QueuedAudioPlayer();
+    player.initialize(base.context);
+    await player.playChunk(SAMPLE_PCM_BASE64, 1);
+    assert.strictEqual(player.getIsPlaying(), true);
+
+    player.interrupt();
+    assert.strictEqual(ramps.length, 1);
+    assert.strictEqual(ramps[0].val, 0.0001);
+    assert.strictEqual(player.getIsPlaying(), false);
+    assert.strictEqual(player.getQueueLength(), 0);
+    await new Promise((r) => setTimeout(r, 35));
+    assert.strictEqual(base.sources[0].disconnected, true);
     player.close();
   });
 });

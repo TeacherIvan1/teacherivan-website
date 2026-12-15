@@ -145,7 +145,7 @@ export class AudioManager {
       debugLog('audio', 'success', `Microphone stream acquired! Track: "${audioTrack?.label || 'Default'}"`, trackSettings);
 
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const audioContext = new AudioCtx({ sampleRate: 16000 });
+      const audioContext = new AudioCtx();
       this.inputContext = audioContext;
 
       useDebugStore.getState().setAudioInfo(audioContext.state, audioContext.sampleRate);
@@ -278,6 +278,14 @@ export class AudioManager {
 
   public markNextTurnReady(): void {
     this.queuedPlayer.markNextTurnReady();
+  }
+
+  public markPlaybackTurnComplete(): void {
+    this.queuedPlayer.markTurnComplete();
+  }
+
+  public getPlaybackDiagnostics() {
+    return this.queuedPlayer.getDiagnostics();
   }
 
   public setOnFirstChunkPlayed(cb: (turnId: number) => void): void {

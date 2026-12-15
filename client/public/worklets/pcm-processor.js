@@ -66,7 +66,7 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
         }
       }
 
-      const consumed = Math.floor(this.resampleIndex);
+      const consumed = Math.min(Math.floor(this.resampleIndex), this.inputBuffer.length);
       if (consumed > 0) {
         this.inputBuffer = this.inputBuffer.slice(consumed);
         this.resampleIndex -= consumed;

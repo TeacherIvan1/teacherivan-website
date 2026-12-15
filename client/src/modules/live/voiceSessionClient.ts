@@ -1,5 +1,6 @@
 import { getApiUrl } from '../../config/api';
 import { arrayBufferToBase64 } from '../audio/audioWorkletProcessorCode';
+import type { TutorPersona } from '../teaching/types';
 import { geminiLiveClient, GeminiLiveCallbacks } from './geminiLiveClient';
 
 type BridgeCallbacks = GeminiLiveCallbacks & {
@@ -24,7 +25,14 @@ class VoiceSessionClient {
 
   public get isBridge() { return this.bridge; }
 
-  public async connect(token: string, model: string, instruction: string, callbacks: BridgeCallbacks, voice: string) {
+  public async connect(
+    token: string,
+    model: string,
+    instruction: string,
+    callbacks: BridgeCallbacks,
+    voice: string,
+    persona?: TutorPersona
+  ) {
     this.disconnect();
     this.bridge = token.startsWith('bridge:');
     if (!this.bridge) return geminiLiveClient.connect(token, model, instruction, callbacks, voice);
@@ -45,7 +53,7 @@ class VoiceSessionClient {
         reject(new Error('Voice setup canceled'));
       };
       socket.onopen = () => {
-        if (this.socket === socket) socket.send(JSON.stringify({ type: 'setup', instruction, voice }));
+        if (this.socket === socket) socket.send(JSON.stringify({ type: 'setup', instruction, voice, persona }));
       };
       socket.onmessage = (message) => {
         if (this.socket !== socket || terminal) return;

@@ -271,6 +271,7 @@ function createTurnEventCallbacks(
 
     onTurnComplete: () => {
       cancelProcessingTimeout();
+      audioManager.markPlaybackTurnComplete();
       audioManager.markNextTurnReady();
       set({ isThinking: false, isUserSpeaking: false });
       get().finalizeTurn();
@@ -449,7 +450,8 @@ async function attemptAutoReconnect(
         ? `${baseInstruction}\n\nCONVERSATION SO FAR:\n${conversationTurns.join('\n')}\n\nPlease resume naturally from where the conversation left off.`
         : baseInstruction;
 
-    const voiceName = getPersonaVoiceName(teachingSettings.persona || 'teacher-ivan');
+    const activePersona = teachingSettings.persona || 'teacher-ivan';
+    const voiceName = getPersonaVoiceName(activePersona);
 
     const reconnectCallbacks = createTurnEventCallbacks(get, set, { isReconnect: true });
     // 4. Re-connect WebSocket
@@ -496,7 +498,8 @@ async function attemptAutoReconnect(
           }
         },
       },
-      voiceName
+      voiceName,
+      activePersona
     );
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -612,9 +615,9 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         const systemInstruction = options?.customInstruction || buildSystemInstruction(teachingSettings);
         useTeachingStore.getState().lockSettings(systemInstruction);
 
-        // Determine voiceName from selected tutor persona: Puck for Teacher Ivan, Aoede for Emma
-        const voiceName = getPersonaVoiceName(teachingSettings.persona || 'teacher-ivan');
-        const tutorName = teachingSettings.persona === 'emma' ? 'Emma' : 'Teacher Ivan';
+        const activePersona = teachingSettings.persona || 'teacher-ivan';
+        const voiceName = getPersonaVoiceName(activePersona);
+        const tutorName = activePersona === 'emma' ? 'Emma' : 'Teacher Ivan';
 
         // 4. Initialize audio playback pipeline
         await audioManager.initialize();
@@ -708,7 +711,8 @@ export const useConversationStore = create<ConversationState>((set, get) => {
               });
             },
           },
-          voiceName
+          voiceName,
+          activePersona
         );
       } catch (err: unknown) {
         if (userInitiatedStop) return;

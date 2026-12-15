@@ -282,9 +282,9 @@ describe('8-Week × 5-Day Curriculum Architecture & Canonical Mascot Models', ()
     }
   });
 
-  it('maps Teacher Ivan to Puck and Emma to Aoede and handles unavailable voice audio without robotic SpeechSynthesis', async () => {
-    assert.equal(getPersonaVoiceName('teacher-ivan'), 'Puck');
-    assert.equal(getPersonaVoiceName('emma'), 'Aoede');
+  it('maps Teacher Ivan to Achird and Emma to Sulafat and handles unavailable voice audio without robotic SpeechSynthesis', async () => {
+    assert.equal(getPersonaVoiceName('teacher-ivan'), 'Achird');
+    assert.equal(getPersonaVoiceName('emma'), 'Sulafat');
 
     const isolatedPlayer = new PersonaVoicePlayer();
     const ok = await isolatedPlayer.speak('Hello from Sucre!', 'emma');

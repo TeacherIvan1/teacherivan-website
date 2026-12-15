@@ -44,6 +44,7 @@ export class GeminiLiveClient {
   private currentTurnId: number = 0;
   private isInterrupted: boolean = false;
   private currentSessionId: number = 0;
+  private messageQueue: Promise<void> = Promise.resolve();
 
   /**
    * Connects to the Gemini Live API WebSocket endpoint using an ephemeral token.
@@ -54,7 +55,7 @@ export class GeminiLiveClient {
     model: string,
     systemPrompt: string,
     callbacks: GeminiLiveCallbacks = {},
-    voiceName: string = 'Puck'
+    voiceName: string = 'Achird'
   ): Promise<void> {
     if (this.isConnecting || (this.ws && this.ws.readyState === WebSocket.OPEN)) {
       debugLog('websocket', 'warn', 'connect() called while already connecting/connected. Disconnecting prior socket first.');
@@ -63,6 +64,7 @@ export class GeminiLiveClient {
 
     this.currentSessionId++;
     const sessionId = this.currentSessionId;
+    this.messageQueue = Promise.resolve();
 
     this.callbacks = callbacks;
     this.isSetupDone = false;
@@ -138,7 +140,7 @@ export class GeminiLiveClient {
               speechConfig: {
                 voiceConfig: {
                   prebuiltVoiceConfig: {
-                    voiceName: voiceName || 'Puck', // Puck for Teacher Ivan (Male), Aoede for Emma (Female)
+                    voiceName: voiceName || 'Achird', // Achird for Teacher Ivan, Sulafat for Emma
                   },
                 },
               },
@@ -164,119 +166,17 @@ export class GeminiLiveClient {
         this.sendMessage(setupMessage);
       };
 
-      this.ws.onmessage = async (event: MessageEvent) => {
+      this.ws.onmessage = (event: MessageEvent) => {
         if (sessionId !== this.currentSessionId) return;
-        try {
-          // Robust message decoding: Gemini Live API delivers frames as binary ArrayBuffer or Blob
-          let rawData: string = '';
-
-          if (typeof event.data === 'string') {
-            rawData = event.data;
-          } else if (event.data instanceof ArrayBuffer) {
-            rawData = new TextDecoder('utf-8').decode(event.data);
-          } else if (event.data instanceof Blob) {
-            rawData = await event.data.text();
-          } else {
-            rawData = new TextDecoder('utf-8').decode(new Uint8Array(event.data));
-          }
-
-          if (!rawData || rawData.trim() === '') {
-            debugLog('websocket', 'warn', 'Received empty message frame from Live API');
-            return;
-          }
-
-          const response = JSON.parse(rawData);
-          const topKeys = Object.keys(response);
-
-          // Check for API errors in response
-          if (response.error) {
-            const errMsg = response.error.message || JSON.stringify(response.error);
-            debugLog('websocket', 'error', `Gemini Live API Error: ${errMsg}`, response.error);
-            const apiError = new Error(`Live API Error: ${errMsg}`);
-            this.callbacks.onError?.(apiError);
-            if (!this.isSetupDone) {
-              finishReject(apiError);
-            }
-            return;
-          }
-
-          // Setup completion acknowledgment
-          if (response.setupComplete) {
-            this.isSetupDone = true;
-            debugLog('setup', 'success', 'Setup Complete acknowledged by Gemini Live API! Ready for bidirectional audio.', response.setupComplete);
-            this.callbacks.onSetupComplete?.();
-            finishResolve();
-            return;
-          }
-
-          // Handle incoming server stream content
-          if (response.serverContent) {
-            const sc = response.serverContent;
-            const contentKeys = Object.keys(sc);
-
-            // 1. User speech transcription from Live API
-            if (sc.inputTranscription?.text) {
-              // User speech arriving clears interrupted state and updates End-of-Speech timestamp
-              this.isInterrupted = false;
-              latencyTracker.markEndOfSpeech();
-
-              debugLog('websocket', 'info', `[Input Transcription]: "${sc.inputTranscription.text}"`, undefined, {
-                isTranscript: true,
-              });
-              this.callbacks.onInputTranscription?.(sc.inputTranscription.text);
-            }
-
-            // 2. User barge-in / speech interruption
-            if (sc.interrupted) {
-              this.isInterrupted = true;
-              this.currentTurnId++;
-              debugLog(
-                'websocket',
-                'warn',
-                `User barge-in detected! Model output interrupted. In-flight chunks invalidated (turnId: ${this.currentTurnId}).`
-              );
-              latencyTracker.cancelCurrentTurn();
-              this.callbacks.onInterrupted?.(this.currentTurnId);
-            }
-
-            // 3. Model response transcription from Live API
-            if (sc.outputTranscription?.text) {
-              if (!this.isInterrupted) {
-                debugLog('websocket', 'info', `[Output Transcription]: "${sc.outputTranscription.text}"`, undefined, {
-                  isTranscript: true,
-                });
-                this.callbacks.onOutputTranscription?.(sc.outputTranscription.text);
-              }
-            }
-
-            // 4. Model audio chunks (24kHz PCM)
-            if (sc.modelTurn?.parts) {
-              if (this.isInterrupted) {
-                debugLog('websocket', 'info', 'Discarded late audio chunk from interrupted turn.');
-              } else {
-                for (const part of sc.modelTurn.parts) {
-                  if (part.inlineData && part.inlineData.data) {
-                    latencyTracker.markFirstChunkReceived();
-                    this.callbacks.onAudioChunk?.(part.inlineData.data, this.currentTurnId);
-                  }
-                }
-              }
-            }
-
-            // 5. Turn completion flag
-            if (sc.turnComplete) {
-              this.isInterrupted = false;
-              this.currentTurnId++;
-              debugLog('websocket', 'info', 'Turn complete.');
-              this.callbacks.onTurnComplete?.();
-            }
-          } else {
-            debugLog('websocket', 'info', `Received server message: [${topKeys.join(', ')}]`);
-          }
-        } catch (parseError: unknown) {
-          const errMessage = parseError instanceof Error ? parseError.message : String(parseError);
-          debugLog('websocket', 'error', `Error parsing incoming message frame: ${errMessage}`);
-        }
+        this.messageQueue = this.messageQueue
+          .then(async () => {
+            if (sessionId !== this.currentSessionId) return;
+            await this.handleSocketMessage(event, finishResolve, finishReject);
+          })
+          .catch((err) => {
+            const errMessage = err instanceof Error ? err.message : String(err);
+            debugLog('websocket', 'error', `Error in incoming WebSocket queue: ${errMessage}`);
+          });
       };
 
       this.ws.onerror = (event: Event) => {
@@ -425,6 +325,114 @@ export class GeminiLiveClient {
 
   public getIsReady(): boolean {
     return this.isConnected && this.isSetupDone;
+  }
+
+  private async handleSocketMessage(
+    event: MessageEvent,
+    finishResolve: () => void,
+    finishReject: (err: Error) => void
+  ): Promise<void> {
+    try {
+      // Robust message decoding: Gemini Live API delivers frames as binary ArrayBuffer or Blob
+      let rawData: string = '';
+
+      if (typeof event.data === 'string') {
+        rawData = event.data;
+      } else if (event.data instanceof ArrayBuffer) {
+        rawData = new TextDecoder('utf-8').decode(event.data);
+      } else if (event.data instanceof Blob) {
+        rawData = await event.data.text();
+      } else {
+        rawData = new TextDecoder('utf-8').decode(new Uint8Array(event.data));
+      }
+
+      if (!rawData || rawData.trim() === '') {
+        debugLog('websocket', 'warn', 'Received empty message frame from Live API');
+        return;
+      }
+
+      const response = JSON.parse(rawData);
+      const topKeys = Object.keys(response);
+
+      if (response.error) {
+        const errMsg = response.error.message || JSON.stringify(response.error);
+        debugLog('websocket', 'error', `Gemini Live API Error: ${errMsg}`, response.error);
+        const apiError = new Error(`Live API Error: ${errMsg}`);
+        this.callbacks.onError?.(apiError);
+        if (!this.isSetupDone) {
+          finishReject(apiError);
+        }
+        return;
+      }
+
+      if (response.setupComplete) {
+        this.isSetupDone = true;
+        debugLog('setup', 'success', 'Setup Complete acknowledged by Gemini Live API! Ready for bidirectional audio.', response.setupComplete);
+        this.callbacks.onSetupComplete?.();
+        finishResolve();
+        return;
+      }
+
+      if (response.serverContent) {
+        const sc = response.serverContent;
+
+        if (sc.inputTranscription?.text) {
+          this.isInterrupted = false;
+          latencyTracker.markEndOfSpeech();
+
+          debugLog('websocket', 'info', `[Input Transcription]: "${sc.inputTranscription.text}"`, undefined, {
+            isTranscript: true,
+          });
+          this.callbacks.onInputTranscription?.(sc.inputTranscription.text);
+        }
+
+        if (sc.interrupted) {
+          this.isInterrupted = true;
+          this.currentTurnId++;
+          debugLog(
+            'websocket',
+            'warn',
+            `User barge-in detected! Model output interrupted. In-flight chunks invalidated (turnId: ${this.currentTurnId}).`
+          );
+          latencyTracker.cancelCurrentTurn();
+          this.callbacks.onInterrupted?.(this.currentTurnId);
+        }
+
+        if (sc.outputTranscription?.text) {
+          if (!this.isInterrupted) {
+            debugLog('websocket', 'info', `[Output Transcription]: "${sc.outputTranscription.text}"`, undefined, {
+              isTranscript: true,
+            });
+            this.callbacks.onOutputTranscription?.(sc.outputTranscription.text);
+          }
+        }
+
+        if (sc.modelTurn?.parts) {
+          if (this.isInterrupted) {
+            debugLog('websocket', 'info', 'Discarded late audio chunk from interrupted turn.');
+          } else {
+            for (const part of sc.modelTurn.parts) {
+              if (part.inlineData && part.inlineData.data) {
+                latencyTracker.markFirstChunkReceived();
+                this.callbacks.onAudioChunk?.(part.inlineData.data, this.currentTurnId);
+              }
+            }
+          }
+        }
+
+        if (sc.turnComplete) {
+          this.isInterrupted = false;
+          this.currentTurnId++;
+          debugLog('websocket', 'info', 'Turn complete.');
+          this.callbacks.onTurnComplete?.();
+        }
+      } else {
+        debugLog('websocket', 'info', `Received server message: [${topKeys.join(', ')}]`);
+      }
+    } catch (parseError: unknown) {
+      const errMessage = parseError instanceof Error ? parseError.message : String(parseError);
+      debugLog('websocket', 'error', `Error parsing incoming message frame: ${errMessage}`);
+    }
   }
 
   private clearTimeout(): void {

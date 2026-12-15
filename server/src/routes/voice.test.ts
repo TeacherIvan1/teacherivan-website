@@ -8,7 +8,7 @@ import express from 'express';
 import WebSocket from 'ws';
 import voiceRouter, { attachVoiceStream, getVoiceCapacityStats } from './voice.js';
 import { userStore } from '../services/userStore.js';
-import { splitVoiceSentences, computeAdaptiveHedgeDelay } from '../services/deepgramVoiceService.js';
+import { splitVoiceSentences, computeAdaptiveHedgeDelay, resolveBridgePersona } from '../services/deepgramVoiceService.js';
 
 test('paid voice tickets bind to the origin, expire on use, and resume without a second quota charge', async (t) => {
   const app = express();
@@ -149,4 +149,10 @@ test('enforces MAX_CONCURRENT_VOICE_SESSIONS cap and adaptive LLM hedge threshol
   assert.equal(computeAdaptiveHedgeDelay(7, null), 2500);
   assert.equal(computeAdaptiveHedgeDelay(10, null), null);
   assert.equal(computeAdaptiveHedgeDelay(1, 5000), null);
+
+  assert.equal(resolveBridgePersona({ persona: 'emma', voice: 'Achird' }), 'emma');
+  assert.equal(resolveBridgePersona({ voice: 'Sulafat' }), 'emma');
+  assert.equal(resolveBridgePersona({ voice: 'Aoede' }), 'emma');
+  assert.equal(resolveBridgePersona({ voice: 'Achird' }), 'teacher-ivan');
+  assert.equal(resolveBridgePersona({ persona: 'teacher-ivan', voice: 'Puck' }), 'teacher-ivan');
 });

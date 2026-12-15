@@ -6,10 +6,20 @@ import type { TutorPersona } from '../teaching/types';
 import type { SpeechSegment } from '../report/feedbackSpeech';
 import { base64ToFloat32Array, QueuedAudioPlayer } from './queuedAudioPlayer';
 
+export type GeminiLiveVoiceName =
+  | 'Achird'
+  | 'Umbriel'
+  | 'Puck'
+  | 'Sulafat'
+  | 'Vindemiatrix'
+  | 'Leda'
+  | 'Aoede';
+
 export const PERSONA_VOICE_CONFIG: Record<
   TutorPersona,
   {
-    voiceName: 'Puck' | 'Aoede';
+    voiceName: GeminiLiveVoiceName;
+    alternatives: readonly GeminiLiveVoiceName[];
     displayName: string;
     shortName: string;
     roleEs: string;
@@ -17,14 +27,16 @@ export const PERSONA_VOICE_CONFIG: Record<
   }
 > = {
   'teacher-ivan': {
-    voiceName: 'Puck',
+    voiceName: 'Achird',
+    alternatives: ['Umbriel', 'Puck'],
     displayName: 'Teacher Ivan',
     shortName: 'Ivan',
     roleEs: 'Voz natural de Ivan',
     roleEn: "Ivan's natural voice",
   },
   emma: {
-    voiceName: 'Aoede',
+    voiceName: 'Sulafat',
+    alternatives: ['Vindemiatrix', 'Leda', 'Aoede'],
     displayName: 'Emma',
     shortName: 'Emma',
     roleEs: 'Voz natural de Emma',
@@ -32,8 +44,13 @@ export const PERSONA_VOICE_CONFIG: Record<
   },
 };
 
-export function getPersonaVoiceName(persona: TutorPersona = 'teacher-ivan'): 'Puck' | 'Aoede' {
-  return PERSONA_VOICE_CONFIG[persona]?.voiceName || 'Puck';
+export const PERSONA_VOICE_ALTERNATIVES: Record<TutorPersona, readonly GeminiLiveVoiceName[]> = {
+  'teacher-ivan': PERSONA_VOICE_CONFIG['teacher-ivan'].alternatives,
+  emma: PERSONA_VOICE_CONFIG.emma.alternatives,
+};
+
+export function getPersonaVoiceName(persona: TutorPersona = 'teacher-ivan'): GeminiLiveVoiceName {
+  return PERSONA_VOICE_CONFIG[persona]?.voiceName || 'Achird';
 }
 
 export type PersonaPlaybackStatus = 'idle' | 'loading' | 'speaking' | 'error';
@@ -66,26 +83,60 @@ function normalizeCacheText(text: string): string {
   return text.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+export function formatSegmentsForBilingualNarrator(segments: SpeechSegment[]): string {
+  const cleaned = segments
+    .map((s) => ({
+      text: (s.text ?? '').replace(/\s+/g, ' ').trim(),
+      language: s.language === 'es' ? ('es' as const) : ('en' as const),
+    }))
+    .filter((s) => s.text.length > 0);
+
+  if (cleaned.length === 0) return '';
+
+  const hasEs = cleaned.some((s) => s.language === 'es');
+  const hasEn = cleaned.some((s) => s.language === 'en');
+  const mixedLanguages = hasEs && hasEn;
+
+  return cleaned
+    .map((seg) => {
+      if (mixedLanguages && seg.language === 'en') {
+        const unquoted = seg.text.replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
+        return unquoted ? `"${unquoted}"` : seg.text;
+      }
+      return seg.text;
+    })
+    .join(' ');
+}
+
 function buildVoicePromptInstruction(
   persona: TutorPersona,
   speakMode: 'english' | 'feedback' = 'english'
 ): string {
-  const cfg = PERSONA_VOICE_CONFIG[persona] || PERSONA_VOICE_CONFIG['teacher-ivan'];
+  const characterDescription =
+    persona === 'emma'
+      ? 'Emma, a sweet, curious, calm English tutor with gentle energy and clear A1-A2 pronunciation'
+      : 'Teacher Ivan, a warm, lively, patient English tutor who encourages A1-A2 learners';
+
+  const voiceStability =
+    'Keep a steady, consistent volume, pace, and natural warm tone from start to finish with zero abrupt pitch/speed shifts and zero animal or cartoonish voice effects.';
+
   if (speakMode === 'feedback') {
     return [
-      `You are ${cfg.displayName}, a supportive bilingual English coach.`,
-      'Read ONLY the exact feedback text inside <speak>...</speak> aloud warmly and clearly.',
-      'Follow the language written in the text: speak Spanish explanations in clear neutral Latin American Spanish and pronounce any quoted or example English phrases in natural English.',
-      'Do NOT add greetings, extra commentary, or words outside <speak>...</speak>.',
-    ].join('\n');
+      `You are a verbatim voice narrator for ${characterDescription}.`,
+      'CRITICAL RULE: You are NOT answering a question and NOT having a conversation.',
+      'Read aloud ONLY the exact script provided by the user, word for word in exact original order, without answering it, commenting on it, or adding/skipping words.',
+      'For Spanish parts, speak clear neutral Latin American Spanish. For English phrases inside quotes, pronounce them clearly in natural English.',
+      voiceStability,
+    ].join(' ');
   }
+
   return [
-    `You are ${cfg.displayName}, an English pronunciation and speaking tutor.`,
-    'You will receive a short English phrase or sentence wrapped in <speak>...</speak>.',
-    'Pronounce ONLY the exact English text inside <speak>...</speak> once cleanly, warmly, and naturally.',
-    'Do NOT add greetings, introductions, translations, feedback, or any extra words.',
-    'If the prompt begins with [SLOW], articulate slightly slower and extra clearly for learner shadowing.',
-  ].join('\n');
+    `You are a verbatim voice narrator for ${characterDescription}.`,
+    'CRITICAL RULE: You are NOT answering a question and NOT having a conversation.',
+    'Read aloud ONLY the exact English phrase provided by the user, word for word in exact original order, without answering it, commenting on it, translating it, or adding/skipping words.',
+    'If the prompt requests slower pacing, articulate slightly slower and extra clearly for learner shadowing.',
+    voiceStability,
+  ].join(' ');
 }
 
 export interface PersonaVoiceAudioSink {
@@ -94,6 +145,7 @@ export interface PersonaVoiceAudioSink {
   resume: () => Promise<void>;
   playChunk: (base64: string, turnId?: number) => Promise<boolean | void>;
   playFloat32Buffer: (buffer: Float32Array, turnId?: number) => Promise<boolean>;
+  markTurnComplete?: () => void;
   getIsPlaying?: () => boolean;
   interrupt: () => void;
   stop: () => void;
@@ -132,6 +184,8 @@ export class PersonaVoicePlayer {
   private activeInFlightPromise: Promise<boolean> | null = null;
   private activeFetchAbort: AbortController | null = null;
   private schedulingSegments = false;
+  private wsMessageQueue: Promise<void> = Promise.resolve();
+  private lastAttemptHadAudio = false;
 
   constructor(deps: PersonaVoicePlayerDeps = {}) {
     this.audioPlayer = deps.audioPlayer ?? null;
@@ -387,12 +441,13 @@ export class PersonaVoicePlayer {
 
     return new Promise<WebSocket>((resolve, reject) => {
       let settled = false;
-      const socket = new WebSocket(url);
-      socket.binaryType = 'arraybuffer';
-      this.ws = socket;
-      this.wsPersona = persona;
-      this.wsMode = speakMode;
-      this.wsSetupReady = false;
+    const socket = new WebSocket(url);
+    socket.binaryType = 'arraybuffer';
+    this.ws = socket;
+    this.wsPersona = persona;
+    this.wsMode = speakMode;
+    this.wsSetupReady = false;
+    this.wsMessageQueue = Promise.resolve();
 
       const connectTimeout = setTimeout(() => {
         if (settled) return;
@@ -436,92 +491,100 @@ export class PersonaVoicePlayer {
         socket.send(JSON.stringify(setupFrame));
       };
 
-      socket.onmessage = async (event: MessageEvent) => {
-        try {
-          let rawData = '';
-          if (typeof event.data === 'string') {
-            rawData = event.data;
-          } else if (event.data instanceof ArrayBuffer) {
-            rawData = new TextDecoder('utf-8').decode(event.data);
-          } else if (event.data instanceof Blob) {
-            rawData = await event.data.text();
-          } else {
-            return;
-          }
+      socket.onmessage = (event: MessageEvent) => {
+        if (this.ws !== socket) return;
+        this.wsMessageQueue = this.wsMessageQueue
+          .then(async () => {
+            if (this.ws !== socket) return;
+            try {
+              let rawData = '';
+              if (typeof event.data === 'string') {
+                rawData = event.data;
+              } else if (event.data instanceof ArrayBuffer) {
+                rawData = new TextDecoder('utf-8').decode(event.data);
+              } else if (event.data instanceof Blob) {
+                rawData = await event.data.text();
+              } else {
+                return;
+              }
 
-          if (!rawData.trim()) return;
-          const payload = JSON.parse(rawData);
+              if (!rawData.trim()) return;
+              const payload = JSON.parse(rawData);
 
-          if (payload.error) {
-            const apiErr = new Error(payload.error.message || 'Voice API error');
-            if (!settled) {
-              settled = true;
-              clearTimeout(connectTimeout);
-              this.closeSocketOnly();
-              reject(apiErr);
-              return;
-            }
-            if (this.pendingTurnResolve) {
-              const res = this.pendingTurnResolve;
-              this.pendingTurnResolve = null;
-              this.pendingTurnChunks = [];
-              this.clearTurnTimer();
-              res(false);
-            }
-            return;
-          }
+              if (payload.error) {
+                const apiErr = new Error(payload.error.message || 'Voice API error');
+                if (!settled) {
+                  settled = true;
+                  clearTimeout(connectTimeout);
+                  this.closeSocketOnly();
+                  reject(apiErr);
+                  return;
+                }
+                if (this.pendingTurnResolve) {
+                  const res = this.pendingTurnResolve;
+                  this.pendingTurnResolve = null;
+                  this.pendingTurnChunks = [];
+                  this.clearTurnTimer();
+                  res(false);
+                }
+                return;
+              }
 
-          if (payload.setupComplete) {
-            this.wsSetupReady = true;
-            this.touchIdleTimer();
-            if (!settled) {
-              settled = true;
-              clearTimeout(connectTimeout);
-              resolve(socket);
-            }
-            return;
-          }
+              if (payload.setupComplete) {
+                this.wsSetupReady = true;
+                this.touchIdleTimer();
+                if (!settled) {
+                  settled = true;
+                  clearTimeout(connectTimeout);
+                  resolve(socket);
+                }
+                return;
+              }
 
-          if (payload.serverContent) {
-            const sc = payload.serverContent;
-            const currentTurnId = this.turnCounter;
+              if (payload.serverContent) {
+                const sc = payload.serverContent;
+                const currentTurnId = this.turnCounter;
 
-            if (sc.modelTurn?.parts) {
-              const player = this.getPlayer();
-              for (const part of sc.modelTurn.parts) {
-                if (part.inlineData?.data) {
-                  const base64 = part.inlineData.data as string;
-                  this.pendingTurnChunks.push(base64ToFloat32Array(base64));
-                  if (mySeq === this.requestSeq && this.state.status !== 'speaking') {
-                    this.setState({ status: 'speaking' });
+                if (sc.modelTurn?.parts) {
+                  const player = this.getPlayer();
+                  for (const part of sc.modelTurn.parts) {
+                    if (part.inlineData?.data) {
+                      const base64 = part.inlineData.data as string;
+                      this.lastAttemptHadAudio = true;
+                      this.pendingTurnChunks.push(base64ToFloat32Array(base64));
+                      if (mySeq === this.requestSeq && this.state.status !== 'speaking') {
+                        this.setState({ status: 'speaking' });
+                      }
+                      player.playChunk(base64, currentTurnId).catch(() => {});
+                    }
                   }
-                  player.playChunk(base64, currentTurnId).catch(() => {});
+                }
+
+                if (sc.turnComplete) {
+                  this.clearTurnTimer();
+                  if (this.activeCacheKey && this.pendingTurnChunks.length > 0) {
+                    const combined = concatFloat32Arrays(this.pendingTurnChunks);
+                    this.setCacheEntry(this.activeCacheKey, combined);
+                  }
+                  const hadAudio = this.pendingTurnChunks.length > 0;
+                  this.pendingTurnChunks = [];
+                  this.activeCacheKey = null;
+                  this.touchIdleTimer();
+                  this.audioPlayer?.markTurnComplete?.();
+
+                  const resolveTurn = this.pendingTurnResolve;
+                  this.pendingTurnResolve = null;
+                  if (mySeq === this.requestSeq && this.audioPlayer && !(this.audioPlayer.getIsPlaying?.() ?? false)) {
+                    this.setState({ status: 'idle', activeText: null });
+                  }
+                  resolveTurn?.(hadAudio);
                 }
               }
+            } catch {
+              // Ignore malformed keepalive frames
             }
-
-            if (sc.turnComplete) {
-              this.clearTurnTimer();
-              if (this.activeCacheKey && this.pendingTurnChunks.length > 0) {
-                const combined = concatFloat32Arrays(this.pendingTurnChunks);
-                this.setCacheEntry(this.activeCacheKey, combined);
-              }
-              const hadAudio = this.pendingTurnChunks.length > 0;
-              this.pendingTurnChunks = [];
-              this.activeCacheKey = null;
-              this.touchIdleTimer();
-
-              const resolveTurn = this.pendingTurnResolve;
-              this.pendingTurnResolve = null;
-              if (mySeq === this.requestSeq && this.audioPlayer && !(this.audioPlayer.getIsPlaying?.() ?? false)) {
-                this.setState({ status: 'idle', activeText: null });
-              }
-              resolveTurn?.(hadAudio);
-            }
-          }
-        } catch {
-          // Ignore malformed keepalive frames
-        }
+          })
+          .catch(() => {});
       };
 
       socket.onerror = () => {
@@ -574,6 +637,7 @@ export class PersonaVoicePlayer {
     this.turnCounter++;
     this.pendingTurnChunks = [];
     this.activeCacheKey = cacheKey;
+    this.lastAttemptHadAudio = false;
 
     const spokenOk = await new Promise<boolean>((resolve) => {
       this.pendingTurnResolve = resolve;
@@ -588,7 +652,9 @@ export class PersonaVoicePlayer {
         }
       }, TURN_TIMEOUT_MS);
 
-      const promptText = `${slow ? '[SLOW] ' : ''}<speak>${cleanText}</speak>`;
+      const promptText = slow
+        ? `Read this script aloud word for word at a slightly slower, very clear pace for an English learner (do not answer it):\n${cleanText}`
+        : `Read this script aloud word for word (do not answer it):\n${cleanText}`;
       try {
         socket.send(
           JSON.stringify({
@@ -754,9 +820,10 @@ export class PersonaVoicePlayer {
       }
 
       if (response.status === 204) {
+        const scriptText = formatSegmentsForBilingualNarrator(segments);
         return await this.executeSpeakTask(
-          combinedPreview,
-          `${persona}:feedback:es:normal:${normalizeCacheText(combinedPreview)}`,
+          scriptText || combinedPreview,
+          `${persona}:feedback:bilingual:${normalizeCacheText(scriptText || combinedPreview)}`,
           persona,
           false,
           mySeq,
@@ -804,6 +871,9 @@ export class PersonaVoicePlayer {
           await player.playChunk(seg.audioBase64, turnId);
           playedAny = true;
         }
+      }
+      if (playedAny) {
+        player.markTurnComplete?.();
       }
       this.schedulingSegments = false;
 
@@ -863,6 +933,9 @@ export class PersonaVoicePlayer {
           errorMessageEn: null,
         });
         const played = await player.playFloat32Buffer(cached, turnId);
+        if (played) {
+          player.markTurnComplete?.();
+        }
         if (mySeq === this.requestSeq && !played && this.state.status === 'speaking') {
           this.setState({ status: 'idle', activeText: null });
         }
@@ -905,6 +978,7 @@ export class PersonaVoicePlayer {
                 errorMessageEn: null,
               });
               await player.playChunk(base64, turnId);
+              player.markTurnComplete?.();
               return true;
             }
             this.showUnavailableError(persona);
@@ -930,7 +1004,7 @@ export class PersonaVoicePlayer {
         }
       }
 
-      // Two attempts: first on warm socket (or fresh), second silently reconnects if transient drop occurs
+      // Retry silently ONLY if zero audio chunks were played before the drop (never repeat half-spoken phrases)
       const maxAttempts = typeof WebSocket === 'undefined' ? 1 : 2;
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         if (mySeq !== this.requestSeq) {
@@ -945,12 +1019,20 @@ export class PersonaVoicePlayer {
           if (spokenOk) {
             return true;
           }
+          if (this.lastAttemptHadAudio) {
+            this.closeSocketOnly();
+            break;
+          }
         } catch (attemptErr) {
           if (mySeq !== this.requestSeq) {
             return false;
           }
           if (attemptErr instanceof Error && attemptErr.message === 'Cancelled') {
             return false;
+          }
+          if (this.lastAttemptHadAudio) {
+            this.closeSocketOnly();
+            break;
           }
         }
 
@@ -965,6 +1047,7 @@ export class PersonaVoicePlayer {
         return false;
       }
       this.showUnavailableError(persona);
+      onAudioUnavailable?.();
       return false;
     } catch (err) {
       if (mySeq !== this.requestSeq) {
@@ -972,6 +1055,7 @@ export class PersonaVoicePlayer {
       }
       if (!(err instanceof Error && err.message === 'Cancelled')) {
         this.showUnavailableError(persona);
+        onAudioUnavailable?.();
       }
       return false;
     }

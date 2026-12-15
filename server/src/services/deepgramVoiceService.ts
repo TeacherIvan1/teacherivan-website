@@ -431,6 +431,23 @@ export async function synthesizeDeepgramSegment(
   }
 }
 
+const EMMA_BRIDGE_VOICES = new Set(['sulafat', 'vindemiatrix', 'leda', 'aoede']);
+
+export function resolveBridgePersona(message: { persona?: unknown; voice?: unknown }): TutorPersonaId {
+  if (typeof message?.persona === 'string') {
+    const p = message.persona.trim().toLowerCase();
+    if (p === 'emma') return 'emma';
+    if (p === 'teacher-ivan' || p === 'ivan') return 'teacher-ivan';
+  }
+  if (typeof message?.voice === 'string') {
+    const v = message.voice.trim().toLowerCase();
+    if (EMMA_BRIDGE_VOICES.has(v)) {
+      return 'emma';
+    }
+  }
+  return 'teacher-ivan';
+}
+
 export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): void {
   const key = process.env.DEEPGRAM_API_KEY!.trim();
   const coachingKey = process.env.GEMINI_API_KEY;
@@ -1108,7 +1125,7 @@ export function startDeepgramVoiceSession(client: WebSocket, history: Turn[]): v
       if (!configured && message?.type === 'setup' && typeof message.instruction === 'string') {
         lastActivityAt = Date.now();
         instruction = compactVoiceInstruction(message.instruction);
-        voice = message.voice === 'Aoede' ? 'emma' : 'teacher-ivan';
+        voice = resolveBridgePersona(message);
         configured = true;
         // Pre-warm Deepgram STT WebSocket & production voice budget cache in parallel on setup
         void readVoiceBudget().catch(() => {});

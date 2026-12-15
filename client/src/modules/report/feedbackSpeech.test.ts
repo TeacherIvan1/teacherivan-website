@@ -5,7 +5,13 @@ import {
   buildRetryFeedbackSpeechSegments,
   resolveExplicitFeedbackLanguage,
 } from './feedbackSpeech';
-import { PersonaVoicePlayer, type PersonaVoiceAudioSink } from '../audio/personaVoicePlayer';
+import {
+  formatSegmentsForBilingualNarrator,
+  getPersonaVoiceName,
+  PERSONA_VOICE_CONFIG,
+  PersonaVoicePlayer,
+  type PersonaVoiceAudioSink,
+} from '../audio/personaVoicePlayer';
 import type { SessionReport } from './types';
 
 function makeSampleReport(overrides: Partial<SessionReport> = {}): SessionReport {
@@ -230,4 +236,45 @@ test('PersonaVoicePlayer.speakSegments aborts superseded flight cleanly when int
   assert.strictEqual(secondOk, true);
   assert.strictEqual(abortCount, 1);
   assert.deepStrictEqual(sink.playedChunks.map((c) => c.base64), ['second-click-audio']);
+});
+
+test('PersonaVoicePlayer resolves verified character voices and preserves single-engine bilingual order without silent replay', async () => {
+  assert.strictEqual(PERSONA_VOICE_CONFIG['teacher-ivan'].voiceName, 'Achird');
+  assert.strictEqual(PERSONA_VOICE_CONFIG.emma.voiceName, 'Sulafat');
+  assert.strictEqual(getPersonaVoiceName('teacher-ivan'), 'Achird');
+  assert.strictEqual(getPersonaVoiceName('emma'), 'Sulafat');
+
+  const combined = formatSegmentsForBilingualNarrator([
+    { text: 'Dijiste:', language: 'es' },
+    { text: 'I am agree.', language: 'en' },
+    { text: 'Mejor:', language: 'es' },
+    { text: 'I agree.', language: 'en' },
+    { text: 'En inglés, agree ya es un verbo.', language: 'es' },
+  ]);
+  assert.strictEqual(
+    combined,
+    'Dijiste: "I am agree." Mejor: "I agree." En inglés, agree ya es un verbo.',
+  );
+
+  // Never fall back to a second engine mid-response when Deepgram returns 503
+  let speakFetchCalls = 0;
+  let unavailableCount = 0;
+  const sink = createFakeAudioSink();
+  const isolated = new PersonaVoicePlayer({
+    audioPlayer: sink,
+    requestConsent: async () => true,
+    fetchImpl: async () => {
+      speakFetchCalls++;
+      return new Response(JSON.stringify({ code: 'VOICE_UNAVAILABLE' }), { status: 503 });
+    },
+  });
+  const ok = await isolated.speakSegments(
+    [{ text: 'Buen intento.', language: 'es' }],
+    'emma',
+    { onAudioUnavailable: () => { unavailableCount++; } },
+  );
+  assert.strictEqual(ok, false);
+  assert.strictEqual(speakFetchCalls, 1);
+  assert.strictEqual(unavailableCount, 1);
+  assert.strictEqual(sink.playedChunks.length, 0);
 });
