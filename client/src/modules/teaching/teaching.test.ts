@@ -354,7 +354,7 @@ describe('New Curriculum Scenarios (Daily Routine & Scholarship Interview)', () 
       fluencyPrompt.includes('Yes, please, but could you bring it after eight?'),
       'Hotel prompt must respect specific time constraints without over-correcting',
     );
-    assert.ok(fluencyPrompt.length <= 4800, `Prompt length (${fluencyPrompt.length}) must fit Deepgram cap (4800)`);
+    assert.ok(fluencyPrompt.length <= 4800, `Prompt length (${fluencyPrompt.length}) must fit compact system prompt budget (4800)`);
 
     const coachingPrompt = buildSystemInstruction({
       level: 'intermediate',

@@ -216,8 +216,8 @@ export const LegalModal: React.FC = () => {
                 <li>
                   <strong>{isEs ? 'Procesamiento de Voz en Tiempo Real:' : 'Real-Time Voice Processing:'}</strong>{' '}
                   {isEs
-                    ? 'Con tu permiso explícito, Deepgram puede recibir el audio para transcribirlo y el texto de las respuestas para darles voz. Google Gemini recibe las transcripciones y el texto de ejercicios u objetivos para generar respuestas, actividades y reportes. En algunas prácticas Google también procesa el audio directamente. Los servicios gratuitos de Google pueden usar el contenido para mejorar sus productos y someterlo a revisión humana. Evita compartir información personal o sensible. Teacher Ivan no guarda grabaciones de audio.'
-                    : 'With your explicit permission, Deepgram may receive audio for transcription and reply text to generate speech. Google Gemini receives transcripts and exercise text or goals to generate replies, activities, and reports. For some activities, Google also processes the audio directly. Google\'s unpaid services may use content to improve products and make it available for human review. Avoid sharing personal or sensitive information. Teacher Ivan does not store audio recordings.'}
+                    ? 'Con tu permiso explícito, Google Gemini procesa el audio de voz en tiempo real, las transcripciones y el texto de ejercicios u objetivos para sostener la conversación, generar actividades y preparar tus reportes. Evita compartir información personal o sensible. Teacher Ivan no guarda grabaciones de audio.'
+                    : 'With your explicit permission, Google Gemini processes real-time voice audio, transcripts, and exercise text or goals to run conversations, generate activities, and prepare reports. Avoid sharing personal or sensitive information. Teacher Ivan does not store audio recordings.'}
                 </li>
               </ul>
             </div>

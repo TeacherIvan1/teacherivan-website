@@ -8,8 +8,8 @@ export interface EphemeralTokenPayload {
   expireTime: string;
   newSessionExpireTime: string;
   model: string;
+  provider?: 'gemini-live';
   mintedAt: string;
-  resume?: string;
 }
 
 export interface TokenResponse {
@@ -19,45 +19,26 @@ export interface TokenResponse {
   message?: string;
 }
 
+export type TokenFetchImpl = (input: string, init: RequestInit) => Promise<Response>;
+
 /**
- * Service to request a short-lived single-use ephemeral token from the Express backend.
- * The backend signs and provisions the token using its server-side GEMINI_API_KEY.
+ * Requests a short-lived single-use ephemeral token from the Express backend.
+ * The backend signs and provisions the token using its server-side GEMINI_API_KEY
+ * and enforces the centralized Gemini Live model.
  */
 export async function requestEphemeralToken(
-  model?: string,
   purpose: 'conversation' | 'lesson_voice' = 'conversation',
-  resume?: string
+  fetchImpl: TokenFetchImpl = aiFetch
 ): Promise<EphemeralTokenPayload> {
-  if (purpose === 'conversation') {
-    const bridge = await aiFetch('/api/voice/session', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout?.(20000),
-      body: JSON.stringify({ resume }),
-    });
-    if (![204, 404].includes(bridge.status)) {
-      const data = await bridge.json().catch(() => null);
-      if (!bridge.ok || typeof data?.token !== 'string') {
-        const error = new Error('Voice session unavailable');
-        error.name = data?.code || 'VOICE_UNAVAILABLE';
-        throw error;
-      }
-      return {
-        token: `bridge:${data.token}`, model: 'deepgram', resume: data.resume,
-        mintedAt: new Date().toISOString(), expireTime: data.expires, newSessionExpireTime: data.expires,
-      };
-    }
-    if (resume) throw new Error('Voice session expired');
-  }
   const url = getApiUrl('/api/token');
 
-  const response = await aiFetch(url, {
+  const response = await fetchImpl(url, {
     method: 'POST',
     signal: AbortSignal.timeout?.(20000),
     headers: {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      model,
       purpose,
     }),
   });

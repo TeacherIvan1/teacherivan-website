@@ -28,9 +28,6 @@ try {
       } else if (url.pathname === '/api/auth/me') {
         status = signedIn ? 200 : 401;
         json = signedIn ? { user: profile } : {};
-      } else if (url.pathname === '/api/voice/session') {
-        await route.fulfill({ status: 204 });
-        return;
       } else if (url.pathname === '/api/token') {
         tokenCalls++;
         assert.equal(route.request().headers()['x-ai-consent'], 'teacher-ivan-ai-v2');

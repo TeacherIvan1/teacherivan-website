@@ -14,8 +14,8 @@ import bookingRouter from './routes/bookings.js';
 import curriculumRouter from './routes/curriculum.js';
 import sheetsRouter from './routes/sheets.js';
 import notificationsRouter from './routes/notifications.js';
-import voiceRouter, { attachVoiceStream, getVoiceCapacityStats } from './routes/voice.js';
 import privacyRouter from './routes/privacy.js';
+import { GEMINI_LIVE_PROVIDER, GEMINI_LIVE_VOICES, getGeminiLiveModel } from './config/geminiLiveConfig.js';
 import { userStore } from './services/userStore.js';
 import { bookingStore } from './services/bookingStore.js';
 import { googleDbService } from './services/googleDbService.js';
@@ -225,7 +225,6 @@ app.use('/api/token', optionalAuth, tokenLimiter);
 
 // Routes
 app.use('/api/token', requireMobileAiAccess, tokenRouter);
-app.use('/api/voice', requireMobileAiAccess, voiceRouter);
 app.use('/api/report', requireMobileAiAccess, reportRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/bookings', bookingRouter);
@@ -353,8 +352,9 @@ app.get('/api/health', (_req, res) => {
     timestamp: new Date().toISOString(),
     uptime: Math.floor(process.uptime()),
     apiKeyConfigured: hasKey,
-    defaultModel: process.env.GEMINI_LIVE_MODEL || 'gemini-2.5-flash-native-audio-latest',
-    voiceCoachModel: process.env.GEMINI_TUTOR_MODEL || 'gemini-3.5-flash-lite',
+    voiceProvider: GEMINI_LIVE_PROVIDER,
+    defaultModel: getGeminiLiveModel(),
+    voices: GEMINI_LIVE_VOICES,
     publicApiUrl: process.env.PUBLIC_API_URL?.trim() || 'https://teacherivan-website.onrender.com',
     googleAuthConfigured: Boolean(process.env.GOOGLE_CLIENT_ID),
     mobileAiEnabled: process.env.MOBILE_AI_ENABLED === 'true',
@@ -364,7 +364,6 @@ app.get('/api/health', (_req, res) => {
     googleDbDetails: googleDbService.getStatus(),
     googleMeetStatus: getGoogleMeetProvisionStatus(),
     backupStatus: getRemoteBackupStatus(),
-    voiceCapacity: getVoiceCapacityStats(),
     userCount: userStore.getAllUsers().length,
     bookingCount: bookingStore.getAllBookings().length,
   });
@@ -404,4 +403,3 @@ const httpServer = app.listen(port, () => {
     console.warn('[Google Database] Startup sync notice:', err);
   });
 });
-attachVoiceStream(httpServer, allowedOrigins);

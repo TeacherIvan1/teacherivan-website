@@ -136,28 +136,98 @@ test('buildFeedbackSpeechSegments separates Spanish explanations and English exa
   );
 });
 
-test('PersonaVoicePlayer.speakSegments preserves order, handles interruption, and preserves text on provider failure', async () => {
+interface FakeSocketHandle {
+  sent: string[];
+  onmessage: ((ev: { data: unknown }) => void) | null;
+}
+
+function createMockLiveSocketFactory(options: {
+  onTurn?: (socket: FakeSocketHandle, promptText: string) => void;
+  failOnOpen?: boolean;
+}) {
+  const created: FakeSocketHandle[] = [];
+  class MockLiveSocket implements FakeSocketHandle {
+    public readyState = 0;
+    public binaryType = 'arraybuffer';
+    public sent: string[] = [];
+    public onopen: (() => void) | null = null;
+    public onmessage: ((ev: { data: unknown }) => void) | null = null;
+    public onerror: (() => void) | null = null;
+    public onclose: (() => void) | null = null;
+    constructor(public readonly url: string) {
+      created.push(this);
+      setTimeout(() => {
+        if (options.failOnOpen) {
+          this.readyState = 3;
+          this.onerror?.();
+          this.onclose?.();
+          return;
+        }
+        this.readyState = 1;
+        this.onopen?.();
+      }, 2);
+    }
+    send(raw: string) {
+      this.sent.push(raw);
+      const parsed = JSON.parse(raw) as {
+        setup?: unknown;
+        clientContent?: { turns?: Array<{ parts?: Array<{ text?: string }> }> };
+      };
+      if (parsed.setup) {
+        setTimeout(() => {
+          this.onmessage?.({ data: JSON.stringify({ setupComplete: {} }) });
+        }, 2);
+      } else if (parsed.clientContent) {
+        const text = parsed.clientContent.turns?.[0]?.parts?.[0]?.text ?? '';
+        options.onTurn?.(this, text);
+      }
+    }
+    close() {
+      this.readyState = 3;
+      this.onclose?.();
+    }
+  }
+  return {
+    created,
+    createWebSocket: (url: string) => new MockLiveSocket(url) as unknown as WebSocket,
+  };
+}
+
+function makeTestToken() {
+  return {
+    token: 'auth_tokens/test-lesson-voice',
+    expireTime: '2026-12-22T20:00:00.000Z',
+    newSessionExpireTime: '2026-12-22T19:32:00.000Z',
+    model: 'gemini-live-1',
+    provider: 'gemini-live' as const,
+    mintedAt: '2026-12-22T19:30:00.000Z',
+  };
+}
+
+test('PersonaVoicePlayer.speakSegments uses Gemini Live 1 with thinkingLevel MINIMAL, preserves order, and handles interruption', async () => {
   const sink = createFakeAudioSink();
-  let requestIndex = 0;
+  let capturedPrompt = '';
+  const mockWs = createMockLiveSocketFactory({
+    onTurn: (socket, promptText) => {
+      capturedPrompt = promptText;
+      setTimeout(() => {
+        socket.onmessage?.({
+          data: JSON.stringify({
+            serverContent: {
+              modelTurn: { parts: [{ inlineData: { data: 'AAABAA==' } }] },
+              turnComplete: true,
+            },
+          }),
+        });
+      }, 2);
+    },
+  });
+
   const player = new PersonaVoicePlayer({
     audioPlayer: sink,
     requestConsent: async () => true,
-    fetchImpl: async (_url, init) => {
-      requestIndex++;
-      const parsed = JSON.parse(String(init.body || '{}')) as { persona: string; segments: Array<{ language: string }> };
-      assert.strictEqual(parsed.persona, 'emma');
-      return new Response(
-        JSON.stringify({
-          persona: 'emma',
-          segments: parsed.segments.map((seg, i) => ({
-            language: seg.language,
-            model: seg.language === 'es' ? 'aura-2-estrella-es' : 'aura-2-vesta-en',
-            audioBase64: `chunk-${requestIndex}-${i}-${seg.language}`,
-          })),
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      );
-    },
+    requestToken: async () => makeTestToken(),
+    createWebSocket: mockWs.createWebSocket,
   });
 
   const ok = await player.speakSegments(
@@ -169,76 +239,74 @@ test('PersonaVoicePlayer.speakSegments preserves order, handles interruption, an
     'emma',
   );
   assert.strictEqual(ok, true);
-  assert.deepStrictEqual(
-    sink.playedChunks.map((c) => c.base64),
-    ['chunk-1-0-es', 'chunk-1-1-en', 'chunk-1-2-es'],
-  );
+  assert.ok(capturedPrompt.includes('Dijiste: "I am agree." Mejor usa I agree.'));
+  assert.strictEqual(sink.playedChunks.length, 1);
+
+  const setupFrame = JSON.parse(mockWs.created[0].sent[0]) as {
+    setup: {
+      model: string;
+      generationConfig: {
+        thinkingConfig?: { thinkingLevel?: string; thinkingBudget?: number };
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: string } } };
+      };
+    };
+  };
+  assert.strictEqual(setupFrame.setup.model, 'models/gemini-live-1');
+  assert.strictEqual(setupFrame.setup.generationConfig.thinkingConfig?.thinkingLevel, 'MINIMAL');
+  assert.strictEqual(setupFrame.setup.generationConfig.thinkingConfig?.thinkingBudget, undefined);
+  assert.strictEqual(setupFrame.setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Sulafat');
 
   // Explicit interruption/stop increments interrupt counter and clears state cleanly
   player.stop();
   assert.ok(sink.interruptedCount >= 2);
   assert.strictEqual(player.getState().status, 'idle');
-
-  // Provider 503 failure returns false safely without throwing and signals callback
-  let unavailableTriggered = false;
-  const failingPlayer = new PersonaVoicePlayer({
-    audioPlayer: sink,
-    requestConsent: async () => true,
-    fetchImpl: async () => new Response(JSON.stringify({ code: 'VOICE_UNAVAILABLE' }), { status: 503 }),
-  });
-  const failResult = await failingPlayer.speakSegments(
-    [{ text: 'Buen intento.', language: 'es' }],
-    'teacher-ivan',
-    { onAudioUnavailable: () => { unavailableTriggered = true; } },
-  );
-  assert.strictEqual(failResult, false);
-  assert.strictEqual(unavailableTriggered, true);
-  assert.strictEqual(failingPlayer.getState().status, 'error');
+  player.disconnect();
 });
 
-test('PersonaVoicePlayer.speakSegments aborts superseded flight cleanly when interrupted by a second click', async () => {
+test('PersonaVoicePlayer.speakSegments cancels superseded flight cleanly when interrupted by a second click', async () => {
   const sink = createFakeAudioSink();
-  let abortCount = 0;
-  let callNum = 0;
-  const player = new PersonaVoicePlayer({
-    audioPlayer: sink,
-    requestConsent: async () => true,
-    fetchImpl: (_url, init) => {
-      callNum++;
-      const current = callNum;
-      return new Promise<Response>((resolve, reject) => {
-        if (current === 1) {
-          init.signal?.addEventListener('abort', () => {
-            abortCount++;
-            reject(new Error('Aborted'));
-          });
-          return;
-        }
-        resolve(
-          new Response(
-            JSON.stringify({
-              persona: 'teacher-ivan',
-              segments: [{ language: 'en', model: 'aura-2-aries-en', audioBase64: 'second-click-audio' }],
-            }),
-            { status: 200 },
-          ),
-        );
-      });
+  let turnNum = 0;
+  const mockWs = createMockLiveSocketFactory({
+    onTurn: (socket, promptText) => {
+      turnNum++;
+      if (turnNum === 1) {
+        // Leave first turn hanging so second click supersedes it
+        return;
+      }
+      setTimeout(() => {
+        socket.onmessage?.({
+          data: JSON.stringify({
+            serverContent: {
+              modelTurn: {
+                parts: [{ inlineData: { data: promptText.includes('Second clip') ? 'AAACAA==' : 'AAAA' } }],
+              },
+              turnComplete: true,
+            },
+          }),
+        });
+      }, 2);
     },
   });
 
+  const player = new PersonaVoicePlayer({
+    audioPlayer: sink,
+    requestConsent: async () => true,
+    requestToken: async () => makeTestToken(),
+    createWebSocket: mockWs.createWebSocket,
+  });
+
   const firstPromise = player.speakSegments([{ text: 'First clip', language: 'en' }], 'teacher-ivan');
-  await new Promise((r) => setTimeout(r, 10));
+  await new Promise((r) => setTimeout(r, 15));
   const secondPromise = player.speakSegments([{ text: 'Second clip', language: 'en' }], 'teacher-ivan');
 
   const [firstOk, secondOk] = await Promise.all([firstPromise, secondPromise]);
   assert.strictEqual(firstOk, false);
   assert.strictEqual(secondOk, true);
-  assert.strictEqual(abortCount, 1);
-  assert.deepStrictEqual(sink.playedChunks.map((c) => c.base64), ['second-click-audio']);
+  assert.deepStrictEqual(sink.playedChunks.map((c) => c.base64), ['AAACAA==']);
+  player.disconnect();
 });
 
-test('PersonaVoicePlayer resolves verified character voices and preserves single-engine bilingual order without silent replay', async () => {
+test('PersonaVoicePlayer resolves verified character voices and surfaces recoverable error with no fallback provider', async () => {
   assert.strictEqual(PERSONA_VOICE_CONFIG['teacher-ivan'].voiceName, 'Achird');
   assert.strictEqual(PERSONA_VOICE_CONFIG.emma.voiceName, 'Sulafat');
   assert.strictEqual(getPersonaVoiceName('teacher-ivan'), 'Achird');
@@ -256,25 +324,26 @@ test('PersonaVoicePlayer resolves verified character voices and preserves single
     'Dijiste: "I am agree." Mejor: "I agree." En inglés, agree ya es un verbo.',
   );
 
-  // Never fall back to a second engine mid-response when Deepgram returns 503
-  let speakFetchCalls = 0;
   let unavailableCount = 0;
+  let tokenAttempts = 0;
   const sink = createFakeAudioSink();
-  const isolated = new PersonaVoicePlayer({
+  const failingPlayer = new PersonaVoicePlayer({
     audioPlayer: sink,
     requestConsent: async () => true,
-    fetchImpl: async () => {
-      speakFetchCalls++;
-      return new Response(JSON.stringify({ code: 'VOICE_UNAVAILABLE' }), { status: 503 });
+    requestToken: async () => {
+      tokenAttempts++;
+      throw new Error('Gemini unavailable');
     },
   });
-  const ok = await isolated.speakSegments(
+  const ok = await failingPlayer.speakSegments(
     [{ text: 'Buen intento.', language: 'es' }],
     'emma',
     { onAudioUnavailable: () => { unavailableCount++; } },
   );
   assert.strictEqual(ok, false);
-  assert.strictEqual(speakFetchCalls, 1);
+  assert.ok(tokenAttempts >= 1);
   assert.strictEqual(unavailableCount, 1);
   assert.strictEqual(sink.playedChunks.length, 0);
+  assert.strictEqual(failingPlayer.getState().status, 'error');
+  failingPlayer.disconnect();
 });

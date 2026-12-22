@@ -28,10 +28,10 @@ Shared engineering guide and coordination rules for all AI coding agents (**Anti
 - **Note on untracked root directories**: Several unrelated local prototype folders in the workspace root (`Maxwell-project/`, `bolivar-reel/`, `fielding-website/`, `witt-platform/`, etc.) are untracked and outside this project's scope. Do not modify or stage them unless explicitly asked.
 
 ### Core Voice & Security Rules (Non-Negotiable)
-1. **Voice Providers**: The signed-in Voice Lab uses the opt-in Deepgram bridge when `DEEPGRAM_API_KEY` is configured. It reuses the 16 kHz microphone and 24 kHz player. Guest diagnoses and lesson pronunciation retain Gemini Live native audio. See [Deepgram Voice Lab](docs/deepgram-voice-lab.md).
+1. **Voice Providers**: Google Gemini Live (`gemini-live-1` via Google AI Studio Gemini Developer API) is the sole conversational and lesson voice provider for Teacher Ivan (`Achird`) and Emma (`Sulafat`). It uses server-minted single-use ephemeral tokens (`uses: 1`) from `POST /api/token`, the 16 kHz microphone worklet, and the 24 kHz audio player with barge-in support. Do not add separate STT/TTS providers or automatic fallback providers.
 2. **Official Docs First**: Verify current official Gemini Live API documentation before changing model names, audio formats, or `@google/genai` SDK methods.
 3. **Server-Side Key Isolation**: `GEMINI_API_KEY`, `JWT_SECRET`, Google service account credentials, and SMTP secrets live **only** in `.env` / `server/.env` or Render environment variables. Never commit `.env` or expose keys in `client/`. The browser receives short-lived single-use tokens (`uses: 1`) from `POST /api/token`.
-4. **Paid Services**: Deepgram is authorized for the Voice Lab with a server-enforced monthly budget. Additional paid services or billing dependencies require separate authorization.
+4. **Paid Services**: Additional paid services or billing dependencies require separate authorization.
 
 ---
 

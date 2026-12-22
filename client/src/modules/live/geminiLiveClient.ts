@@ -30,9 +30,13 @@ export const GEMINI_LIVE_VAD_CONFIG = {
   disabled: false,
   startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
   endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
-  prefixPaddingMs: 200,
-  silenceDurationMs: 1500,
+  prefixPaddingMs: 250,
+  silenceDurationMs: 1600,
 } as const;
+
+export const GEMINI_LIVE_THINKING_LEVEL = 'LOW' as const;
+
+export type GeminiWebSocketFactory = (url: string) => WebSocket;
 
 export class GeminiLiveClient {
   private ws: WebSocket | null = null;
@@ -40,11 +44,16 @@ export class GeminiLiveClient {
   private isSetupDone: boolean = false;
   private isConnecting: boolean = false;
   private callbacks: GeminiLiveCallbacks = {};
-  private connectionTimeoutId: number | null = null;
+  private connectionTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private currentTurnId: number = 0;
   private isInterrupted: boolean = false;
   private currentSessionId: number = 0;
   private messageQueue: Promise<void> = Promise.resolve();
+  private readonly createWebSocket: GeminiWebSocketFactory;
+
+  constructor(createWebSocket: GeminiWebSocketFactory = (url) => new WebSocket(url)) {
+    this.createWebSocket = createWebSocket;
+  }
 
   /**
    * Connects to the Gemini Live API WebSocket endpoint using an ephemeral token.
@@ -101,7 +110,7 @@ export class GeminiLiveClient {
       };
 
       // 10-second timeout guard
-      this.connectionTimeoutId = window.setTimeout(() => {
+      this.connectionTimeoutId = setTimeout(() => {
         if (sessionId !== this.currentSessionId) return;
         const timeoutError = new Error(
           'Connection timed out after 10 seconds. The Live API WebSocket did not complete the setup handshake. Please retry.'
@@ -112,7 +121,7 @@ export class GeminiLiveClient {
       }, 10000);
 
       try {
-        this.ws = new WebSocket(url);
+        this.ws = this.createWebSocket(url);
         // Important: set binaryType so incoming binary packets can be converted via ArrayBuffer
         this.ws.binaryType = 'arraybuffer';
       } catch (err: unknown) {
@@ -145,7 +154,7 @@ export class GeminiLiveClient {
                 },
               },
               thinkingConfig: {
-                thinkingBudget: 0,
+                thinkingLevel: GEMINI_LIVE_THINKING_LEVEL,
               },
             },
             systemInstruction: {
@@ -218,12 +227,10 @@ export class GeminiLiveClient {
 
     const audioMessage = {
       realtimeInput: {
-        mediaChunks: [
-          {
-            mimeType: 'audio/pcm;rate=16000',
-            data: pcmBase64,
-          },
-        ],
+        audio: {
+          mimeType: 'audio/pcm;rate=16000',
+          data: pcmBase64,
+        },
       },
     };
 
@@ -437,7 +444,7 @@ export class GeminiLiveClient {
 
   private clearTimeout(): void {
     if (this.connectionTimeoutId !== null) {
-      window.clearTimeout(this.connectionTimeoutId);
+      clearTimeout(this.connectionTimeoutId);
       this.connectionTimeoutId = null;
     }
   }

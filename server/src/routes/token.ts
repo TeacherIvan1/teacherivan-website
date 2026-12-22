@@ -51,7 +51,6 @@ router.get('/quota', optionalAuth, (req: AuthenticatedRequest, res: Response) =>
  */
 async function handleTokenRequest(req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
-    const requestedModel = (req.body?.model || req.query?.model) as string | undefined;
     const purpose = ((req.body?.purpose || req.query?.purpose || 'conversation') as string).trim();
     const userIdOrEmail = req.user?.id;
 
@@ -99,7 +98,7 @@ async function handleTokenRequest(req: AuthenticatedRequest, res: Response): Pro
       }
     }
 
-    const tokenData = await mintEphemeralToken(requestedModel);
+    const tokenData = await mintEphemeralToken();
 
     res.status(200).json({
       success: true,

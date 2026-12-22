@@ -93,7 +93,7 @@ Open `server/.env` and insert your Gemini API Key:
 ```env
 GEMINI_API_KEY=AIzaSy...your_actual_key_here
 PORT=3001
-GEMINI_LIVE_MODEL=gemini-2.5-flash
+GEMINI_LIVE_MODEL=gemini-live-1
 ```
 
 > **Note:** If you run without a `GEMINI_API_KEY`, the server will start up normally and report the key as missing. When you click **Start Practice Session**, the UI will cleanly notify you with an error message instructing you to add your key to `.env`.

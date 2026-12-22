@@ -43,8 +43,8 @@ function appendSegment(
 
 /**
  * Builds ordered speech segments for a diagnostic/session report so Spanish
- * explanations use the Spanish Aura-2 voice while learner/corrected English
- * examples keep the English Aura-2 voice.
+ * explanations are marked in Spanish while learner/corrected English
+ * examples stay in English for Gemini Live bilingual narration.
  */
 export function buildFeedbackSpeechSegments(
   report: SessionReport,

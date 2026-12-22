@@ -10,8 +10,7 @@
     "test": "node scripts/run-tests.mjs",
     "google:calendar-auth": "node scripts/get-calendar-refresh-token.mjs",
     "db:backup": "tsx scripts/backup-db.mjs",
-    "db:verify-backup": "tsx scripts/backup-db.mjs --verify-only",
-    "voice:load-test": "node --import tsx scripts/load-test-voice.mjs"
+    "db:verify-backup": "tsx scripts/backup-db.mjs --verify-only"
   },
   "dependencies": {
     "@google/genai": "^2.29.1",
@@ -29,13 +28,11 @@
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
     "nodemailer": "^10.6.4",
-    "typescript": "^5.7.3",
-    "ws": "8.23.1"
+    "typescript": "^5.7.3"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.10",
     "@types/nodemailer": "^8.0.2",
-    "@types/ws": "^8.18.2",
     "tsx": "^4.19.2"
   }
 }

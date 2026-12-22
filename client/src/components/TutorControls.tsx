@@ -181,8 +181,8 @@ export const TutorControls: React.FC = () => {
             <div className="metric-item">
               <Cpu size={15} />
               <span>{t.tutorConsole.model}</span>
-              <span className="metric-value truncate max-w-[140px] sm:max-w-none" title={tokenInfo?.model || 'gemini-2.5-flash-native-audio-latest'}>
-                {tokenInfo?.model || 'gemini-2.5-flash-native-audio-latest'}
+              <span className="metric-value truncate max-w-[140px] sm:max-w-none" title={tokenInfo?.model || 'gemini-live-1'}>
+                {tokenInfo?.model || 'gemini-live-1'}
               </span>
             </div>
 

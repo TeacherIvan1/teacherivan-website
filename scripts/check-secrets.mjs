@@ -44,7 +44,7 @@ const FORBIDDEN_PATTERNS = [
   },
   {
     name: 'Hardcoded credential assignment',
-    regex: /\b(?:DEEPGRAM_API_KEY|GEMINI_API_KEY|GOOGLE_CLIENT_SECRET|SMTP_PASS|JWT_SECRET)\s*[:=]\s*['"][A-Za-z0-9_!@#$%^*./+-]{16,}['"]/,
+    regex: /\b(?:GEMINI_API_KEY|GOOGLE_CLIENT_SECRET|SMTP_PASS|JWT_SECRET|BACKUP_ENCRYPTION_KEY|RESEND_API_KEY)\s*[:=]\s*['"][A-Za-z0-9_!@#$%^*./+-]{16,}['"]/,
     ignoreIn: [/\.test\.[cm]?ts$/i],
   },
 ];

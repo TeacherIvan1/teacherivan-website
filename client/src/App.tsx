@@ -6,7 +6,6 @@ import { MobileVoiceCockpit } from './components/MobileVoiceCockpit';
 import { SessionReportPanel } from './components/SessionReportPanel';
 import { TeachingCard } from './components/TeachingCard';
 import { TokenInspector } from './components/TokenInspector';
-import { VoiceUsagePanel } from './components/VoiceUsagePanel';
 import { SessionFeed } from './components/SessionFeed';
 import { LiveDebugPanel } from './components/LiveDebugPanel';
 import { LatencyMetricsPanel } from './components/LatencyMetricsPanel';
@@ -307,7 +306,6 @@ export const App: React.FC = () => {
                         <div className="lg:col-span-5 flex flex-col gap-6">
                           <TeachingCard />
                           <TokenInspector />
-                          <VoiceUsagePanel />
                           <LiveDebugPanel />
                         </div>
                       </div>

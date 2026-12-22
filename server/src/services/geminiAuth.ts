@@ -1,14 +1,23 @@
 import { GoogleGenAI } from '@google/genai';
+import {
+  GEMINI_LIVE_PROVIDER,
+  GEMINI_LIVE_VOICES,
+  getGeminiLiveModel,
+  type GeminiLiveProvider,
+  type GeminiLiveVoices,
+} from '../config/geminiLiveConfig.js';
 
 export interface EphemeralTokenResult {
   token: string;
   expireTime: string;
   newSessionExpireTime: string;
   model: string;
+  provider: GeminiLiveProvider;
+  voices: GeminiLiveVoices;
   mintedAt: string;
 }
 
-export async function mintEphemeralToken(requestedModel?: string): Promise<EphemeralTokenResult> {
+export async function mintEphemeralToken(): Promise<EphemeralTokenResult> {
   const rawApiKey = process.env.GEMINI_API_KEY;
   const apiKey = rawApiKey ? rawApiKey.trim() : '';
 
@@ -18,7 +27,7 @@ export async function mintEphemeralToken(requestedModel?: string): Promise<Ephem
     );
   }
 
-  const model = requestedModel || process.env.GEMINI_LIVE_MODEL || 'gemini-2.5-flash-native-audio-latest';
+  const model = getGeminiLiveModel();
   const now = Date.now();
   // Valid for 30 minutes total session lifetime
   const expireTime = new Date(now + 30 * 60 * 1000).toISOString();
@@ -47,6 +56,8 @@ export async function mintEphemeralToken(requestedModel?: string): Promise<Ephem
         expireTime,
         newSessionExpireTime,
         model,
+        provider: GEMINI_LIVE_PROVIDER,
+        voices: GEMINI_LIVE_VOICES,
         mintedAt: new Date(now).toISOString(),
       };
     }
@@ -91,6 +102,8 @@ export async function mintEphemeralToken(requestedModel?: string): Promise<Ephem
     expireTime,
     newSessionExpireTime,
     model,
+    provider: GEMINI_LIVE_PROVIDER,
+    voices: GEMINI_LIVE_VOICES,
     mintedAt: new Date(now).toISOString(),
   };
 }

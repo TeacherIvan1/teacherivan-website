@@ -27,8 +27,8 @@ services:
         generateValue: true
       - key: GEMINI_API_KEY
         sync: false
-      - key: DEEPGRAM_API_KEY
-        sync: false
+      - key: GEMINI_LIVE_MODEL
+        value: gemini-live-1
       - key: GOOGLE_SHEET_ID
         sync: false
       - key: GOOGLE_SERVICE_ACCOUNT_EMAIL
@@ -45,8 +45,6 @@ services:
         sync: false
       - key: PUBLIC_API_URL
         sync: false
-      - key: GEMINI_TUTOR_MODEL
-        value: gemini-3.5-flash-lite
       - key: BACKUP_GIST_ID
         sync: false
       - key: BACKUP_GITHUB_TOKEN
@@ -57,12 +55,6 @@ services:
         sync: false
       - key: MOBILE_AI_ENABLED
         value: "true"
-      - key: VOICE_MONTHLY_BUDGET_USD
-        value: "25"
-      - key: MAX_CONCURRENT_VOICE_SESSIONS
-        value: "35"
-      - key: MAX_CONCURRENT_TTS_REQUESTS
-        value: "12"
       - key: EMAIL_FROM
         sync: false
       - key: SMTP_HOST

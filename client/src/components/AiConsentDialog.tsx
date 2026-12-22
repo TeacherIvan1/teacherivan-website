@@ -24,8 +24,8 @@ export function AiConsentDialog() {
       </h2>
       <p className="mt-3 text-sm leading-relaxed">
         {isEs
-          ? 'Si aceptas, Deepgram puede procesar tu audio para transcribirlo y dar voz a las respuestas. Google Gemini procesa las transcripciones y el texto de tus ejercicios u objetivos para generar respuestas y evaluaciones. En algunas prácticas, Google también procesa el audio directamente. Las respuestas pueden contener errores. Evita compartir datos personales o sensibles.'
-          : 'If you agree, Deepgram may process your audio to transcribe it and speak the replies. Google Gemini processes transcripts and exercise text or goals to generate replies and assessments. For some activities, Google also processes audio directly. Replies may contain errors. Avoid sharing personal or sensitive information.'}
+          ? 'Si aceptas, Google Gemini procesa tu audio, las transcripciones y el texto de tus ejercicios u objetivos para dirigir la práctica por voz, generar respuestas y preparar tus evaluaciones. Las respuestas pueden contener errores. Evita compartir datos personales o sensibles.'
+          : 'If you agree, Google Gemini processes your audio, transcripts, and exercise text or goals to run voice practice, generate replies, and prepare assessments. Replies may contain errors. Avoid sharing personal or sensitive information.'}
       </p>
       <p className="mt-3 text-sm">
         {isEs

@@ -2,7 +2,7 @@
  * Queued Audio Player for Gemini Live API
  * -------------------------------------------------------------
  * Plays returned 24kHz 16-bit linear PCM little-endian mono audio chunks
- * received from the Gemini Live API or Deepgram bridge via WebSockets.
+ * received from the Gemini Live API via WebSockets.
  *
  * Uses precise Web Audio API timeline scheduling (AudioContext.currentTime)
  * with serialized FIFO ordering, odd-byte PCM carry-over, adaptive jitter
