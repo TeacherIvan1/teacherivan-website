@@ -8,10 +8,18 @@ import {
   type PathSection,
   type StudyGoalKey,
 } from './pathCurriculum';
-import { useSprintStore } from '../sprint/sprintStore';
+import { useSprintStore, selectSprintIdentity } from '../sprint/sprintStore';
 import { useAuthStore } from '../auth/authStore';
 
-const PATH_STORAGE_KEY = 'ti_learning_path_state';
+import { pathKey, localDay, record, streak, type Ledger } from './practiceLedger';
+
+const storageKey = () => pathKey(useAuthStore.getState().user?.id);
+const legacyKey = 'ti_learning_path_state';
+export function legacyAvailable() {
+  try { const old = JSON.parse(localStorage.getItem(legacyKey) || 'null');
+    return !localStorage.getItem(legacyKey+':claimed') && Array.isArray(old?.completedLessonIds) && !usePathStore.getState().legacyImported; }
+  catch { return false; }
+}
 
 export interface LessonCompletionRecord {
   accuracy: number;
@@ -27,6 +35,9 @@ export interface SimulatorClassContext {
 }
 
 interface PersistedPathData {
+  legacyImported: boolean;
+  reviews: Ledger;
+  studyDays: string[];
   activeGoalOverride: StudyGoalKey | null;
   selectedSectionId: string | null;
   selectedUnitId: string | null;
@@ -36,13 +47,14 @@ interface PersistedPathData {
   totalPathXp: number;
 }
 
-function loadPersistedPath(): PersistedPathData {
+function loadPersistedPath(key = storageKey()): PersistedPathData {
   try {
     if (typeof localStorage !== 'undefined') {
-      const raw = localStorage.getItem(PATH_STORAGE_KEY);
+      const raw = localStorage.getItem(key);
       if (raw) {
         const parsed = JSON.parse(raw);
         return {
+          legacyImported: parsed.legacyImported === true,
           activeGoalOverride: parsed.activeGoalOverride || null,
           selectedSectionId: parsed.selectedSectionId || null,
           selectedUnitId: parsed.selectedUnitId || null,
@@ -53,7 +65,9 @@ function loadPersistedPath(): PersistedPathData {
             parsed.lessonResults && typeof parsed.lessonResults === 'object'
               ? parsed.lessonResults
               : {},
-          streakDays: typeof parsed.streakDays === 'number' ? parsed.streakDays : 1,
+          reviews: key !== legacyKey && parsed.reviews && typeof parsed.reviews === 'object' ? parsed.reviews : {},
+          studyDays: key !== legacyKey && Array.isArray(parsed.studyDays) ? parsed.studyDays : [],
+          streakDays: key !== legacyKey && Array.isArray(parsed.studyDays) ? streak(parsed.studyDays) : 0,
           totalPathXp: typeof parsed.totalPathXp === 'number' ? parsed.totalPathXp : 0,
         };
       }
@@ -65,17 +79,19 @@ function loadPersistedPath(): PersistedPathData {
     selectedUnitId: null,
     completedLessonIds: [],
     lessonResults: {},
-    streakDays: 1,
+    legacyImported: false, reviews: {}, studyDays: [], streakDays: 0,
     totalPathXp: 0,
   };
 }
 
-function savePersistedPath(data: PersistedPathData): void {
+function savePersistedPath(data: PersistedPathData): boolean {
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(PATH_STORAGE_KEY, JSON.stringify(data));
+      localStorage.setItem(storageKey(), JSON.stringify(data));
+      return true;
     }
   } catch {}
+  return false;
 }
 
 /**
@@ -174,6 +190,8 @@ export function computeStudentStageSnapshot(params: {
 }
 
 interface PathStoreState extends PersistedPathData {
+  importLegacy: () => void;
+  practiceDone: (id: string, independent: boolean) => number;
   activeSimulatorLesson: PathLessonNode | null;
   simulatorClassContext: SimulatorClassContext | null;
 
@@ -194,22 +212,63 @@ interface PathStoreState extends PersistedPathData {
   ) => void;
 }
 
+function activity(state: PersistedPathData, id: string, independent: boolean, reward: number) {
+  const day = localDay();
+  const before = state.reviews[id];
+  const review = record(before, day, independent, reward);
+  const studyDays = Array.from(new Set([...state.studyDays, day])).sort().slice(-3660);
+  return {
+    reviews: { ...state.reviews, [id]: review },
+    studyDays,
+    streakDays: streak(studyDays, day),
+    totalPathXp: state.totalPathXp + (review === before ? 0 : review.points),
+  };
+}
+
+selectSprintIdentity(useAuthStore.getState().user?.id);
 const initialData = loadPersistedPath();
 
 export const usePathStore = create<PathStoreState>((set, get) => ({
   ...initialData,
+  importLegacy: () => {
+    if (!legacyAvailable()) return;
+    const prior = loadPersistedPath(legacyKey);
+    const current = get();
+    const imported: PersistedPathData = {
+      legacyImported: true,
+      activeGoalOverride: current.activeGoalOverride ?? prior.activeGoalOverride,
+      selectedSectionId: current.selectedSectionId ?? prior.selectedSectionId,
+      selectedUnitId: current.selectedUnitId ?? prior.selectedUnitId,
+      lessonResults: {...prior.lessonResults,...current.lessonResults},
+      completedLessonIds: Array.from(new Set([...prior.completedLessonIds,...current.completedLessonIds])),
+      totalPathXp: current.totalPathXp + prior.totalPathXp,
+      reviews: current.reviews, studyDays: current.studyDays, streakDays: current.streakDays,
+    };
+    if (!savePersistedPath(imported)) return;
+    try { localStorage.setItem(legacyKey+':claimed','1'); } catch { return; }
+    set(imported);
+  },
+  practiceDone: (id, independent) => {
+    const s = get();
+    const next = activity(s, id, independent, 10);
+    const { activeGoalOverride, selectedSectionId, selectedUnitId, completedLessonIds, lessonResults } = s;
+    savePersistedPath({ legacyImported:s.legacyImported, activeGoalOverride, selectedSectionId, selectedUnitId, completedLessonIds, lessonResults, ...next });
+    set(next);
+    return next.totalPathXp - s.totalPathXp;
+  },
   activeSimulatorLesson: null,
   simulatorClassContext: null,
 
   setActiveGoalOverride: (goalKey) => {
     set((state) => {
       const next: PersistedPathData = {
+        legacyImported: state.legacyImported,
         activeGoalOverride: goalKey,
         selectedSectionId: null,
         selectedUnitId: null,
         completedLessonIds: state.completedLessonIds,
         lessonResults: state.lessonResults,
-        streakDays: state.streakDays,
+        reviews: state.reviews, studyDays: state.studyDays, streakDays: state.streakDays,
         totalPathXp: state.totalPathXp,
       };
       savePersistedPath(next);
@@ -220,12 +279,13 @@ export const usePathStore = create<PathStoreState>((set, get) => ({
   selectSection: (sectionId, unitId) => {
     set((state) => {
       const next: PersistedPathData = {
+        legacyImported: state.legacyImported,
         activeGoalOverride: state.activeGoalOverride,
         selectedSectionId: sectionId,
         selectedUnitId: unitId || null,
         completedLessonIds: state.completedLessonIds,
         lessonResults: state.lessonResults,
-        streakDays: state.streakDays,
+        reviews: state.reviews, studyDays: state.studyDays, streakDays: state.streakDays,
         totalPathXp: state.totalPathXp,
       };
       savePersistedPath(next);
@@ -279,19 +339,14 @@ export const usePathStore = create<PathStoreState>((set, get) => ({
       },
     };
 
-    const nextXp = state.totalPathXp + xpEarned;
-    const nextStreak = alreadyDone
-      ? state.streakDays
-      : Math.max(1, state.streakDays + (nextCompletedIds.length % 2 === 0 ? 1 : 0));
-
     const nextPersisted: PersistedPathData = {
+      legacyImported: state.legacyImported,
       activeGoalOverride: state.activeGoalOverride,
       selectedSectionId: lesson.sectionId || state.selectedSectionId,
       selectedUnitId: lesson.unitId || state.selectedUnitId,
       completedLessonIds: nextCompletedIds,
       lessonResults: nextResults,
-      streakDays: nextStreak,
-      totalPathXp: nextXp,
+      ...activity(state, lesson.id, accuracy >= 80, alreadyDone ? 0 : xpEarned),
     };
     savePersistedPath(nextPersisted);
     set(nextPersisted);
@@ -325,3 +380,18 @@ export const usePathStore = create<PathStoreState>((set, get) => ({
     } catch {}
   },
 }));
+
+useAuthStore.subscribe((current, previous) => {
+  if (current.user?.id !== previous.user?.id) {
+    selectSprintIdentity(current.user?.id);
+    usePathStore.setState({ ...loadPersistedPath(), activeSimulatorLesson: null, simulatorClassContext: null });
+  }
+});
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', event => {
+    if (event.key === storageKey()) usePathStore.setState(loadPersistedPath());
+  });
+  window.addEventListener('focus', () => {
+    usePathStore.setState(s => ({ streakDays: streak(s.studyDays) }));
+  });
+}

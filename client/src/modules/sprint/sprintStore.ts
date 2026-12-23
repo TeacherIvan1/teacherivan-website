@@ -83,13 +83,14 @@ interface SprintState {
   resetSprintWeek: () => void;
 }
 
-const STORAGE_KEY = 'teacherivan_sprint_state';
+const oldSprint = 'teacherivan_sprint_state';
+let storageKey = oldSprint + ':v2:guest';
 
-function loadPersistedState(): Partial<SprintState> {
+function loadPersistedState(key = storageKey): Partial<SprintState> {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     if (raw) {
-      return JSON.parse(raw);
+      return JSON.parse(raw) || {};
     }
   } catch {
     // Ignore storage parse error
@@ -112,7 +113,8 @@ function persistState(state: Partial<SprintState>) {
       day4Writing: state.day4Writing,
       day4Feedback: state.day4Feedback,
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
+    localStorage.setItem(storageKey, JSON.stringify(toSave));
+    return true;
   } catch {
     // Ignore storage write error
   }
@@ -123,9 +125,12 @@ function getTodayIso(): string {
   return new Date(boliviaMs).toISOString().split('T')[0];
 }
 
-const initialSaved = loadPersistedState();
+type SprintData = Pick<SprintState, 'profile' | 'completedStages' | 'completedWeeks' |
+  'lastActivityDate' | 'completedReadings' | 'completedVideos' | 'gameResults' |
+  'totalXp' | 'day4Writing' | 'day4Feedback' | 'isReportModalOpen' | 'personalizedSprint'>;
 
-export const useSprintStore = create<SprintState>((set, get) => ({
+function initialSprint(initialSaved: Partial<SprintState>): SprintData {
+  return {
   profile: initialSaved.profile || {
     studentName: 'Estudiante',
     cefrLevel: 'B1',
@@ -139,11 +144,53 @@ export const useSprintStore = create<SprintState>((set, get) => ({
   completedReadings: initialSaved.completedReadings || [],
   completedVideos: initialSaved.completedVideos || [],
   gameResults: initialSaved.gameResults || {},
-  totalXp: initialSaved.totalXp || 150,
+  totalXp: initialSaved.totalXp ?? 0,
   day4Writing: initialSaved.day4Writing || '',
   day4Feedback: initialSaved.day4Feedback || null,
   isReportModalOpen: false,
 
+  };
+}
+
+export function selectSprintIdentity(id?: string) {
+  const next = oldSprint + ':v2:' + (id ? 'account:' + encodeURIComponent(id) : 'guest');
+  if (next === storageKey) return;
+  storageKey = next;
+  useSprintStore.setState(initialSprint(loadPersistedState()));
+}
+
+export function canRecoverSprint() {
+  try {
+    return !localStorage.getItem(oldSprint+':claimed') &&
+      Array.isArray(loadPersistedState(oldSprint)?.completedStages);
+  } catch { return false; }
+}
+
+export function recoverSprint() {
+  if(!canRecoverSprint()) return;
+  const old = initialSprint(loadPersistedState(oldSprint));
+  const current = useSprintStore.getState();
+  const next = {
+    ...old,
+    profile: current.personalizedSprint ? current.profile : old.profile,
+    personalizedSprint: current.personalizedSprint ?? old.personalizedSprint,
+    completedStages: Array.from(new Set([...current.completedStages,...old.completedStages])),
+    completedWeeks: Array.from(new Set([...current.completedWeeks,...old.completedWeeks])),
+    completedVideos: Array.from(new Set([...current.completedVideos,...old.completedVideos])),
+    completedReadings: Array.from(new Set([...current.completedReadings,...old.completedReadings])),
+    gameResults: {...old.gameResults,...current.gameResults},
+    day4Writing: current.day4Writing || old.day4Writing,
+    day4Feedback: current.day4Feedback || old.day4Feedback,
+    lastActivityDate: current.lastActivityDate || old.lastActivityDate,
+    totalXp: current.totalXp + old.totalXp,
+  };
+  if (!persistState(next)) return;
+  try { localStorage.setItem(oldSprint+':claimed','1'); } catch { return; }
+  useSprintStore.setState(next);
+}
+
+export const useSprintStore = create<SprintState>((set, get) => ({
+  ...initialSprint(loadPersistedState()),
   updateProfile: (newProfile) => {
     set((s) => {
       const updated = { profile: { ...s.profile, ...newProfile } };
@@ -220,7 +267,7 @@ export const useSprintStore = create<SprintState>((set, get) => ({
       const updated = {
         completedReadings: updatedReadings,
         completedStages: updatedStages,
-        totalXp: s.totalXp + 40,
+        totalXp: s.totalXp + (s.completedReadings.includes(readingId) ? 0 : 40),
       };
       persistState({ ...s, ...updated });
       return updated;
@@ -241,7 +288,7 @@ export const useSprintStore = create<SprintState>((set, get) => ({
       const updated = {
         completedVideos: updatedVideos,
         completedStages: updatedStages,
-        totalXp: s.totalXp + 40,
+        totalXp: s.totalXp + (s.completedVideos.includes(videoId) ? 0 : 40),
       };
       persistState({ ...s, ...updated });
       return updated;
@@ -268,7 +315,7 @@ export const useSprintStore = create<SprintState>((set, get) => ({
           [gameId]: updatedGame,
         },
         completedStages: updatedStages,
-        totalXp: s.totalXp + xp,
+        totalXp: s.totalXp + (existing.timesPlayed === 0 ? xp : 0),
       };
       persistState({ ...s, ...updated });
       return updated;
@@ -286,7 +333,7 @@ export const useSprintStore = create<SprintState>((set, get) => ({
         day4Writing: writing,
         day4Feedback: feedback || null,
         completedStages: updatedStages,
-        totalXp: s.totalXp + 60,
+        totalXp: s.totalXp + (s.completedStages.includes(3) ? 0 : 60),
       };
       persistState({ ...s, ...updated });
       return updated;

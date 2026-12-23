@@ -217,7 +217,7 @@ export const Header: React.FC = () => {
           {isAuthenticated ? (
             <nav className="flex items-center gap-1 bg-[#1A3153]/80 p-1 rounded-full border border-[#A7C7E7]/30 shadow-inner">
               <button
-                id="nav-tab-map"
+                id="nav-tab-map" aria-current={activeView === 'map' ? 'page' : undefined}
                 onClick={() => setActiveView('map')}
                 className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-montserrat font-bold uppercase tracking-wider whitespace-nowrap transition-all duration-200 cursor-pointer ${
                   activeView === 'map'
@@ -230,7 +230,7 @@ export const Header: React.FC = () => {
               </button>
 
               <button
-                id="nav-tab-simulator"
+                id="nav-tab-simulator" aria-current={activeView === 'simulator' ? 'page' : undefined}
                 onClick={() => setActiveView('simulator')}
                 className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-montserrat font-bold uppercase tracking-wider whitespace-nowrap transition-all duration-200 cursor-pointer ${
                   activeView === 'simulator'
@@ -243,7 +243,7 @@ export const Header: React.FC = () => {
               </button>
 
               <button
-                id="nav-tab-schedule"
+                id="nav-tab-schedule" aria-current={activeView === 'schedule' ? 'page' : undefined}
                 onClick={() => setActiveView('schedule')}
                 className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-montserrat font-bold uppercase tracking-wider whitespace-nowrap transition-all duration-200 cursor-pointer ${
                   activeView === 'schedule'

@@ -1,3 +1,5 @@
+import { StudioButton } from './PracticeStudio';
+import { isStoreApp as isNativeStudio } from '../config/mobile';
 import React, { useEffect, useState } from 'react';
 import {
   Sparkles,
@@ -526,6 +528,7 @@ export const SessionReportPanel: React.FC = () => {
               <Play size={15} fill="currentColor" />
               <span>{t.report.practiceBtn}</span>
             </button>
+              {!isNativeStudio && <div className="mt-3"><StudioButton /></div>}
           </div>
 
           {/* Pronunciation Note Disclaimer */}

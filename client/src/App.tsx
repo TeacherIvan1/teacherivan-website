@@ -1,3 +1,4 @@
+import { PracticeStudio } from './components/PracticeStudio';
 import React, { useEffect } from 'react';
 import { Header } from './components/Header';
 import { LandingPageView } from './components/LandingPageView';
@@ -360,6 +361,7 @@ export const App: React.FC = () => {
 
         {/* Duolingo-Style Interactive Lesson Simulator Modal */}
         <LessonSimulatorModal />
+        {!isStoreApp && <PracticeStudio />}
 
         {/* 4-Column Architectural Footer: Desktop Authenticated Portal ONLY (Hidden on Mobile < 768px to guarantee 0-scroll 100dvh app shell) */}
         {isAuthenticated && !isStoreApp && (

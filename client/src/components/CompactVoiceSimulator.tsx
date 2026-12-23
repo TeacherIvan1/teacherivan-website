@@ -160,6 +160,7 @@ export const CompactVoiceSimulator: React.FC = () => {
 
   // Level selector mapping: [Diagnostic | A1 | A2 | B1 | B2 | IELTS]
   type LevelPillId = 'diag' | 'a1' | 'a2' | 'b1' | 'b2' | 'ielts';
+  const [selectedBand, setSelectedBand] = useState<LevelPillId | null>(null);
   const levelPills: { id: LevelPillId; label: string; cefr: string }[] = [
     { id: 'diag', label: t.compactSimulator.diagnosticPill, cefr: 'Diag' },
     { id: 'a1', label: 'A1', cefr: 'Beginner' },
@@ -177,6 +178,7 @@ export const CompactVoiceSimulator: React.FC = () => {
       return;
     }
 
+    setSelectedBand(pillId);
     if (pillId === 'diag') {
       selectScenario('diagnostic-placement');
     } else if (pillId === 'a1' || pillId === 'a2') {
@@ -202,8 +204,8 @@ export const CompactVoiceSimulator: React.FC = () => {
     if (selectedScenarioId === 'diagnostic-placement') {
       return pillId === 'diag';
     }
-    if (pillId === 'a1' || pillId === 'a2') return level === 'beginner';
-    if (pillId === 'b1' || pillId === 'b2') return level === 'intermediate';
+    if (pillId === 'a1' || pillId === 'a2') return level === 'beginner' && pillId === (selectedBand === 'a2' ? 'a2' : 'a1');
+    if (pillId === 'b1' || pillId === 'b2') return level === 'intermediate' && pillId === (selectedBand === 'b2' ? 'b2' : 'b1');
     if (pillId === 'ielts') return level === 'advanced';
     return false;
   };
@@ -232,6 +234,7 @@ export const CompactVoiceSimulator: React.FC = () => {
           <h3 className="font-montserrat font-extrabold text-xl sm:text-2xl text-[var(--text-primary)] dark:text-[#FAFAFA] tracking-tight">
             {t.compactSimulator.title}
           </h3>
+          <p className="ti-voice-hint">{isEs?'Elige un tutor y un tema. Haz una pausa cuando necesites pensar.':'Choose a tutor and a topic. Pause whenever you need time to think.'}</p>
         </div>
 
         {/* Timer, Reconnecting Pill, Quota Badge or Status */}
@@ -292,7 +295,7 @@ export const CompactVoiceSimulator: React.FC = () => {
           <div className="flex items-center gap-1 bg-[var(--bg-sunken)] dark:bg-[#1A3153] p-1 rounded-xl border border-[var(--border-hairline)] dark:border-[#A7C7E7]/30 shrink-0">
             <button
               type="button"
-              id="tutor-persona-ivan-btn"
+              id="tutor-persona-ivan-btn" aria-pressed={persona==='teacher-ivan'}
               disabled={isLocked}
               onClick={() => setPersona('teacher-ivan')}
               className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-montserrat font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -310,7 +313,7 @@ export const CompactVoiceSimulator: React.FC = () => {
             </button>
             <button
               type="button"
-              id="tutor-persona-emma-btn"
+              id="tutor-persona-emma-btn" aria-pressed={persona==='emma'}
               disabled={isLocked}
               onClick={() => setPersona('emma')}
               className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-montserrat font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -337,7 +340,7 @@ export const CompactVoiceSimulator: React.FC = () => {
               const isPillLocked = !isAuthenticated && pill.id !== 'diag';
               return (
                 <button
-                  key={pill.id}
+                  key={pill.id} aria-pressed={active}
                   type="button"
                   id={`level-pill-${pill.id}`}
                   disabled={isLocked}

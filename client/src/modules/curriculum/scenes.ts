@@ -1,0 +1,22 @@
+export const scenes = [
+  { id:'meet', es:'Presentarte en clase', en:'Meet a classmate', level:'A1',
+    cue:'Hi, I’m Emma. What should I call you?', reply:'You can call me Alex.', distractor:'I live near the park.',
+    why:'Emma pregunta por tu nombre. Puedes usar un apodo.', whyEn:'Emma is asking for your name. A nickname works too.',
+    transfer:'You’re new here. Where are you from?', example:'I’m from Sucre. How about you?', words:['from','about you'], grammar:'be + from' },
+  { id:'morning', es:'Contar tu rutina', en:'Talk about mornings', level:'A1',
+    cue:'What do you usually do before work?', reply:'I walk my dog.', distractor:'My office is nearby.',
+    why:'Cuenta una acción habitual en presente.', whyEn:'Use the present tense for a routine.',
+    transfer:'What do you do after work?', example:'I cook dinner with my sister.', words:['after','usually'], grammar:'simple present' },
+  { id:'time', es:'Cambiar una cita', en:'Change an appointment', level:'A2',
+    cue:'I can’t meet at four. Would six work?', reply:'Six is fine with me.', distractor:'I’ll see you at four.',
+    why:'Las cuatro ya no son una opción. Confirma la nueva hora.', whyEn:'Four is no longer possible. Confirm the new time.',
+    transfer:'Saturday won’t work. Can you suggest another day and time?', example:'How about Monday at five?', words:['how about','at'], grammar:'at + time' },
+  { id:'order', es:'Pedir otra opción', en:'Ask for an alternative', level:'A2',
+    cue:'We’re out of tea. Would you like something else?', reply:'Could I have water instead?', distractor:'Just the tea, please.',
+    why:'Se acabó el té. Pide algo distinto con cortesía.', whyEn:'There is no tea left. Ask politely for something else.',
+    transfer:'We’ve sold the last sandwich. What would you like instead?', example:'Could I have a salad instead?', words:['could','instead'], grammar:'polite requests' },
+  { id:'plan', es:'Explicar un cambio', en:'Explain a change', level:'B1',
+    cue:'Why did you move the workshop online?', reply:'The trains stopped running.', distractor:'The workshop starts at nine.',
+    why:'Te piden el motivo del cambio, no el horario.', whyEn:'Give the reason for the change, not the schedule.',
+    transfer:'Tell me about a plan you changed last week. What happened next?', example:'It rained, so we stayed home and cooked together.', words:['because','so'], grammar:'past simple' }
+] as const;

@@ -1,3 +1,6 @@
+import { localDay } from '../modules/curriculum/practiceLedger';
+import { StudySummary } from './PracticeStudio';
+import { isStoreApp as nativeStudio } from '../config/mobile';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
@@ -233,6 +236,10 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
   const nextActiveNode =
     activeUnit.nodes.find((n) => !completedSet.has(n.id)) ||
     activeUnit.nodes[activeUnit.nodes.length - 1];
+  const reviews = usePathStore(s=>s.reviews);
+  const dueNode = sections.flatMap(section=>section.units.flatMap(unit=>unit.nodes))
+    .filter(node=>completedSet.has(node.id) && reviews[node.id]?.due <= localDay())
+    .sort((a,b)=>reviews[a.id].due.localeCompare(reviews[b.id].due))[0];
   const activeUnitDoneCount = activeUnit.nodes.filter((n) => completedSet.has(n.id)).length;
   const activeUnitTotalCount = activeUnit.nodes.length;
 
@@ -353,6 +360,7 @@ export const DuolingoPathView: React.FC<DuolingoPathViewProps> = ({
 
   return (
     <div id="duolingo-path-view" className="space-y-4 w-full max-w-full">
+      {!nativeStudio && nextActiveNode && <StudySummary lesson={nextActiveNode} completed={activeUnitDoneCount} total={activeUnitTotalCount} launch={()=>openLessonSimulator(nextActiveNode)} review={dueNode?()=>openLessonSimulator(dueNode):undefined} />}
       {/* Modals */}
       <UnitGuidebookModal
         unit={activeUnit}

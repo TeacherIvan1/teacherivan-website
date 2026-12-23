@@ -1,3 +1,4 @@
+import { localDay, record } from '../modules/curriculum/practiceLedger';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -42,6 +43,8 @@ export const LessonSimulatorModal: React.FC = () => {
   const classContext = usePathStore((s) => s.simulatorClassContext);
   const closeLessonSimulator = usePathStore((s) => s.closeLessonSimulator);
   const completeLesson = usePathStore((s) => s.completeLesson);
+  const previous = usePathStore(s => activeLesson ? s.reviews[activeLesson.id] : undefined);
+  const completedBefore = usePathStore(s => activeLesson ? s.completedLessonIds.includes(activeLesson.id) : false);
   const streakDays = usePathStore((s) => s.streakDays);
 
   useScrollLock(Boolean(activeLesson));
@@ -64,6 +67,7 @@ export const LessonSimulatorModal: React.FC = () => {
   const [correctFirstPass, setCorrectFirstPass] = useState(0);
   const [comboStreak, setComboStreak] = useState(0);
   const [earnedXp, setEarnedXp] = useState(0);
+  const [awarded, setAwarded] = useState(0);
   const [isCompleted, setIsCompleted] = useState(false);
 
   // Per-question interaction state
@@ -115,14 +119,29 @@ export const LessonSimulatorModal: React.FC = () => {
 
   useEffect(() => {
     if (!activeLesson) return;
+    const root = document.getElementById('lesson-simulator-modal');
+    const opener = document.activeElement as HTMLElement | null;
+    root?.querySelector('button')?.focus();
     const handleEsc = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
+      if (e.key==='Tab' && root) {
+        const controls = Array.from(root.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),a[href],[tabindex="0"]')).filter(el=>el.getClientRects().length);
+        const first = controls[0], last = controls[controls.length-1];
+        if (first && (e.shiftKey ? document.activeElement===first : document.activeElement===last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
+      }
       if (e.key === 'Escape') {
         stopActiveVoiceSafely();
         closeLessonSimulator();
       }
     };
     window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('keydown', handleEsc);
+      if(opener?.isConnected) opener.focus({preventScroll:true});
+    };
   }, [activeLesson, closeLessonSimulator]);
 
   const resetQuestionInputs = () => {
@@ -256,6 +275,8 @@ export const LessonSimulatorModal: React.FC = () => {
       return;
     }
 
+    setAwarded(reward === previous ? 0 : reward.points);
+    completeLesson(activeLesson, finalAccuracy, finalXp, latestOralScore);
     setIsCompleted(true);
     setFeedback(null);
   };
@@ -266,9 +287,9 @@ export const LessonSimulatorModal: React.FC = () => {
       : 100;
   const finalXp = Math.max(activeLesson.xpReward, earnedXp + activeLesson.xpReward);
 
+  const reward = record(previous, localDay(), finalAccuracy >= 80, completedBefore ? 0 : finalXp);
   const handleFinishAndContinuePath = () => {
     stopActiveVoiceSafely();
-    completeLesson(activeLesson, finalAccuracy, finalXp, latestOralScore);
     closeLessonSimulator();
   };
 
@@ -304,7 +325,7 @@ export const LessonSimulatorModal: React.FC = () => {
   return (
     <div
       id="lesson-simulator-modal"
-      role="dialog"
+      role="dialog" data-ti-lesson=""
       aria-modal="true"
       aria-label={isEs ? activeLesson.titleEs : activeLesson.titleEn}
       className="fixed inset-0 z-[140] bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col animate-in fade-in duration-150"
@@ -392,7 +413,7 @@ export const LessonSimulatorModal: React.FC = () => {
         <div className="max-w-2xl mx-auto">
           {isCompleted ? (
             <div
-              id="lesson-complete-screen"
+              id="lesson-complete-screen" role="status"
               className="p-6 sm:p-8 rounded-3xl bg-[var(--bg-surface)] border-2 border-[#E09B30] shadow-2xl text-center space-y-6 animate-in fade-in duration-200"
             >
               <div className="flex items-center justify-center">
@@ -422,7 +443,7 @@ export const LessonSimulatorModal: React.FC = () => {
                     {isEs ? 'XP Ganados' : 'XP Earned'}
                   </div>
                   <div className="font-montserrat font-black text-2xl text-[#E09B30] tabular-nums mt-1">
-                    +{finalXp}
+                    +{awarded}
                   </div>
                 </div>
                 <div className="p-4 rounded-2xl bg-[var(--bg-sunken)] border border-[var(--border-hairline)]">
@@ -442,6 +463,7 @@ export const LessonSimulatorModal: React.FC = () => {
                   </div>
                 </div>
               </div>
+              <p className="ti-review-date">{isEs?'Próximo repaso':'Next review'} · {reward.due}</p>
 
               <div className="flex flex-col sm:flex-row gap-3">
                 <button

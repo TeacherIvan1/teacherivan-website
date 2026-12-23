@@ -1,0 +1,117 @@
+/* Practice surfaces share the portal's semantic palette. */
+.ti-studio,.ti-summary,.ti-landing-band,.ti-open {
+  --ink:#1a3153; --paper:#fafafa; --wash:#edf3fa; --sub:#475569;
+  --line:#bdcee0; --accent:#9a6515;
+  font-family:Inter,sans-serif;
+}
+.dark :is(.ti-studio,.ti-summary,.ti-landing-band,.ti-open) {
+  --ink:#fafafa; --paper:#091326; --wash:#132642; --sub:#a7c7e7;
+  --line:#476584; --accent:#e09b30;
+}
+.ti-studio {
+  position:fixed; inset:0; margin:auto; width:min(680px,95vw); max-width:100%;
+  max-height:92dvh; overflow:auto; overscroll-behavior:contain; padding:0;
+  color:var(--ink); background:var(--paper); border:1px solid var(--line);
+  border-radius:28px; box-shadow:0 22px 80px #09132666;
+}
+.ti-studio::backdrop { background:rgb(9 19 38 / .76); backdrop-filter:blur(7px) }
+.ti-studio>header,.ti-summary,.ti-landing-band {
+  display:flex; justify-content:space-between; align-items:center; gap:18px;
+  padding:clamp(20px,4vw,32px); color:#fafafa; background:linear-gradient(118deg,#091326,#1a3153 75%,#1e3a5f);
+}
+.ti-studio>header { position:sticky; top:0; z-index:4 }
+.ti-summary,.ti-landing-band { border-radius:24px; flex-wrap:wrap; box-shadow:0 8px 22px #09132619 }
+.ti-landing-band { width:min(1100px,92%); margin:40px auto; padding:clamp(24px,5vw,56px) }
+.ti-studio>header h2,.ti-summary h2,.ti-landing-band h2,.ti-result h3 {
+  font:700 clamp(21px,3vw,30px)/1.2 Montserrat,sans-serif; letter-spacing:-.03em; margin:6px 0; color:inherit;
+}
+.ti-studio>header small,.ti-summary small,.ti-landing-band small {color:#e09b30;letter-spacing:.14em;font:700 12px Montserrat,sans-serif}
+.ti-summary span,.ti-landing-band p {color:#a7c7e7;font-size:15px}
+.ti-body {display:grid;gap:14px;padding:clamp(18px,4vw,32px);line-height:1.5;overflow-wrap:anywhere}
+.ti-body>*,.ti-scene span{min-width:0}
+.ti-body>progress{width:100%;height:9px;accent-color:var(--accent)}
+.ti-studio>header button,.ti-body>button,.ti-result button,.ti-open {
+  display:inline-flex; align-items:center; justify-content:center; gap:10px;
+  min-height:46px; padding:10px 18px; color:var(--ink); background:var(--wash);
+  border:1px solid var(--line); border-radius:16px; cursor:pointer;
+  font:700 14px/1.35 Montserrat,sans-serif;
+  transition:background-color .16s,transform .1s;
+}
+.ti-studio>header button{padding:8px;min-width:46px;background:#132642;color:white;border-color:#a7c7e7}
+.ti-body>.ti-scene{justify-content:flex-start;text-align:left;min-height:60px}
+.ti-scene b{color:var(--accent);min-width:25px}
+.ti-scene small{display:block;font:500 13px/1.5 Inter,sans-serif;color:var(--sub)}
+.ti-scene svg{margin-left:auto;flex:none}
+.ti-body>button:is(:hover,[aria-pressed=true]),.ti-open:hover{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.ti-body>button.ti-primary,.ti-result button,.ti-open.ti-primary{background:#e09b30;color:#091326;border-color:#e09b30;box-shadow:0 3px #9a6515}
+.ti-open.ti-primary:hover,.ti-body>.ti-primary:hover{background:#ecaa41}
+.ti-studio button:disabled,.ti-open:disabled{opacity:.6;cursor:default}
+.ti-studio button:active,.ti-open:active{transform:translateY(2px)}
+.ti-studio :focus-visible,.ti-open:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.ti-studio>header :focus-visible,.ti-summary :focus-visible,.ti-landing-band :focus-visible,#portal-scene1-hero-copy .ti-open:focus-visible{outline-color:#fafafa}
+.ti-body>blockquote,.ti-result{padding:18px;background:var(--wash);border-inline-start:4px solid #e09b30;border-radius:12px;font-size:19px}
+.ti-body>textarea{background:var(--paper);color:var(--ink);padding:14px;border:1px solid var(--sub);border-radius:14px;min-height:100px;font:400 17px Inter,sans-serif}
+.ti-body>.ti-back{background:transparent;border:0}
+.ti-note,.ti-stats{font-size:14px;color:var(--sub)}
+.ti-stats{display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:14px}
+.ti-result {display:grid;justify-items:start;gap:12px}
+#mobile-hero-section .ti-open{width:100%;color:#fafafa;background:#132642;border:1px solid #a7c7e7;box-shadow:none}
+#portal-scene1-hero-copy .ti-open{border-radius:32px;background:#fafafa;color:#1a3153;border:none;box-shadow:none}
+#portal-scene1-hero-copy h1{ text-wrap:balance }
+#duolingo-path-view{padding-block:12px}
+[data-ti-lesson]>main{background:radial-gradient(ellipse at top,rgba(167,199,231,.17),transparent 70%)}
+[data-ti-lesson]>header,[data-ti-lesson]>footer{box-shadow:0 0 20px #09132612}
+[data-ti-lesson] button:focus-visible,#duolingo-path-view button:focus-visible{outline:3px solid var(--focus-ring-color);outline-offset:3px}
+@media(max-width:640px){
+  .ti-studio{width:100%;height:100dvh;max-height:100dvh;border:0;border-radius:0}
+  .ti-body{padding-bottom:calc(22px + env(safe-area-inset-bottom))}
+  .ti-summary .ti-open,.ti-landing-band .ti-open{width:100%}
+  #mobile-hero-section{overflow-y:auto}
+}
+@media(prefers-reduced-motion:reduce){
+  .ti-studio *,.ti-open,[data-ti-lesson] *,#duolingo-path-view *,#portal-scene1-hero-copy *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+
+.ti-links{display:flex;gap:20px}
+.ti-links button{color:inherit;font:600 14px Inter,sans-serif;min-height:44px}
+.ti-links button:hover{text-decoration:underline;text-underline-offset:5px}
+#portal-scene1-hero-copy{bottom:clamp(12px,10vh,130px)!important}
+#portal-scene1-hero-copy>div{align-items:center;gap:3vw;padding:0 5vw!important}
+#portal-scene1-hero-copy>div>div:first-child{flex:1}
+#portal-scene1-hero-copy h1{font-size:clamp(38px,4.1vw,68px)!important;line-height:1.08!important;text-shadow:0 2px 14px #09132670}
+.ti-cast{width:clamp(270px,36vw,510px);display:grid;justify-items:center}
+.ti-tutors{display:flex;width:100%;align-items:flex-end;justify-content:center;filter:drop-shadow(0 0 24px #e09b3030)}
+.ti-tutors>.ti-ivan,.ti-tutors>.ti-emma{width:55%!important;height:auto!important;aspect-ratio:1;flex:none}
+.ti-tutors>.ti-emma{width:48%!important;margin-left:-8%}
+.ti-caption{display:grid;justify-items:center;text-align:center;gap:5px;background:#091326ee;color:#fafafa;padding:16px 24px;border:1px solid #a7c7e76b;border-top:3px solid #e09b30;border-radius:18px;width:100%;box-shadow:0 16px 44px #09132666;font:500 14px Inter,sans-serif}
+.ti-caption strong{font:700 20px Montserrat,sans-serif;color:#e09b30}
+.ti-next{flex:1 1 260px;max-width:580px}
+.ti-next p{font-size:15px;color:#dfeaf6;margin:8px 0 18px}
+.ti-track{display:grid;gap:10px;flex:1 1 180px;max-width:320px}
+.ti-track progress{width:100%;accent-color:#e09b30}
+#app-navbar nav:has([aria-current=page]){padding:6px;border-radius:18px;background:#132642}
+#app-navbar nav button[aria-current=page]{border-radius:13px;min-height:40px}
+#session-report-container{border-top:4px solid #e09b30;border-radius:24px}
+@media(max-width:1120px){.ti-links{display:none}}
+@media(max-height:720px){#portal-scene1-hero-copy{bottom:4vh!important}.ti-cast{max-width:330px}#portal-scene1-hero-copy h1{font-size:38px!important}}
+@media(max-width:900px){.ti-cast{display:none}#portal-scene1-hero-copy>div>div:first-child{background:#091326cc;padding:20px;border-radius:24px}}
+@media(max-width:640px){.ti-track{max-width:none}.ti-summary{gap:26px}}
+
+.ti-days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.ti-days span{display:grid;justify-items:center;gap:6px;color:var(--sub);font:500 12px Inter,sans-serif}
+.ti-days b{display:grid;place-items:center;color:var(--ink);width:32px;height:32px;border-radius:50%;background:var(--wash)}
+.ti-days span[data-active=true] b{background:#e09b30;color:#091326}
+.ti-track progress,.ti-body>.ti-meter{appearance:none;border:0;height:8px;border-radius:8px;overflow:hidden;background:#a7c7e740}
+.ti-track progress::-webkit-progress-bar,.ti-meter::-webkit-progress-bar{background:#a7c7e740}
+.ti-track progress::-webkit-progress-value,.ti-meter::-webkit-progress-value{background:#e09b30}
+.ti-voice-hint,.ti-review-date{font:500 14px/1.5 Inter,sans-serif;color:var(--text-secondary);margin-top:6px}
+#compact-voice-simulator>div:first-child{padding:18px;border-radius:20px;background:#a7c7e721;border-inline-start:4px solid #e09b30;flex-wrap:wrap}
+#class-scheduler-view h1{letter-spacing:-.035em;text-wrap:balance}
+#class-scheduler-view button:focus-visible,#compact-voice-simulator button:focus-visible,#app-navbar button:focus-visible{outline:3px solid var(--focus-ring-color);outline-offset:3px}
+#lesson-complete-screen{border-radius:24px;background:var(--bg-surface)}
+[data-ti-lesson] main{scroll-padding-block:20px}
+@media(prefers-reduced-motion:reduce){.ti-tutors *{animation:none!important;transition:none!important}}
+
+dialog[aria-labelledby="ai-consent-title"]{position:fixed;inset:0;margin:auto;max-width:min(92vw,32rem);border-radius:24px}
+dialog[aria-labelledby="ai-consent-title"] button{min-height:44px}
+dialog[aria-labelledby="ai-consent-title"] button:focus-visible{outline:2px solid var(--focus-ring-color);outline-offset:3px}

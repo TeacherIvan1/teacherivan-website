@@ -1,3 +1,4 @@
+import { StudioButton } from '../PracticeStudio';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Mic,
@@ -673,7 +674,7 @@ export const PortalLanding: React.FC = () => {
                     lineHeight: 1.1,
                   }}
                 >
-                  {isEs ? 'Habla inglés real con seguridad.' : 'Speak real English with confidence.'}
+                  {isEs ? '¿Qué dirías en inglés?' : 'How would you say it in English?'}
                 </h1>
 
                 <p
@@ -696,9 +697,10 @@ export const PortalLanding: React.FC = () => {
                   className="w-full min-h-[52px] px-5 py-3 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-extrabold text-base inline-flex items-center justify-center gap-2 shadow-lg cursor-pointer border-0"
                 >
                   <Mic size={19} aria-hidden="true" />
-                  <span>{isEs ? 'Probar Simulador Gratis (90s)' : 'Test Voice Lab Free (90s)'}</span>
+                  <span>{isEs ? 'Medir mi nivel · 90 s' : 'Check my level · 90 s'}</span>
                 </button>
 
+                <StudioButton primary />
                 {/* Compact Secondary Pill Row: Planes | Método | WhatsApp */}
                 <div className="grid grid-cols-3 gap-2">
                   <button
@@ -921,6 +923,11 @@ export const PortalLanding: React.FC = () => {
           />
 
           <div className="flex items-center gap-3.5 shrink-0">
+            <div className="ti-links">
+              <button onClick={()=>scrollToSection('chapter-1-bicronic')}>{isEs?'Método':'Method'}</button>
+              <button onClick={()=>scrollToSection('chapter-3-plans')}>{isEs?'Planes':'Plans'}</button>
+            </div>
+            <StudioButton />
             <div
               id="portal-lang-toggle"
               role="group"
@@ -1036,7 +1043,7 @@ export const PortalLanding: React.FC = () => {
           <PortalGateway portalRef={portalRef} opacity={portalOpacity} />
 
           <div
-            id="portal-scene1-hero-copy"
+            inert={scene1Opacity < 0.05} id="portal-scene1-hero-copy"
             data-testid="portal-scene1-hero-copy"
             style={{
               position: 'absolute',
@@ -1080,15 +1087,15 @@ export const PortalLanding: React.FC = () => {
                         marginRight: '0.14em',
                       }}
                     >
-                      {isEs ? 'Habla' : 'Speak'}
+                      {isEs ? 'Habla ' : 'Speak '}
                     </span>
-                    {isEs ? 'Inglés' : 'Living'}
+                    {isEs ? 'inglés' : 'English'}
                   </span>
                   <span style={{ display: 'block' }}>
-                    {isEs ? 'Real Sin Bloquearte' : 'Real-World English'}
+                    {isEs ? 'a tu ritmo.' : 'at your pace.'}
                   </span>
                   <span style={{ display: 'block' }}>
-                    {isEs ? 'Claro, Fluido, Libre' : 'Clear, Fluent, Free'}
+                    {isEs ? 'Aquí te escuchamos.' : 'We’ll listen.'}
                   </span>
                 </h1>
 
@@ -1104,8 +1111,8 @@ export const PortalLanding: React.FC = () => {
                   }}
                 >
                   {isEs
-                    ? 'Combina práctica 24/7 con nuestra tutora de voz IA Emma y mentoría 1-a-1 en vivo con Teacher Ivan.'
-                    : 'Combine 24/7 voice immersion with AI tutor Emma and live 1-on-1 coaching with Teacher Ivan.'}
+                    ? 'Practica una situación real con Emma o Ivan. Si te falta una palabra, puedes parar, pensar y volver a intentarlo.'
+                    : 'Practice a real situation with Emma or Ivan. If you need a word, pause, think and try again.'}
                 </p>
 
                 <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -1116,8 +1123,9 @@ export const PortalLanding: React.FC = () => {
                     className="min-h-[48px] px-6 py-3 rounded-full bg-[#E09B30] hover:bg-[#ECAA41] text-[#091326] font-montserrat font-bold text-sm inline-flex items-center gap-2 shadow-lg transition-colors cursor-pointer border-0"
                   >
                     <Mic size={17} aria-hidden="true" />
-                    <span>{isEs ? 'Probar Simulador Gratis (90s)' : 'Test Voice Lab Free (90s)'}</span>
+                    <span>{isEs ? 'Medir mi nivel · 90 s' : 'Check my level · 90 s'}</span>
                   </button>
+                  <StudioButton primary />
 
                   <a
                     id="hero-direct-whatsapp-btn"
@@ -1146,38 +1154,14 @@ export const PortalLanding: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex flex-row items-center" style={{ gap: '28px' }}>
-                <span
-                  id="hero-monogram-t"
-                  aria-hidden="true"
-                  style={{
-                    display: 'inline-block',
-                    flexShrink: 0,
-                    paddingRight: '14px',
-                    fontFamily: "'Mr Dafoe', cursive",
-                    fontSize: 64,
-                    color: '#FAFAFA',
-                    lineHeight: 0.9,
-                  }}
-                >
-                  T.
-                </span>
-                <p
-                  id="hero-monogram-copy"
-                  style={{
-                    fontFamily: "'Inter', sans-serif",
-                    fontSize: 13,
-                    color: '#FAFAFA',
-                    maxWidth: 195,
-                    lineHeight: 1.5,
-                    margin: 0,
-                  }}
-                >
-                  {isEs
-                    ? 'El Método Bicrónico: más del 75% de habla activa en cada sesión.'
-                    : 'The Bicronic Method: over 75% active student speaking time.'}
-                </p>
-              </div>
+              <aside className="ti-cast">
+                <div className="ti-tutors" aria-hidden="true">
+                  <ChibiAvatar character="teacher-ivan" mood="happy" interactive={false} className="ti-ivan"/>
+                  <ChibiAvatar character="emma" mood="happy" interactive={false} className="ti-emma"/>
+                </div>
+                <div className="ti-caption"><strong>Ivan &amp; Emma</strong>
+                <span>{isEs?'Conversación en inglés · Guía en español':'English conversation · Personal feedback'}</span></div>
+              </aside>
             </div>
           </div>
         </div>
@@ -1192,6 +1176,12 @@ export const PortalLanding: React.FC = () => {
           width: '100%',
         }}
       >
+        <section className="ti-landing-band">
+          <div><small>TEACHER IVAN  /  A1 – B1</small>
+          <h2>{isEs?'Ensaya antes de hablar.':'Rehearse before you speak.'}</h2>
+          <p>{isEs?'Elige una situación, prueba una respuesta y vuelve a practicar otro día.':'Pick a situation, try a reply and come back for a review.'}</p></div>
+          <StudioButton primary/>
+        </section>
         <section
           id="section-2-stories"
           aria-labelledby="motivation-section-heading"
